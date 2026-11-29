@@ -4,7 +4,7 @@ const { test } = require("node:test"),
   os = require("node:os"),
   path = require("node:path");
 const A = require("../admin/core.js"),
-  { createAdminServer } = require("../admin/server.cjs");
+  { createAdminServer, startAdminServer } = require("../admin/server.cjs");
 const { IDBFactory } = require("fake-indexeddb"),
   { create } = require("../progress-store.js");
 const fixture = () => ({
@@ -47,7 +47,14 @@ test("search matches marked, numbered, spaced and compact pinyin plus Hanzi and 
   assert.equal(A.numbered("píngguǒ"), "ping2-guo3");
   assert.equal(A.filename("strawberry", "cǎoméi"), "strawberry_cao3-mei2.png");
   assert.equal(A.filename("green", "lǜ"), "green_lv4.png");
-  assert.throws(() => A.filename("to be", "shì"));
+  assert.equal(A.filename("to be", "shì"), "to-be_shi4.png");
+  assert.equal(A.filename("mouth", "zuǐba"), "mouth_zui3-ba5.png");
+  assert.equal(A.filename("possessive particle", "de5"), "possessive-particle_de5.png");
+  assert.equal(A.filename("drink", "hē", 2), "drink_he1_v2.png");
+  assert.equal(A.displayPinyin("zui3-ba5"), "zuǐba");
+  assert.equal(A.displayPinyin("de5"), "de");
+  assert.throws(() => A.filename("an/alias", "shì"));
+  assert.equal(A.nextCardFilename(fixture(), "apple", "píngguǒ"), "apple_ping2-guo3_v2.png");
 });
 test("reconciliation repairs compact path, links exact sense, preserves approval and leaves unknowns alone", () => {
   const s = fixture(),
@@ -75,6 +82,95 @@ test("ambiguous reading and sense never link automatically", () => {
     A.applyMatches(s).next.cards.filter((c) => c.entry_id === "rest").length,
     0,
   );
+});
+test("authorized naming reconciliation preserves source objects and statuses and is retryable", async () => {
+  const { reconcile, plan } = require("../admin/reconcile-card-names.cjs");
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const objects = new Map(plan.map(([source]) => [source, source.endsWith(".webp") ? Buffer.from("WEBP fixture") : png]));
+  const local = fixture();
+  local.entries.push(
+    { id: "front", hanzi: "前", pinyin: "qián", meaning_en: "front; before" },
+    { id: "two", hanzi: "二", pinyin: "èr", meaning_en: "two" },
+  );
+  const green = {
+    id: "green", entry_id: null, storage_bucket: A.CARD_BUCKET, vocabulary_card_path: "green_lu4.png",
+    review_status: "approved", is_shared: true,
+  };
+  local.cards.push(green);
+  const cards = [structuredClone(green)];
+  let stored = structuredClone(local);
+  const cloud = async (route, options) => {
+    const url = new URL(route, "https://example.test");
+    if (url.pathname.startsWith("/storage/")) {
+      const name = decodeURIComponent(url.pathname.split("/").at(-1));
+      if (options?.method === "POST") {
+        assert.equal(options.headers["x-upsert"], "false");
+        assert(!objects.has(name));
+        objects.set(name, options.body);
+        return new Response(null, { status: 201 });
+      }
+      return objects.has(name) ? new Response(objects.get(name)) : new Response(null, { status: 404 });
+    }
+    if (url.pathname.endsWith("/man_entries"))
+      return Response.json(local.entries.filter((entry) => "eq." + entry.hanzi === url.searchParams.get("hanzi")));
+    if (options?.method === "PATCH") {
+      const card = cards.find((row) => "eq." + row.id === url.searchParams.get("id"));
+      return Response.json([Object.assign(card, JSON.parse(options.body))]);
+    }
+    if (options?.method === "POST") {
+      const card = { id: "new-" + cards.length, ...JSON.parse(options.body) };
+      cards.push(card);
+      return Response.json([card]);
+    }
+    const paths = url.searchParams.get("vocabulary_card_path").slice(4, -1).split(",");
+    return Response.json(cards.filter((card) => paths.includes(card.vocabulary_card_path)));
+  };
+  const run = () => reconcile({
+    cloud, convert: () => png, log: () => {},
+    readLocal: async () => ({ snapshot: structuredClone(stored), tag: "original" }),
+    saveLocal: async (snapshot, tag) => { assert.equal(tag, "original"); stored = snapshot; },
+  });
+  const first = await run();
+  assert.equal(first.created, plan.length);
+  assert.equal(first.updated, 1);
+  assert.equal(first.linked, 2);
+  assert.equal(cards[0].vocabulary_card_path, "green_lv4.png");
+  assert.equal(cards[0].review_status, "approved");
+  assert.equal(cards[0].is_shared, true);
+  assert.deepEqual(stored.entries, local.entries);
+  for (const [source, destination] of plan) {
+    assert(objects.has(source));
+    assert(objects.has(destination));
+  }
+  assert.equal(A.reconcile(stored).find((row) => row.path === "green_lu4.png"), undefined);
+  const second = await run();
+  assert.equal(second.created + second.updated + second.linked + second.localChanges, 0);
+});
+test("reconciliation keeps competing paths and conflicting card metadata for review", () => {
+  const s = fixture();
+  s.objects.push(
+    { bucket_id: A.CARD_BUCKET, name: "apple+ping2-guo3.png" },
+    { bucket_id: A.CARD_BUCKET, name: "to-be-at_zai4.jpg" },
+    { bucket_id: A.LEGACY_CARD_BUCKET, name: "rest_xiu1.png" },
+  );
+  s.entries.push({ id: "at", hanzi: "在", pinyin: "zài", meaning_en: "to be at" });
+  s.cards.push({
+    id: "unlinked",
+    entry_id: null,
+    subject_text: "木",
+    storage_bucket: A.CARD_BUCKET,
+    vocabulary_card_path: "rest_xiu1.png",
+    review_status: "pending",
+  });
+  const { next, changed } = A.applyMatches(s, () => "new-card");
+  assert.equal(changed, 1);
+  assert.equal(next.cards[0].vocabulary_card_path, "apple_ping2-guo3.png");
+  assert.equal(next.cards[1].entry_id, null);
+  assert.equal(next.cards[2].entry_id, "at");
+  assert.equal(next.cards[2].sense, "to be at");
+  assert.equal(next.cards[2].review_status, "pending");
+  assert.equal(next.cards[2].is_shared, false);
+  assert.equal(A.applyMatches(next).changed, 0);
 });
 test("card generation refuses missing verification, sources, component roles or illustration; renders complete escaped card", () => {
   const s = fixture();
@@ -173,6 +269,116 @@ test("local server persists complete transactions, refuses stale edits and cross
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+test("private card preview and inventory sync use both buckets without cloud writes", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mycello-card-read-"));
+  const file = path.join(dir, "dictionary.json");
+  const s = fixture();
+  s.cards.push(
+    {
+      id: "legacy", entry_id: "apple", storage_bucket: A.LEGACY_CARD_BUCKET,
+      vocabulary_card_path: "old apple #1.png", review_status: "approved", is_shared: true,
+    },
+    { id: "bundled", entry_id: "rest", storage_bucket: null, vocabulary_card_path: A.BUNDLED_CARD, review_status: "approved" },
+    { id: "missing", entry_id: "rest", storage_bucket: A.CARD_BUCKET, vocabulary_card_path: "missing_xiu1.png" },
+  );
+  const original = JSON.stringify(s);
+  await fs.writeFile(file, original);
+  let denyLegacyList = true;
+  const requests = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWfQAAAAASUVORK5CYII=", "base64");
+  const server = createAdminServer(dir, async (url, options) => {
+    const route = new URL(url).pathname;
+    requests.push([route, options.method || "GET"]);
+    if (route.endsWith("/list/" + A.CARD_BUCKET))
+      return Response.json(s.objects.map((object) => ({ id: object.name, name: object.name })));
+    if (route.endsWith("/list/" + A.LEGACY_CARD_BUCKET))
+      return denyLegacyList ? new Response(null, { status: 403 }) : Response.json([
+        { id: "legacy", name: "old apple #1.png" }, { id: "other", name: "rest_xiu1.png" },
+      ]);
+    if (route.endsWith("/" + A.LEGACY_CARD_BUCKET + "/old%20apple%20%231.png"))
+      return new Response(png, { headers: { "Content-Type": "image/png" } });
+    if (route.endsWith("/missing_xiu1.png")) return new Response(null, { status: 404 });
+    throw Error("Unexpected Storage request " + route);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const image = await fetch(base + "/api/card-image?id=legacy");
+    assert.equal(image.status, 200);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+    assert.equal((await fetch(base + "/api/card-image?id=bundled")).headers.get("content-type"), "image/svg+xml");
+    assert.equal((await fetch(base + "/api/card-image?id=missing")).status, 404);
+    assert.equal((await fetch(base + "/api/sync-cards", { method: "POST" })).status, 502);
+    assert.equal(await fs.readFile(file, "utf8"), original);
+
+    denyLegacyList = false;
+    const response = await fetch(base + "/api/sync-cards", { method: "POST" });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.changed, 2);
+    assert.deepEqual(result.data.cards.find((card) => card.id === "legacy"), s.cards[1]);
+    assert.equal(result.data.cards.filter((card) => card.storage_bucket === A.LEGACY_CARD_BUCKET).length, 1);
+    assert.equal(result.report.find((row) => row.cardId === "legacy").status, "linked");
+    assert.equal(result.report.find((row) => row.cardId === "missing").status, "file missing");
+    assert.equal((await (await fetch(base + "/api/sync-cards", { method: "POST" })).json()).changed, 0);
+    assert(requests.every(([route, method]) => method === "GET" || route.includes("/object/list/")));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("configured startup validates both private buckets before listening and keeps the key server-side", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mycello-admin-config-"));
+  const key = "sb_secret_dummy_for_startup_test";
+  const config = path.join(dir, ".env.local");
+  const secretError = new RegExp(key);
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const calls = [];
+  let denyLegacy = true;
+  const start = () => startAdminServer({
+    dataDir: dir, port: 0, env: {},
+    request: async (url, options) => {
+      assert.equal(options.headers.apikey, key);
+      calls.push({ url, range: options.headers.Range });
+      if (denyLegacy && url.includes("/mandarin-assets/"))
+        return new Response(key, { status: 403 });
+      return new Response(png, { status: 200, headers: { "Content-Type": "image/png" } });
+    },
+  });
+  let server;
+  try {
+    await assert.rejects(start, /Set MYCELLO_SUPABASE_KEY/);
+    assert.equal(calls.length, 0);
+    await fs.writeFile(config, "MYCELLO_SUPABASE_KEY=" + key + "\n");
+    await assert.rejects(start, (error) => {
+      assert.match(error.message, /mandarin-assets.*403/);
+      assert.doesNotMatch(error.message, secretError);
+      return true;
+    });
+    denyLegacy = false;
+    await fs.writeFile(path.join(dir, "dictionary.json"), JSON.stringify(fixture()));
+    server = await start();
+    assert.deepEqual(calls.slice(-2).map(({ url }) => url.split("/").slice(-2)), [
+      ["man_vocabularyCard", "drink_he1.png"], ["mandarin-assets", "drink_he.png"],
+    ]);
+    assert(calls.slice(-2).every((call) => call.range === "bytes=0-7"));
+    const base = "http://127.0.0.1:" + server.address().port;
+    const html = await fetch(base + "/");
+    assert.equal(html.status, 200);
+    assert.doesNotMatch(await html.text(), secretError);
+    assert.doesNotMatch(await (await fetch(base + "/api/data")).text(), secretError);
+    assert.equal((await fetch(base + "/admin/.data/.env.local")).status, 404);
+    const card = await fetch(base + "/api/card-image?id=card");
+    assert.equal(card.status, 200);
+    assert.equal(card.headers.get("apikey"), null);
+    assert.deepEqual(Buffer.from(await card.arrayBuffer()), png);
+  } finally {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("IndexedDB retains SRS and lesson passes across store instances and serializes writes", async () => {
   const indexedDB = new IDBFactory(),
     a = create(indexedDB),

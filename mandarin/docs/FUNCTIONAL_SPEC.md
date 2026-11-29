@@ -18,7 +18,7 @@ Existing Supabase `pending` cards appear as Draft. New cards are pending/private
 
 ## Filenames and matching
 
-New filename: one English word, underscore, ASCII pinyin with tone numbers and hyphens between syllables: `strawberry_cao3-mei2.png`. Use `v` for ü. Neutral syllables can omit a digit; an explicitly supplied 5 is retained. Use distinct one-word English prefixes for distinct meanings.
+Follow the [official naming standard](vocabulary-card-naming.md). Use lowercase English identifiers with hyphens between words, one underscore, ASCII pinyin with one tone number per syllable, and PNG. Use `v` for ü and `5` for neutral tone. Add `_v2`, `_v3` and subsequent suffixes for different illustrations of the same meaning. Keep dictionary pinyin separate from filename formatting.
 
 Inventory excludes placeholders. Matching uses the actual filename, pinyin including tone, and English sense. Existing paths remain authoritative; compact versus hyphenated path discrepancies can be repaired only when a single card matches. Ambiguous or unrecognized names and missing dictionary entries remain unresolved. Matching does not approve or publish images.
 

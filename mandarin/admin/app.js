@@ -15,11 +15,13 @@ const A = AdminCore,
     );
 let data,
   tag,
+  inventory,
   page = "words",
   selected = null,
   filter = "",
   query = "",
   checked = new Set(),
+  previewResults = new Map(),
   previewURL = null,
   wordPage = 0, studioStep = 0, reportPage = 0;
 function pageSize() { return Math.max(1, Math.min(10, Math.floor(((window.innerHeight || 800) - 385) / 58))); }
@@ -37,6 +39,7 @@ async function load() {
   const r = await fetch("/api/data");
   if (!r.ok) throw Error((await r.json()).error);
   data = A.validate(await r.json());
+  inventory = A.cardInventory(data.objects);
   tag = r.headers.get("ETag");
   selected = data.entries[0]?.id;
   render();
@@ -52,6 +55,7 @@ async function commit(next) {
   if (!r.ok) throw Error(result.error);
   tag = result.etag;
   data = next;
+  inventory = A.cardInventory(data.objects);
   message("Saved on this computer.");
 }
 const act = (fn) => async () => {
@@ -73,12 +77,28 @@ function cardsFor(id) {
   return data.cards.filter((c) => c.entry_id === id);
 }
 function cardStatus(id) {
-  const cards = cardsFor(id).filter(c => c.local_svg || c.local_image || (c.storage_bucket === "man_vocabularyCard" && data.objects.some(o => o.bucket_id === c.storage_bucket && o.name === c.vocabulary_card_path)));
-  return cards.some((c) => c.review_status === "approved")
-    ? "Approved"
-    : cards.length
-      ? "Draft"
-      : "Missing";
+  const cards = cardsFor(id);
+  if (cards.some((card) => card.review_status === "approved")) return "Approved";
+  if (cards.some((card) => card.review_status === "pending")) return "Draft";
+  if (cards.some((card) => card.review_status === "rejected")) return "Rejected";
+  return "Missing";
+}
+const previewKey = (card) => JSON.stringify([card.id, card.storage_bucket, card.vocabulary_card_path]);
+function previewStatus(id) {
+  const cards = cardsFor(id).filter((card) => card.review_status !== "rejected");
+  const approved = cards.filter((card) => card.review_status === "approved");
+  const results = (approved.length ? approved : cards).map((card) => previewResults.get(previewKey(card)));
+  if (results.includes("available")) return "Image available";
+  if (!results.length) return "";
+  if (results.includes(undefined)) return "Image unchecked";
+  return results.every((result) => result === "missing") ? "Image missing" : "Image unavailable";
+}
+function hasInventoryImage(id) {
+  return cardsFor(id).some((card) => {
+    const result = previewResults.get(previewKey(card));
+    return card.review_status !== "rejected" &&
+      (result === "available" || (result === undefined && A.cardImageAvailable(card, inventory)));
+  });
 }
 function setPage(p) {
   page = p;
@@ -104,16 +124,13 @@ function render() {
   ]();
 }
 function words() {
-  const verified = data.entries.filter(
-      (e) => e.verification_status === "verified",
-    ).length,
-    approved = data.entries.filter(e => cardStatus(e.id) === "Approved").length,
+  const approved = data.entries.filter(e => cardStatus(e.id) === "Approved").length,
     drafts = data.entries.filter(e => cardStatus(e.id) === "Draft").length;
   const list = A.search(data.entries, query).filter(
     (e) =>
       !filter ||
       (filter === "available"
-        ? cardStatus(e.id) !== "Missing"
+        ? hasInventoryImage(e.id)
         : filter === "missing"
           ? cardStatus(e.id) === "Missing"
           : filter === "draft"
@@ -124,7 +141,7 @@ function words() {
   wordPage = Math.min(wordPage, count - 1);
   const visible = list.slice(wordPage * size, (wordPage + 1) * size);
   $("content").innerHTML =
-    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards available (${data.entries.filter(e => cardStatus(e.id) !== "Missing").length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(e.pinyin)}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}</td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
+    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
   pager("wordPager", wordPage, count, i => { wordPage = i; words(); });
   $("search").oninput = (e) => {
     const position = e.target.selectionStart;
@@ -173,7 +190,7 @@ function words() {
     try {
       const response = await fetch("/api/sync-cards",{method:"POST"}), result = await response.json();
       if (!response.ok) throw Error(result.error);
-      data = A.validate(result.data); tag = result.etag; words();
+      data = A.validate(result.data); inventory = A.cardInventory(data.objects); tag = result.etag; words();
       message(`${result.objects} images found · ${result.changed} links updated · ${result.report.filter(r=>r.status!=="linked").length} items need review.`);
     } finally { if ($("syncCards")) $("syncCards").disabled = false; }
   });
@@ -245,6 +262,19 @@ function words() {
   });
   details();
 }
+async function rasterizePng(url) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!png) throw Error("PNG conversion failed.");
+  return png;
+}
+
 function details() {
   const e = data.entries.find((x) => x.id === selected) || {
     hanzi: "",
@@ -255,15 +285,52 @@ function details() {
   const linked = selected ? cardsFor(selected).slice().sort((a,b) => Number(b.review_status === "approved") - Number(a.review_status === "approved")) : [];
   $("details").innerHTML =
     `<div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><h2>${selected ? "Word Details" : "Add Word"}</h2><div class="detail-tabs"><button id="showFields" type="button">Word details</button><button id="showCard" type="button" ${selected ? "" : "disabled"}>Vocabulary cards (${linked.length})</button><button id="openStudio" type="button" ${selected ? "" : "disabled"}>Create / Edit Card</button></div><form id="wordForm"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French (optional)<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label><label>Type<select name="entry_type">${["character", "expression", "radical", "sentence"].map((t) => `<option ${e.entry_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>HSK (optional)<input name="hsk_level" type="number" min="1" value="${esc(e.hsk_level)}"></label><label>Notes<textarea name="admin_notes">${esc(e.admin_notes)}</textarea></label><button class="primary">Save Word</button></form><section id="linkedCards" hidden><div id="linkedChoice"></div><img id="linkedImage" class="linked-image" alt="Attached vocabulary card" hidden><p id="linkedStatus" role="status"></p><button id="approveLinked" hidden>Approve card</button></section>`;
-  function showLinked(index) {
+  let previewRequest = 0;
+  async function showLinked(index) {
+    const request = ++previewRequest;
     const card = linked[index], image = $("linkedImage"), status = $("linkedStatus");
+    image.onload = image.onerror = null;
     image.hidden = true; image.removeAttribute("src"); $("approveLinked").hidden = true;
     if (!card) { status.textContent = "No vocabulary card attached to this word."; return; }
-    const label = card.review_status + " · " + (card.vocabulary_card_path || "Local card");
-    status.textContent = label;
-    image.onload = () => { image.hidden = false; status.textContent = label; $("approveLinked").hidden = card.review_status !== "pending"; };
-    image.onerror = () => { image.hidden = true; status.textContent = label + " — image could not be retrieved. Check the Supabase connection or local image folder."; };
-    image.src = card.local_image || (card.local_svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(card.local_svg) : "/api/card-image?id=" + encodeURIComponent(card.id));
+    const label = (card.review_status === "pending" ? "Draft" : card.review_status) + " · " + (card.vocabulary_card_path || "Local card");
+    const current = () => request === previewRequest && image.isConnected;
+    const recordResult = (result, message) => {
+      if (!current()) return;
+      previewResults.set(previewKey(card), result);
+      status.textContent = label + " · " + message;
+      for (const cell of document.querySelectorAll("[data-preview-status]")) {
+        if (cell.dataset.previewStatus === card.entry_id) cell.textContent = previewStatus(card.entry_id);
+      }
+      const inventoried = document.querySelector('[data-filter="available"]');
+      if (inventoried) inventoried.textContent = "Cards inventoried (" + data.entries.filter((entry) => hasInventoryImage(entry.id)).length + ")";
+    };
+    status.textContent = label + " · Loading image…";
+    let objectUrl;
+    try {
+      let source = card.local_image || (card.local_svg && "data:image/svg+xml;charset=utf-8," + encodeURIComponent(card.local_svg));
+      if (!source) {
+        const response = await fetch("/api/card-image?id=" + encodeURIComponent(card.id));
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          recordResult(response.status === 404 ? "missing" : "unavailable", result.error || "Image could not be retrieved.");
+          return;
+        }
+        const bytes = await response.blob();
+        if (!current()) return;
+        source = objectUrl = URL.createObjectURL(bytes);
+      }
+      if (!current()) return;
+      image.src = source;
+      await image.decode();
+      if (!current()) return;
+      image.hidden = false;
+      $("approveLinked").hidden = card.review_status !== "pending";
+      recordResult("available", "Image available");
+    } catch {
+      recordResult("unavailable", "Image could not be loaded.");
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
   }
   $("linkedChoice").innerHTML = linked.length ? `<select id="linkedSelect" aria-label="Attached vocabulary cards">${linked.map((card,i) => `<option value="${i}">${esc(card.review_status + " · " + (card.vocabulary_card_path || "Local card"))}</option>`).join("")}</select>` : "";
   if ($("linkedSelect")) $("linkedSelect").onchange = event => showLinked(+event.target.value);
@@ -315,7 +382,7 @@ function studio() {
   const r = data.research.find((x) => x.entry_id === e.id) || {},
     components = data.components.filter((c) => c.entry_id === e.id);
   $("content").innerHTML =
-    `<div class="split"><div><section class="panel"><h2>Word research</h2><div class="hanzi">${esc(e.hanzi)}</div><p>${esc(e.pinyin)} · ${esc(e.meaning_en)}</p><p class="muted">Local dictionary · no AI service connected</p><form id="researchForm"><label>Verified history<textarea id="origin">${esc(r.verified_origin_en)}</textarea></label><label>Sources (at least two independent URLs, one per line)<textarea id="sources">${esc((r.sources || []).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n"))}</textarea></label><label><input id="verified" type="checkbox" ${r.verification_status === "verified" ? "checked" : ""}> I have checked this history against these sources</label><label>Character formation type<input id="formationType" value="${esc(r.formation_type)}" placeholder="Pictograph, phonosemantic, etc."></label><label><input id="noComponents" type="checkbox" ${r.components_not_applicable ? "checked" : ""}> Component decomposition not applicable</label><h3>Components</h3>${components
+    `<div class="split"><div><section class="panel"><h2>Word research</h2><div class="hanzi">${esc(e.hanzi)}</div><p>${esc(A.displayPinyin(e.pinyin))} · ${esc(e.meaning_en)}</p><p class="muted">Local dictionary · no AI service connected</p><form id="researchForm"><label>Verified history<textarea id="origin">${esc(r.verified_origin_en)}</textarea></label><label>Sources (at least two independent URLs, one per line)<textarea id="sources">${esc((r.sources || []).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n"))}</textarea></label><label><input id="verified" type="checkbox" ${r.verification_status === "verified" ? "checked" : ""}> I have checked this history against these sources</label><label>Character formation type<input id="formationType" value="${esc(r.formation_type)}" placeholder="Pictograph, phonosemantic, etc."></label><label><input id="noComponents" type="checkbox" ${r.components_not_applicable ? "checked" : ""}> Component decomposition not applicable</label><h3>Components</h3>${components
       .map((c) => {
         const p = data.entries.find((x) => x.id === c.component_entry_id);
         return `<div class="component-row" data-component="${esc(c.id)}"><strong class="component">${esc(p?.hanzi)}</strong> ${esc(p?.pinyin)} · ${esc(p?.meaning_en)}<label>Role<select data-role>${["", "semantic", "phonetic", "both", "visual_mnemonic"].map((v) => `<option value="${v}" ${c.role === v ? "selected" : ""}>${v || "Unverified"}</option>`).join("")}</select></label><label>Explanation<textarea data-explanation>${esc(c.explanation_en)}</textarea></label><label><input data-verified type="checkbox" ${c.verification_status === "verified" ? "checked" : ""}> Component verified</label></div>`;
@@ -330,7 +397,7 @@ function studio() {
       )
       .join(
         "",
-      )}</select></label><button type="button" id="addComponent">Add Component</button><h3>Memory trick</h3><label>Mnemonic type<select id="mnemonicType">${["","historical","component","invented"].map(v => `<option value="${v}" ${e.mnemonic_type === v ? "selected" : ""}>${v || "Choose type"}</option>`).join("")}</select></label><label>Concrete visual memory trick<textarea id="mnemonic">${esc(e.mnemonic)}</textarea></label><label>Example sentence<input id="exampleHanzi" value="${esc(e.example?.hanzi)}"></label><label>Example pinyin<input id="examplePinyin" value="${esc(e.example?.pinyin)}"></label><label>Example English translation<input id="exampleEnglish" value="${esc(e.example?.meaning)}"></label><label>One English word for filename<input id="filenameMeaning" value="${esc(e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].replace(/^to /, ""))}"></label><label>Import illustration<input id="illustration" type="file" accept="image/png,image/jpeg,image/webp"></label><p class="muted">Use your existing art or a locally generated illustration. Importing keeps it local and does not approve it.</p><button class="primary">Save Research and Details</button></form></section><section class="panel" style="margin-top:20px"><h2>Generation requirements</h2><p>Portrait 2:3 (1024 × 1536), large Hanzi, verified history, two source URLs, a meaningful memory trick and an example sentence.</p><p id="promptStatus" class="warning">${esc(A.promptErrors(data, selected).join(" "))}</p><button id="researchPrompt">Export Research Request</button> <button id="prompt" ${A.promptErrors(data, selected).length ? "disabled" : ""}>Export Image Prompt</button></section></div><section class="panel"><h2>Card preview</h2><button id="generate" class="primary">Create Draft Card</button><p id="cardErrors" class="warning"></p><img id="preview" class="preview" alt="Generated vocabulary card draft" hidden><div class="actions"><button id="exportPNG" disabled>Export PNG</button><button id="approve" disabled>Approve Draft</button><button id="reject" disabled>Reject Draft</button></div><p>Drafts remain unapproved until you explicitly accept them.</p><h3>Existing card records</h3>${
+      )}</select></label><button type="button" id="addComponent">Add Component</button><h3>Memory trick</h3><label>Mnemonic type<select id="mnemonicType">${["","historical","component","invented"].map(v => `<option value="${v}" ${e.mnemonic_type === v ? "selected" : ""}>${v || "Choose type"}</option>`).join("")}</select></label><label>Concrete visual memory trick<textarea id="mnemonic">${esc(e.mnemonic)}</textarea></label><label>Example sentence<input id="exampleHanzi" value="${esc(e.example?.hanzi)}"></label><label>Example pinyin<input id="examplePinyin" value="${esc(e.example?.pinyin)}"></label><label>Example English translation<input id="exampleEnglish" value="${esc(e.example?.meaning)}"></label><label>English identifier for filename<input id="filenameMeaning" value="${esc(e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].trim())}"></label><label>Import illustration<input id="illustration" type="file" accept="image/png,image/jpeg,image/webp"></label><p class="muted">Use your existing art or a locally generated illustration. Importing keeps it local and does not approve it.</p><button class="primary">Save Research and Details</button></form></section><section class="panel" style="margin-top:20px"><h2>Generation requirements</h2><p>Portrait 2:3 (1024 × 1536), large Hanzi, verified history, two source URLs, a meaningful memory trick and an example sentence.</p><p id="promptStatus" class="warning">${esc(A.promptErrors(data, selected).join(" "))}</p><button id="researchPrompt">Export Research Request</button> <button id="prompt" ${A.promptErrors(data, selected).length ? "disabled" : ""}>Export Image Prompt</button></section></div><section class="panel"><h2>Card preview</h2><button id="generate" class="primary">Create Draft Card</button><p id="cardErrors" class="warning"></p><img id="preview" class="preview" alt="Generated vocabulary card draft" hidden><div class="actions"><button id="exportPNG" disabled>Export PNG</button><button id="approve" disabled>Approve Draft</button><button id="reject" disabled>Reject Draft</button></div><p>Drafts remain unapproved until you explicitly accept them.</p><h3>Existing card records</h3>${
       cardsFor(e.id)
         .map(
           (c) =>
@@ -411,7 +478,7 @@ function studio() {
     studio();
   });
   setupStudioSteps(saveResearch);
-  const quick = document.createElement("section"); quick.className="panel"; quick.innerHTML = `<h2>Vocabulary card · ${esc(e.hanzi)} · ${esc(e.pinyin)}</h2><p>${esc(e.meaning_en)}</p><div class="actions"><button id="quickPrompt" class="primary">Export AI card request</button><button id="quickImport">Import completed card</button><button id="advancedResearch">Advanced research</button></div><input id="completedCard" type="file" accept="image/png,image/webp,image/jpeg" hidden><p id="quickStatus"></p>`;
+  const quick = document.createElement("section"); quick.className="panel"; quick.innerHTML = `<h2>Vocabulary card · ${esc(e.hanzi)} · ${esc(A.displayPinyin(e.pinyin))}</h2><p>${esc(e.meaning_en)}</p><div class="actions"><button id="quickPrompt" class="primary">Export AI card request</button><button id="quickImport">Import completed card</button><button id="advancedResearch">Advanced research</button></div><input id="completedCard" type="file" accept="image/png,image/webp,image/jpeg" hidden><p id="quickStatus"></p>`;
   const layout = $("content").querySelector(".studio-layout"), nav = $("content").querySelector(".step-nav");
   layout.hidden = nav.hidden = true; $("content").prepend(quick);
   $("advancedResearch").onclick = () => { layout.hidden = nav.hidden = !layout.hidden; };
@@ -420,10 +487,18 @@ function studio() {
   $("completedCard").onchange = act(async () => {
     const file = $("completedCard").files[0]; if(!file) return;
     if(file.size > 6*1024*1024 || !["image/png","image/jpeg","image/webp"].includes(file.type)) throw Error("Choose a PNG, JPEG or WebP under 6 MB.");
-    const image = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
-    const n=structuredClone(data); const word=n.entries.find(x=>x.id===selected); const sense=word.filenameMeaning || word.meaning_en.split(/[;,/]/)[0].trim().replace(/^to /,"");
-    const name=A.filename(sense,word.pinyin,file.type==="image/webp"?"webp":"png");
-    n.cards.push({id:crypto.randomUUID(),entry_id:selected,subject_text:word.hanzi,pinyin:word.pinyin,sense,storage_bucket:null,vocabulary_card_path:name,review_status:"pending",is_shared:false,local_image:image});
+    const entryId = e.id;
+    const url = URL.createObjectURL(file);
+    let png;
+    try { png = await rasterizePng(url); }
+    finally { URL.revokeObjectURL(url); }
+    if (png.size > 6 * 1024 * 1024) throw Error("The converted PNG exceeds 6 MB.");
+    const image = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(png);});
+    const n=structuredClone(data); const word=n.entries.find(x=>x.id===entryId); const sense=word.filenameMeaning || word.meaning_en.split(/[;,/]/)[0].trim();
+    if (n.cards.some((card) => card.entry_id === entryId && card.local_image === image))
+      throw Error("This image is already attached to the selected word.");
+    const name=A.nextCardFilename(n,sense,word.pinyin);
+    n.cards.push({id:crypto.randomUUID(),entry_id:entryId,subject_text:word.hanzi,pinyin:word.pinyin,sense,storage_bucket:null,vocabulary_card_path:name,review_status:"pending",is_shared:false,local_image:image});
     await commit(n); setPage("words");
   });
   $("researchPrompt").onclick = act(() => download(A.researchPrompt(data, selected), "vocabulary_research_request.md", "text/markdown"));
@@ -475,13 +550,9 @@ function studio() {
       entry_id: selected,
       subject_text: e.hanzi,
       pinyin: e.pinyin,
-      sense: e.filenameMeaning || e.meaning_en,
+      sense: e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].trim(),
       storage_bucket: null,
-      vocabulary_card_path: A.filename(
-        e.filenameMeaning || e.meaning_en,
-        e.pinyin,
-        "svg",
-      ),
+      vocabulary_card_path: A.nextCardFilename(data, e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].trim(), e.pinyin),
       review_status: "pending",
       is_shared: false,
       local_svg: svg,
@@ -493,21 +564,13 @@ function studio() {
   });
   $("exportPNG").onclick = act(async () => {
     if (!draft) return;
-    const img = new Image();
-    img.src = previewURL;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext("2d").drawImage(img, 0, 0);
-    const blob = await new Promise((resolve) =>
-      canvas.toBlob(resolve, "image/png"),
-    );
-    if (!blob) throw Error("PNG export failed.");
+    const blob = await rasterizePng(previewURL);
     const u = URL.createObjectURL(blob),
       a = document.createElement("a");
     a.href = u;
-    a.download = A.filename(e.filenameMeaning || e.meaning_en, e.pinyin);
+    a.download = /\.png$/.test(draft.vocabulary_card_path)
+      ? draft.vocabulary_card_path
+      : A.filename(e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].trim(), e.pinyin);
     a.click();
     setTimeout(() => URL.revokeObjectURL(u), 1000);
   });
@@ -561,7 +624,7 @@ function transfer() {
   const report = A.reconcile(data), size = pageSize(), count = Math.max(1, Math.ceil(report.length / size));
   reportPage = Math.min(reportPage, count - 1);
   $("content").innerHTML =
-    `<section class="panel"><h2>Backup and restore</h2><p>Includes vocabulary, research, components, card metadata, local illustrations, generated cards and administration lessons. Learning progress belongs to the learning app’s backup.</p><div class="row"><a href="/api/backup" download>Download Administration Backup</a><button id="learningExport">Export Learning Bundle</button><label>Restore administration backup<input id="restore" type="file" accept="application/json,.json"></label></div></section><section class="panel" style="margin-top:20px"><h2>Vocabulary card connections</h2><p>${report.length} inventory results. Matching never approves cards or renames images.</p><button id="match">Apply Unambiguous Matches Locally</button><button id="report">Download Connection Report</button><table><thead><tr><th>File</th><th>Word</th><th>Connection</th></tr></thead><tbody>${report.slice(reportPage * size, (reportPage + 1) * size).map((r) => `<tr><td>${esc(r.path)}</td><td>${esc(r.hanzi)}</td><td>${esc(r.status)}</td></tr>`).join("")}</tbody></table><div id="reportPager" class="pager"></div></section>`;
+    `<section class="panel"><h2>Backup and restore</h2><p>Includes vocabulary, research, components, card metadata, local illustrations, generated cards and administration lessons. Learning progress belongs to the learning app’s backup.</p><div class="row"><a href="/api/backup" download>Download Administration Backup</a><button id="learningExport">Export Learning Bundle</button><label>Restore administration backup<input id="restore" type="file" accept="application/json,.json"></label></div></section><section class="panel" style="margin-top:20px"><h2>Vocabulary card connections</h2><p>${report.length} inventory results. Matching never approves cards or renames images.</p><button id="match">Apply Unambiguous Matches Locally</button><button id="report">Download Connection Report</button><table><thead><tr><th>File</th><th>Word</th><th>Connection</th></tr></thead><tbody>${report.slice(reportPage * size, (reportPage + 1) * size).map((r) => `<tr><td>${esc(r.bucket + "/" + r.path)}</td><td>${esc(r.hanzi)}</td><td>${esc(r.status)}</td></tr>`).join("")}</tbody></table><div id="reportPager" class="pager"></div></section>`;
   pager("reportPager", reportPage, count, i => { reportPage = i; transfer(); });
   $("restore").onchange = act(async () => {
     const n = A.validate(JSON.parse(await $("restore").files[0].text()));
@@ -612,7 +675,7 @@ function transfer() {
 }
 function settings() {
   $("content").innerHTML =
-    '<section class="panel"><h2>Local Administration</h2><p>Dictionary, research and card drafts: local administration data file.</p><p>Learning progress and SRS: IndexedDB on the device running the learning app, with a compatibility copy in localStorage.</p><p>Supabase is the source of the imported snapshot. This studio uses no external dictionary, AI, or image API calls. Transfer changes explicitly with backups.</p><p>Run <code>npm run admin</code> from the repository and open <code>http://127.0.0.1:8765/</code>.</p></section>';
+    '<section class="panel"><h2>Local Administration</h2><p>Dictionary, research and card drafts: local administration data file.</p><p>Learning progress and SRS: IndexedDB on the device running the learning app, with a compatibility copy in localStorage.</p><p>Use Synchronize with Supabase to refresh the card inventory. Private previews and inventory refresh require a server credential. Edits and reconciled links are saved locally. This studio uses no paid dictionary or AI API.</p><p>Run <code>npm run admin</code> from the repository and open <code>http://127.0.0.1:8765/</code>.</p></section>';
 }
 $("help").onclick = () => $("helpDialog").showModal();
 $("helpClose").onclick = () => $("helpDialog").close();

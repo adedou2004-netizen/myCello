@@ -65,12 +65,46 @@
       return null;
     }
   };
-  function filename(meaning, py, ext = "png") {
-    if (!/^[a-z]+$/i.test(norm(meaning)))
-      throw Error("Choose one English word for the filename.");
-    if (!["png", "webp", "svg"].includes(ext))
-      throw Error("Unsupported image format.");
-    return norm(meaning).toLowerCase() + "_" + numbered(py) + "." + ext;
+  function displayPinyin(py) {
+    if (!/[1-5v]|u:/i.test(py || "")) return py || "";
+    try {
+      return numbered(py).split("-").map((part) => {
+        const tone = Number(part.match(/[1-5]$/)?.[0] || 5);
+        const text = part.replace(/[1-5]$/, "").replace(/v/g, "ü");
+        if (tone === 5) return text;
+        const index = text.search(/[ae]/);
+        const vowel = index >= 0 ? index : text.includes("ou") ? text.indexOf("o") : text.search(/[iouü](?!.*[iouü])/);
+        const position = vowel >= 0 ? vowel : text.length - 1;
+        return (text.slice(0, position + 1) + ["", "\u0304", "\u0301", "\u030c", "\u0300"][tone] + text.slice(position + 1)).normalize("NFC");
+      }).join("");
+    } catch {
+      return py;
+    }
+  }
+  function filename(meaning, py, version = 1) {
+    const identifier = norm(meaning).toLowerCase().replace(/\s+/g, "-");
+    if (!/^[a-z]+(?:-[a-z]+)*$/.test(identifier))
+      throw Error("Use English words separated by spaces or hyphens for the filename.");
+    if (!Number.isSafeInteger(version) || version < 1) throw Error("Invalid card version.");
+    const reading = numbered(py).split("-").map((part) => /[1-5]$/.test(part) ? part : part + "5").join("-");
+    return identifier + "_" + reading + (version === 1 ? "" : "_v" + version) + ".png";
+  }
+  function nextCardFilename(snapshot, meaning, py) {
+    const base = filename(meaning, py).slice(0, -4);
+    const paths = [
+      ...snapshot.cards.map((card) => card.vocabulary_card_path),
+      ...snapshot.objects.map((object) => object.name),
+    ];
+    let highest = 0;
+    for (const name of paths) {
+      const file = norm(name).toLowerCase();
+      if (file === base + ".png") highest = Math.max(1, highest);
+      if (file.startsWith(base + "_v")) {
+        const version = Number(/^_v([1-9]\d*)\.png$/.exec(file.slice(base.length))?.[1]);
+        if (Number.isSafeInteger(version)) highest = Math.max(highest, version);
+      }
+    }
+    return filename(meaning, py, highest + 1);
   }
   function search(entries, q) {
     const query = fold(q);
@@ -109,126 +143,147 @@
         throw Error("Research refers to a missing word.");
     return s;
   }
+  const CARD_BUCKET = "man_vocabularyCard";
+  const LEGACY_CARD_BUCKET = "mandarin-assets";
+  const BUNDLED_CARD = "https://raw.githubusercontent.com/adedou2004-netizen/myCello/main/mandarin/memory-palace/hui.svg";
+  const imageTypes = { png: "image/png", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg" };
+  const imageType = (name) => imageTypes[/\.(png|webp|jpe?g)$/i.exec(name)?.[1].toLowerCase()];
+  const objectKey = (bucket, name) => JSON.stringify([bucket, name]);
+  const cardKey = (card) => objectKey(card.storage_bucket, card.vocabulary_card_path);
+  const cardImageAvailable = (card, inventory) => Boolean(
+    card.local_image || card.local_svg || (!card.storage_bucket && card.vocabulary_card_path === BUNDLED_CARD) ||
+    inventory.has(cardKey(card)),
+  );
+  const cardInventory = (objects) => new Set(objects.filter(({ bucket_id, name }) =>
+    [CARD_BUCKET, LEGACY_CARD_BUCKET].includes(bucket_id) && imageType(name),
+  ).map(({ bucket_id, name }) => objectKey(bucket_id, name)));
+
+  function filenameIdentity(path) {
+    const match = /^([a-z]+(?:-[a-z]+)*)[_+]([a-züv1-5-]+)(?:_v([2-9]|[1-9]\d+))?\.(png|webp|jpe?g)$/i.exec(path.split("/").at(-1));
+    const reading = match && pinyinKey(match[2]);
+    const version = match && Number(match[3] || 1);
+    return reading && Number.isSafeInteger(version) && { sense: match[1].toLowerCase().replace(/-/g, " "), reading,
+      suggestedName: filename(match[1], match[2], version),
+      key: JSON.stringify([path.split("/").slice(0, -1), match[1].toLowerCase(), match[2].toLowerCase().replace(/-/g, ""), match[3], match[4].toLowerCase()]) };
+  }
+
+  function senseMatches(entry, identity) {
+    return identity && pinyinKey(entry.pinyin) === identity.reading &&
+      [entry.filenameMeaning, ...norm(entry.meaning_en).split(/[;,/]/)].some((sense) =>
+        norm(sense).toLowerCase().replace(/[-\s]+/g, " ").replace(/^to /, "") === identity.sense.replace(/^to /, ""),
+      );
+  }
+
   function reconcile(s) {
+    const paths = cardInventory(s.objects);
+    const cardsByPath = new Map();
+    for (const card of s.cards) {
+      const key = cardKey(card);
+      if (!cardsByPath.has(key)) cardsByPath.set(key, []);
+      cardsByPath.get(key).push(card);
+    }
+    const objects = [...paths].map((key) => {
+      const [bucket, path] = JSON.parse(key);
+      return { bucket, path, known: cardsByPath.get(key) || [], identity: filenameIdentity(path) };
+    });
+    const currentObjects = objects.filter((o) => o.bucket === CARD_BUCKET);
+    const absentCards = s.cards.filter((card) =>
+      card.storage_bucket === CARD_BUCKET && !cardImageAvailable(card, paths),
+    );
+    const reported = new Set();
     const report = [];
-    const used = new Set();
-    for (const object of s.objects.filter(
-      (o) =>
-        o.bucket_id === "man_vocabularyCard" && /\.(png|webp)$/i.test(o.name),
-    )) {
-      const path = object.name;
-      const known = s.cards.filter(
-        (c) =>
-          c.storage_bucket === object.bucket_id &&
-          c.vocabulary_card_path === path,
+    for (const { bucket, path, known, identity } of objects) {
+      if (bucket === LEGACY_CARD_BUCKET && !known.length) continue;
+      if (bucket === CARD_BUCKET && !known.length && s.card_reconciliation_holds?.[path]) continue;
+      const candidates = s.entries.filter((entry) => senseMatches(entry, identity));
+      const linked = s.entries.filter((entry) => known.some((card) => card.entry_id === entry.id));
+      const repairs = bucket === CARD_BUCKET && identity ? absentCards.filter((card) =>
+        filenameIdentity(card.vocabulary_card_path)?.key === identity.key,
+      ) : [];
+      const competing = bucket === CARD_BUCKET && identity && currentObjects.some((o) =>
+        o.path !== path && o.identity?.key === identity.key && (o.known.length || !s.card_reconciliation_holds?.[o.path]),
       );
-      const parsed = path.match(/^([a-z]+)[_+]([a-züv1-5-]+)\.(png|webp)$/i);
-      let matches =
-        parsed && pinyinKey(parsed[2])
-          ? s.entries.filter(
-              (e) =>
-                pinyinKey(e.pinyin) === pinyinKey(parsed[2]) &&
-                norm(e.meaning_en)
-                  .toLowerCase()
-                  .split(/[;,/]/)
-                  .some(
-                    (m) =>
-                      m.trim().replace(/^to /, "") === parsed[1].toLowerCase(),
-                  ),
-            )
-          : [];
+      const unlinked = known.length === 1 && !known[0].entry_id ? known[0] : null;
+      const agreesWith = (card, entry) => entry &&
+        (!card.subject_text || norm(card.subject_text) === norm(entry.hanzi)) &&
+        (!card.pinyin || pinyinKey(card.pinyin) === pinyinKey(entry.pinyin));
+      let status, match, card;
+      for (const item of known) reported.add(item.id);
       if (known.length) {
-        matches = s.entries.filter((e) =>
-          known.some((c) => c.entry_id === e.id),
-        );
-        known.forEach((c) => used.add(c.id));
+        status = linked.length > 1 || (known.length > 1 && known.some((item) => !item.entry_id))
+          ? "ambiguous"
+          : linked.length ? "linked" : "entry missing";
+        match = linked.length === 1 ? linked[0] : null;
+        card = known.length === 1 ? known[0] : null;
+        if (unlinked && candidates.length === 1 && agreesWith(unlinked, candidates[0])) {
+          status = "match available";
+          match = candidates[0];
+        }
+      } else if (competing || repairs.length > 1 || candidates.length > 1) {
+        status = "ambiguous";
+      } else if (repairs.length === 1) {
+        const old = repairs[0];
+        const entry = s.entries.find((e) => e.id === old.entry_id);
+        if (candidates.length === 1 && (!old.entry_id || old.entry_id === candidates[0].id) &&
+          agreesWith(old, entry || candidates[0])) {
+          status = "path mismatch";
+          match = entry || candidates[0];
+          card = old;
+          reported.add(old.id);
+        } else {
+          status = "needs review";
+        }
+      } else {
+        match = candidates.length === 1 ? candidates[0] : null;
+        status = match ? "match available" : "needs review";
       }
-      const compact = s.cards.filter(
-        (c) =>
-          c.storage_bucket === object.bucket_id &&
-          norm(c.vocabulary_card_path).replace(/-/g, "") === path.replace(/-/g, ""),
-      );
-      const status = known.length
-        ? matches.length === 1
-          ? "linked"
-          : matches.length > 1 ? "ambiguous" : "entry missing"
-        : compact.length === 1
-          ? "path mismatch"
-          : matches.length === 1
-            ? "match available"
-            : matches.length > 1
-              ? "ambiguous"
-              : "needs review";
       report.push({
-        path,
-        status,
-        entryId: matches.length === 1 ? matches[0].id : null,
-        cardId: known[0]?.id || compact[0]?.id || null,
-        hanzi: matches.map((e) => e.hanzi).join(" / "),
-        suggestedName: parsed
-          ? (() => {
-              try {
-                return filename(parsed[1], parsed[2], parsed[3]);
-              } catch {
-                return null;
-              }
-            })()
-          : null,
+        bucket, path, status, entryId: match?.id ?? null, cardId: card?.id ?? null,
+        hanzi: match?.hanzi ?? (linked.length ? linked : candidates).map((e) => e.hanzi).join(" / "),
+        sense: identity?.sense ?? null,
+        suggestedName: identity?.suggestedName ?? null,
       });
     }
-    for (const c of s.cards.filter(
-      (c) =>
-        c.storage_bucket === "man_vocabularyCard" &&
-        !used.has(c.id) &&
-        !s.objects.some(
-          (o) =>
-            o.bucket_id === c.storage_bucket &&
-            o.name === c.vocabulary_card_path,
-        ),
-    ))
-      if (!report.some((r) => r.cardId === c.id))
-        report.push({
-          path: c.vocabulary_card_path,
-          status: "file missing",
-          cardId: c.id,
-          entryId: c.entry_id,
-        });
+    for (const card of s.cards) {
+      if (![CARD_BUCKET, LEGACY_CARD_BUCKET].includes(card.storage_bucket) ||
+        reported.has(card.id) || cardImageAvailable(card, paths)) continue;
+      report.push({
+        bucket: card.storage_bucket, path: card.vocabulary_card_path, status: "file missing",
+        cardId: card.id, entryId: card.entry_id,
+        hanzi: s.entries.find((entry) => entry.id === card.entry_id)?.hanzi || card.subject_text || "",
+      });
+    }
     return report;
   }
+
   function applyMatches(s, id = () => crypto.randomUUID()) {
     const next = structuredClone(s);
     let changed = 0;
-    for (const r of reconcile(next)) {
-      if (r.status === "path mismatch") {
-        const c = next.cards.find((c) => c.id === r.cardId);
-        c.vocabulary_card_path = r.path;
-        changed++;
-      }
-      if (r.status === "entry missing") {
-        const object = next.objects.find(o => o.bucket_id === "man_vocabularyCard" && o.name === r.path);
-        const parsed = object?.name.match(/^([a-z]+)[_+]([a-züv1-5-]+)\.(png|webp)$/i);
-        const candidates = parsed && pinyinKey(parsed[2]) ? next.entries.filter(e => pinyinKey(e.pinyin) === pinyinKey(parsed[2]) && norm(e.meaning_en).toLowerCase().split(/[;,/]/).some(m=>m.trim().replace(/^to /,"")===parsed[1].toLowerCase())) : [];
-        const records = next.cards.filter(c=>c.storage_bucket === "man_vocabularyCard" && c.vocabulary_card_path === r.path);
-        if(candidates.length===1 && records.length===1 && !records[0].entry_id) { records[0].entry_id=candidates[0].id; changed++; }
-      }
-      if (r.status === "match available") {
-        const e = next.entries.find((e) => e.id === r.entryId);
+    for (const row of reconcile(next)) {
+      if (row.status !== "match available" && row.status !== "path mismatch") continue;
+      const entry = next.entries.find((item) => item.id === row.entryId);
+      const card = next.cards.find((item) => item.id === row.cardId);
+      if (card) {
+        if (row.status === "path mismatch") card.vocabulary_card_path = row.path;
+        card.entry_id ??= entry.id;
+      } else {
         next.cards.push({
           id: id(),
-          entry_id: e.id,
-          subject_text: e.hanzi,
-          pinyin: e.pinyin,
-          sense: r.path.split("_")[0],
-          storage_bucket: "man_vocabularyCard",
-          vocabulary_card_path: r.path,
+          entry_id: entry.id,
+          subject_text: entry.hanzi,
+          pinyin: entry.pinyin,
+          sense: row.sense,
+          storage_bucket: row.bucket,
+          vocabulary_card_path: row.path,
           review_status: "pending",
           is_shared: false,
         });
-        changed++;
       }
+      changed++;
     }
     return { next, changed };
   }
+
   function cardErrors(s, entryId) {
     const e = s.entries.find((x) => x.id === entryId);
     if (!e) return ["Choose a word."];
@@ -263,7 +318,7 @@
     )
       errors.push("Import a PNG, JPEG or WebP illustration.");
     try {
-      filename(e.filenameMeaning || e.meaning_en, e.pinyin);
+      filename(e.filenameMeaning || e.meaning_en.split(/[;,/]/)[0].trim(), e.pinyin);
     } catch (err) {
       errors.push(err.message);
     }
@@ -316,7 +371,7 @@
       .sort((a, b) => a.position - b.position)) {
       const p = s.entries.find((x) => x.id === c.component_entry_id);
       paragraph(
-        "Component: " + p.hanzi + " · " + p.pinyin + " · " + p.meaning_en,
+        "Component: " + p.hanzi + " · " + displayPinyin(p.pinyin) + " · " + p.meaning_en,
         c.role + ": " + (c.explanation_en || "Verified component."),
       );
     }
@@ -334,7 +389,7 @@
         .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
         .join("; "),
     );
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${y + 25}" viewBox="0 0 960 ${y + 25}"><rect width="960" height="100%" rx="30" fill="#fff7f0"/><g fill="#15135d" font-family="sans-serif"><text x="54" y="180" font-size="${e.hanzi.length > 3 ? 90 : 140}">${xml(e.hanzi)}</text><text x="54" y="255" font-size="44">${xml(e.pinyin)}</text><text x="54" y="315" font-size="32">${xml(e.meaning_en)}</text><text x="54" y="355" font-size="26">${xml(e.meaning_fr || "")}</text><image x="540" y="35" width="380" height="470" href="${e.illustration}"/>${paragraphs.join("")}</g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${y + 25}" viewBox="0 0 960 ${y + 25}"><rect width="960" height="100%" rx="30" fill="#fff7f0"/><g fill="#15135d" font-family="sans-serif"><text x="54" y="180" font-size="${e.hanzi.length > 3 ? 90 : 140}">${xml(e.hanzi)}</text><text x="54" y="255" font-size="44">${xml(displayPinyin(e.pinyin))}</text><text x="54" y="315" font-size="32">${xml(e.meaning_en)}</text><text x="54" y="355" font-size="26">${xml(e.meaning_fr || "")}</text><image x="540" y="35" width="380" height="470" href="${e.illustration}"/>${paragraphs.join("")}</g></svg>`;
   }
   function promptErrors(s, entryId) {
     const e = s.entries.find((x) => x.id === entryId);
@@ -405,10 +460,19 @@
     norm,
     fold,
     numbered,
+    displayPinyin,
     pinyinKey,
     filename,
+    nextCardFilename,
     search,
     validate,
+    CARD_BUCKET,
+    LEGACY_CARD_BUCKET,
+    BUNDLED_CARD,
+    imageType,
+    cardFilenameMatches: (name, entry) => senseMatches(entry, filenameIdentity(name)),
+    cardInventory,
+    cardImageAvailable,
     reconcile,
     applyMatches,
     cardErrors,

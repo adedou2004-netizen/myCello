@@ -15,11 +15,22 @@ Local administration navigation and word selection.
 ## Interface elements
 History, sources, components, mnemonic, illustration import, preview, PNG export, approval/rejection.
 
-## Behavior
-Use master vocabulary card prompts; draft does not imply approval. Existing local renderer is not an integrated AI generator.
+## Card production requirements
+
+Manual creation accepts externally completed cards, including cards made with ChatGPT. Support drag-and-drop, file selection, and batch image import. Use the established filename convention to associate an image when its vocabulary entry is unambiguous. Allow manual association for unresolved images.
+
+Automatic creation supports a single entry, selected entries, an entire existing lesson, and entries with missing cards. Reuse existing vocabulary, research, and suitable approved cards. Generate only missing material in the normal workflow. Use a consistent programmatic card template with optional AI-generated illustrations. Track progress per entry, resume interrupted work, and retry failed entries. The MVP requires no paid external AI APIs. Selecting an existing lesson as input is part of card production.
+
+Both methods use the same vocabulary catalog, Supabase Storage, and Draft, Approved, and Rejected workflow. Imported and generated cards start as private Drafts. Support individual decisions and a batch review gallery with explicit multi-selection approval. Approval and public sharing require explicit action.
+
+Allow explicit replacement of the active card with a manually imported or generated card. Keep previous approved versions and allow restoration. Each entry can have one active approved card. Use a separate immutable asset path for each version. Overwriting or deleting approved assets requires explicit authorization. Replacement and restoration change the active card selection while preserving vocabulary identity, learning statistics, SRS, lessons, and personal memory palace associations. The learning app resolves the active approved card regardless of its creation method and respects existing access rules.
+
+## Current scope
+
+Stage 2 covers reliable retrieval and local reconciliation of existing cards. Keep existing creation and review controls available. New production workflows, the review gallery, cloud publishing, and version activation follow separately.
 
 ## Data
-Research and card metadata; approved publication only. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
+Research and card metadata use the shared catalog and Storage. See [DATABASE](../DATABASE.md) for the existing relationship and versioning proposal, and [ARCHITECTURE](../ARCHITECTURE.md) for current operations.
 
 ## Navigation
 Return to vocabulary management or next selected record.

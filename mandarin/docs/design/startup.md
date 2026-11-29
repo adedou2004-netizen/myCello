@@ -1,31 +1,14 @@
 # Startup behavior
 
-Specification status: Draft — not yet approved or complete.
+At launch, the app uses the learner's spaced-repetition schedule to choose the opening screen.
 
-![Startup behavior design](./startup.png)
+- **One or more words due for review today:** Open the [Review landing screen](review.md) so the learner can see what is due and tap **Start Review**.
+- **Zero words due for review today:** Open the [Lessons screen](lessons.md) with **My Lessons** selected. This covers first-time use with an empty review queue and any later launch with zero words due, including when the learner already has saved words or lessons.
 
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
-
-## Purpose
-Open the appropriate first screen.
-
-## Entry conditions
-Application launch.
-
-## Interface elements
-Startup routing; exact loading and error states to confirm.
-
-## Behavior
-Open Review when due vocabulary exists, otherwise Lessons; reconcile resume behavior.
-
-## Data
-Read due queue and unfinished sessions. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
-
-## Navigation
-Review or Lessons.
+A returning learner will typically open in Review when their regular practice leaves words due. The same due-count rule applies at every launch.
 
 ## Acceptance criteria
-- [ ] Confirm visual reference and all controls.
-- [ ] Confirm behavior, data writes, navigation and error states.
-- [ ] Obtain explicit specification approval.
-- [ ] Verify implementation and real-device behavior where applicable.
+
+- [ ] A first launch with an empty review queue opens My Lessons.
+- [ ] A returning learner with saved words and zero words due opens My Lessons.
+- [ ] A launch with words due opens the Review landing screen and waits for the learner to tap **Start Review**.

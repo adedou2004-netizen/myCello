@@ -12,6 +12,6 @@ Each app is something I have developed for my own daily use. The goal is simple:
 More private-use cell-phone apps can be added here over time.
 
 - Mandarin phone app — Today, Lessons, Capture, My Words and Quiz.
-- Local Mandarin administration — run `npm ci` then `npm run admin`, and open `http://127.0.0.1:8765/`. Install your private data snapshot at `mandarin/admin/.data/dictionary.json` first.
+- Local Mandarin administration — install the private snapshot and configure the Supabase Secret key once, then run `npm run admin` and open `http://127.0.0.1:8765/`. See the [local setup instructions](mandarin/docs/ARCHITECTURE.md#run).
 
 Current Mandarin requirements, architecture and checks are in [mandarin/docs/PRODUCT.md](mandarin/docs/PRODUCT.md), [ARCHITECTURE.md](mandarin/docs/ARCHITECTURE.md) and [TEST_PLAN.md](mandarin/docs/TEST_PLAN.md).

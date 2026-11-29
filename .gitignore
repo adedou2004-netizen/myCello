@@ -2,3 +2,8 @@ node_modules/
 mandarin/tests/results/
 
 mandarin/admin/.data/
+mandarin/local-card-generator/
+supabase/.temp/
+myLexiGoMandarin/man_vocabularyCard/
+myLexiGoMandarin/myCello-backup-*.json
+/START_HERE.txt

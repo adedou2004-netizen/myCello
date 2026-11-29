@@ -2,31 +2,143 @@
 const http = require("node:http"),
   fs = require("node:fs/promises"),
   path = require("node:path"),
-  crypto = require("node:crypto");
+  crypto = require("node:crypto"),
+  { parseEnv } = require("node:util");
 const Core = require("./core.js");
 const ROOT = path.resolve(__dirname, "..");
-const BUCKET = "man_vocabularyCard";
+const DATA_DIR = path.join(__dirname, ".data");
+const CARD_BUCKETS = [Core.CARD_BUCKET, Core.LEGACY_CARD_BUCKET];
+const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 const STORAGE = "https://dbqrenlvinqheyjppxby.supabase.co/storage/v1";
-function storageHeaders() {
- const key = process.env.MYCELLO_SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
- if (!key) throw Error("Supabase connection not configured. Set MYCELLO_SUPABASE_KEY on the local server.");
+const REST = new URL("/rest/v1/", STORAGE);
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+
+function environmentStorageKey(env) {
+  return env.MYCELLO_SUPABASE_KEY || env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
+}
+
+async function loadStorageKey(dataDir = DATA_DIR, env = process.env) {
+  let raw;
+  try {
+    raw = await fs.readFile(path.join(dataDir, ".env.local"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return environmentStorageKey(env)?.trim();
+    throw Error("Could not read the local admin configuration file.");
+  }
+  try {
+    return parseEnv(raw).MYCELLO_SUPABASE_KEY?.trim() || environmentStorageKey(env)?.trim();
+  } catch {
+    throw Error("Could not parse the local admin configuration file.");
+  }
+}
+
+function storageHeaders(key = environmentStorageKey(process.env)) {
+ if (!key) throw Object.assign(Error("Supabase connection not configured. Set MYCELLO_SUPABASE_KEY on the local server."), { status: 503 });
  return {apikey:key, ...(key.startsWith("eyJ") ? {Authorization:"Bearer " + key} : {})};
 }
-async function storageRequest(route, options = {}) {
- const response = await fetch(STORAGE + route, {...options, headers:{...storageHeaders(), ...options.headers}, redirect:"error", signal:AbortSignal.timeout(20000)});
- if (!response.ok) throw Error("Supabase Storage request failed (HTTP " + response.status + "). Check local credentials and permissions.");
- return response;
+async function storageRequest(fetchStorage, route, options = {}) {
+  let response;
+  try {
+    response = await fetchStorage(STORAGE + route, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) });
+  } catch (error) {
+    if (error.status === 503 && error.message === "Supabase connection not configured. Set MYCELLO_SUPABASE_KEY on the local server.") throw error;
+    throw Object.assign(Error("Could not reach Supabase Storage."), { status: 502 });
+  }
+  if (response.status === 404 && !options.method)
+    throw Object.assign(Error("Image file not found in Supabase Storage."), { status: 404 });
+  if (!response.ok)
+    throw Object.assign(Error("Supabase Storage request failed (HTTP " + response.status + "). Check local credentials and permissions."), { status: 502 });
+  return response;
 }
-async function listCardObjects() {
- const objects = [];
- for(let offset=0;;offset+=100) {
- const batch = await (await storageRequest("/object/list/" + BUCKET,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prefix:"",limit:100,offset,sortBy:{column:"name",order:"asc"}})})).json();
- if (!Array.isArray(batch)) throw Error("Invalid storage inventory.");
- objects.push(...batch.filter(x => x.id && /\\.(png|webp|jpe?g)$/i.test(x.name)).map(x=>({bucket_id:BUCKET,name:x.name})));
- if(batch.length<100) return objects;
- }
+async function listCardObjects(fetchStorage, bucket) {
+  const objects = [];
+  for (let offset = 0; ; offset += 100) {
+    const response = await storageRequest(fetchStorage, "/object/list/" + bucket, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefix: "", limit: 100, offset, sortBy: { column: "name", order: "asc" } }),
+    });
+    const batch = await response.json();
+    if (!Array.isArray(batch)) throw Error("Invalid storage inventory.");
+    for (const item of batch) {
+      if (item.id && typeof item.name === "string" && Core.imageType(item.name))
+        objects.push({ bucket_id: bucket, name: item.name });
+    }
+    if (batch.length < 100) return objects;
+  }
 }
-function createAdminServer(dataDir = path.join(__dirname, ".data")) {
+function authenticatedStorageFetch(url, options, key, request = fetch) {
+  return request(url, { ...options, headers: { ...options.headers, ...storageHeaders(key) } });
+}
+async function dictionaryRows(fetchAuthorized, table, filters) {
+  const url = new URL(table, REST);
+  url.search = new URLSearchParams(filters).toString();
+  const response = await fetchAuthorized(url.href, { redirect: "error", signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw Object.assign(Error("Could not check vocabulary card links."), {status:502});
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw Object.assign(Error("Invalid vocabulary card lookup response."), {status:502});
+  return rows;
+}
+const cardSelection = "entry_id,subject_text,storage_bucket,vocabulary_card_path";
+const sameMeaning = (a,b) => Core.norm(a).toLowerCase() === Core.norm(b).toLowerCase();
+const ambiguousCard = () => Object.assign(Error("More than one match needs review."), {status:409});
+async function findLearnerCard(fetchAuthorized, entry) {
+  const explicitId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entry.id);
+  const reading = Core.pinyinKey(entry.pinyin);
+  const entries = await dictionaryRows(fetchAuthorized, "man_entries", {
+    select:"id,hanzi,pinyin,meaning_en,entry_type",
+    [explicitId?"id":"hanzi"]:"eq."+(explicitId?entry.id:entry.hanzi)
+  });
+  const exact = entries.filter(row=>row.hanzi===entry.hanzi && (explicitId ||
+    (row.entry_type===entry.type && Core.pinyinKey(row.pinyin)===reading && sameMeaning(row.meaning_en,entry.meaning_en))));
+  if (exact.length>1) throw ambiguousCard();
+  const linkedId = exact[0]?.id;
+  if (linkedId) {
+    const cards = await dictionaryRows(fetchAuthorized, "vocabulary_cards", {
+      select:cardSelection+",review_status,is_shared", entry_id:"eq."+linkedId
+    });
+    const approved = cards.filter(card=>card.review_status==="approved"&&card.is_shared);
+    if (approved.length>1) throw ambiguousCard();
+    if (approved.length===1) return approved[0];
+    if (cards.length) throw Object.assign(Error("The linked card is not approved for the learner app."), {status:403});
+  }
+  if (!reading || !entry.meaning_en) throw Object.assign(Error("A meaning and valid pinyin are needed to check for a card."), {status:422});
+  const files = await listCardObjects(fetchAuthorized, Core.CARD_BUCKET);
+  const matches = files.filter(file=>Core.cardFilenameMatches(file.name, entry));
+  if (matches.length>1) throw ambiguousCard();
+  if (!matches.length) return null;
+  const match = matches[0];
+  const owners = await dictionaryRows(fetchAuthorized, "vocabulary_cards", {
+    select:cardSelection+",review_status,is_shared", storage_bucket:"eq."+match.bucket_id, vocabulary_card_path:"eq."+match.name
+  });
+  if (owners.some(card=>(card.entry_id && card.entry_id!==linkedId) || card.subject_text!==entry.hanzi))
+    throw ambiguousCard();
+  if (owners.some(card=>card.review_status!=="approved"||!card.is_shared))
+    throw Object.assign(Error("The matching card is not approved for the learner app."), {status:403});
+  return {storage_bucket:match.bucket_id,vocabulary_card_path:match.name};
+}
+async function sendStorageCard(res, fetchStorage, bucket, objectPath) {
+  const parts = objectPath.split("/");
+  const type = Core.imageType(objectPath);
+  if (!CARD_BUCKETS.includes(bucket) || !type || parts.some(p=>!p||p==="."||p===".."||/[\\:\x00]/.test(p)))
+    throw Object.assign(Error("The card has an unsupported storage path."), {status:502});
+  const route = "/object/authenticated/" + bucket + "/" + parts.map(encodeURIComponent).join("/");
+  const remote = await storageRequest(fetchStorage, route);
+  const remoteType = remote.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (!remote.body || (remoteType && remoteType !== type && remoteType !== "application/octet-stream"))
+    throw Object.assign(Error("Storage did not return the expected card image."), {status:502});
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of remote.body) {
+    size += chunk.length;
+    if (size > MAX_IMAGE_SIZE) throw Object.assign(Error("Card image too large."), {status:413});
+    chunks.push(chunk);
+  }
+  if (!size) throw Object.assign(Error("Storage returned an empty card image."), {status:502});
+  res.setHeader("Content-Type", type);
+  res.end(Buffer.concat(chunks, size));
+}
+function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch) {
   const file = path.join(dataDir, "dictionary.json");
   let queue = Promise.resolve();
   const read = async () =>
@@ -67,14 +179,33 @@ function createAdminServer(dataDir = path.join(__dirname, ".data")) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url, `http://${host}`);
+      if (url.pathname === "/api/learner-card" && req.method === "GET") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        const param = key => Core.norm(url.searchParams.get(key));
+        const entry = {id:param("id"),hanzi:param("hanzi"),pinyin:param("pinyin"),meaning_en:param("meaning"),type:param("type")};
+        if (!entry.hanzi || Object.values(entry).some(value=>value.length>300)) return fail(400,"Invalid vocabulary entry.");
+        const card = await findLearnerCard(fetchStorage, entry);
+        if (!card) {res.statusCode=204;return res.end()}
+        if (!card.storage_bucket && card.vocabulary_card_path === Core.BUNDLED_CARD) {
+          const bytes = await fs.readFile(path.join(ROOT, "memory-palace", "hui.svg"));
+          res.setHeader("Content-Type", "image/svg+xml");
+          return res.end(bytes);
+        }
+        try {return await sendStorageCard(res, fetchStorage, card.storage_bucket, card.vocabulary_card_path || "")}
+        catch(error){if(error.status===404)return fail(502,"The matched card could not be loaded.");throw error}
+      }
       if (url.pathname === "/api/sync-cards" && req.method === "POST") {
-        const objects = await listCardObjects();
+        const [current, legacy] = await Promise.all(CARD_BUCKETS.map((bucket) => listCardObjects(fetchStorage, bucket)));
         const operation = queue.then(async () => {
           const raw = await fs.readFile(file,"utf8"), snapshot = Core.validate(JSON.parse(raw));
-          snapshot.objects = snapshot.objects.filter(o=>o.bucket_id !== BUCKET).concat(objects);
+          snapshot.objects = snapshot.objects.filter(o => !CARD_BUCKETS.includes(o.bucket_id)).concat(current, legacy);
           const result = Core.applyMatches(snapshot);
           const tag = await write(result.next, etag(raw));
-          return {etag:tag, data:result.next, changed:result.changed, report:Core.reconcile(result.next), objects:objects.length};
+          const report = Core.reconcile(result.next);
+          const legacyCount = report.filter(row => row.bucket === Core.LEGACY_CARD_BUCKET && row.status !== "file missing").length;
+          return { etag: tag, data: result.next, changed: result.changed, report, objects: current.length + legacyCount };
         });
         queue = operation.catch(()=>{});
         const result = await operation;
@@ -86,26 +217,38 @@ function createAdminServer(dataDir = path.join(__dirname, ".data")) {
         const card = snapshot.cards.find(c => c.id === url.searchParams.get("id"));
         if (!card) return fail(404, "Card record not found.");
         const objectPath = card.vocabulary_card_path || "";
-        const parts = objectPath.split("/");
-        const ext = path.extname(objectPath).toLowerCase();
-        const types = { ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
-        if (!types[ext] || parts.some(p => !p || p === "." || p === ".." || p.includes("\\"))) return fail(404, "No supported image path.");
-        const imageRoot = path.resolve(dataDir, "cards");
-        const local = path.resolve(imageRoot, ...parts);
-        if (!local.startsWith(imageRoot + path.sep)) return fail(404, "Invalid card path.");
-        try {
-          const actual = await fs.realpath(local);
-          if (!actual.startsWith(await fs.realpath(imageRoot) + path.sep)) return fail(404, "Invalid local image path.");
-          const bytes = await fs.readFile(actual);
-          res.setHeader("Content-Type", types[ext]);
+        if (!card.storage_bucket && objectPath === Core.BUNDLED_CARD) {
+          const bytes = await fs.readFile(path.join(ROOT, "memory-palace", "hui.svg"));
+          res.setHeader("Content-Type", "image/svg+xml");
           return res.end(bytes);
-        } catch (e) { if (e.code !== "ENOENT") throw e; }
-        if (card.storage_bucket !== BUCKET) return fail(404, "Image not available locally.");
-        const remote = await storageRequest("/object/authenticated/" + BUCKET + "/" + parts.map(encodeURIComponent).join("/"));
-        const bytes = Buffer.from(await remote.arrayBuffer());
-        if (bytes.length > 20 * 1024 * 1024) return fail(413,"Card image too large.");
-        res.setHeader("Content-Type",types[ext]);
-        return res.end(bytes);
+        }
+        const parts = objectPath.split("/");
+        const type = Core.imageType(objectPath);
+        if (!type || parts.some(p => !p || p === "." || p === ".." || /[\\:\x00]/.test(p)))
+          return fail(404, "No supported image path.");
+        const imageRoot = path.resolve(dataDir, "cards");
+        const localPaths = [];
+        if (CARD_BUCKETS.includes(card.storage_bucket)) localPaths.push(path.resolve(imageRoot, card.storage_bucket, ...parts));
+        const conflictingPath = snapshot.cards.some(other =>
+          other.storage_bucket !== card.storage_bucket &&
+          other.vocabulary_card_path?.toLowerCase() === objectPath.toLowerCase(),
+        );
+        if (!conflictingPath) localPaths.push(path.resolve(imageRoot, ...parts));
+        for (const local of localPaths) {
+          if (!local.startsWith(imageRoot + path.sep)) return fail(404, "Invalid card path.");
+          try {
+            const actual = await fs.realpath(local);
+            if (!actual.startsWith(await fs.realpath(imageRoot) + path.sep)) return fail(404, "Invalid local image path.");
+            const info = await fs.stat(actual);
+            if (!info.isFile()) continue;
+            if (info.size > MAX_IMAGE_SIZE) return fail(413, "Card image too large.");
+            const bytes = await fs.readFile(actual);
+            res.setHeader("Content-Type", type);
+            return res.end(bytes);
+          } catch (e) { if (e.code !== "ENOENT") throw e; }
+        }
+        if (!CARD_BUCKETS.includes(card.storage_bucket)) return fail(404, "Image not available locally.");
+        return await sendStorageCard(res, fetchStorage, card.storage_bucket, objectPath);
       }
       if (url.pathname === "/api/data" && req.method === "GET") {
         const raw = await fs.readFile(file, "utf8");
@@ -143,15 +286,18 @@ function createAdminServer(dataDir = path.join(__dirname, ".data")) {
         return res.end(JSON.stringify(await read(), null, 2));
       }
       if (req.method !== "GET") return fail(405, "Method not allowed.");
-      const requested =
+      let requested =
         url.pathname === "/"
           ? "/admin/index.html"
           : decodeURIComponent(url.pathname);
+      if (requested === "/mandarin/") requested = "/index.html";
+      else if (requested.startsWith("/mandarin/")) requested = requested.slice("/mandarin".length);
+      const logo = requested === "/design-references/mylexigo-logo.png";
       const target = path.resolve(ROOT, "." + requested);
       if (
         !target.startsWith(ROOT + path.sep) ||
         requested.split("/").some((x) => x.startsWith(".")) ||
-        ![".html", ".css", ".js", ".svg"].includes(path.extname(target))
+        (!logo && ![".html", ".css", ".js", ".svg"].includes(path.extname(target)))
       )
         return fail(404, "Not found.");
       res.setHeader(
@@ -161,6 +307,7 @@ function createAdminServer(dataDir = path.join(__dirname, ".data")) {
           ".js": "text/javascript; charset=utf-8",
           ".css": "text/css; charset=utf-8",
           ".svg": "image/svg+xml",
+          ".png": "image/png",
         }[path.extname(target)],
       );
       res.end(await fs.readFile(target));
@@ -174,10 +321,63 @@ function createAdminServer(dataDir = path.join(__dirname, ".data")) {
     }
   });
 }
-if (require.main === module) {
-  const port = Number(process.env.MYCELLO_ADMIN_PORT || 8765);
-  createAdminServer().listen(port, "127.0.0.1", () =>
-    console.log(`Administration: http://127.0.0.1:${port}/ — local data only`),
-  );
+async function verifyStorage(fetchStorage) {
+  const samples = [
+    [Core.CARD_BUCKET, "drink_he1.png"],
+    [Core.LEGACY_CARD_BUCKET, "drink_he.png"],
+  ];
+  await Promise.all(samples.map(async ([bucket, name]) => {
+    const response = await storageRequest(fetchStorage, "/object/authenticated/" + bucket + "/" + name, {
+      headers: { Range: "bytes=0-7" },
+    }).catch((error) => { throw Error(bucket + ": " + error.message); });
+    const reader = response.body?.getReader();
+    let signature = Buffer.alloc(0);
+    try {
+      while (reader && signature.length < PNG_SIGNATURE.length) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        signature = Buffer.concat([signature, Buffer.from(value).subarray(0, PNG_SIGNATURE.length - signature.length)]);
+      }
+    } catch {
+      throw Error(bucket + ": could not read the Storage preview.");
+    } finally {
+      await reader?.cancel().catch(() => {});
+    }
+    if (!signature.equals(PNG_SIGNATURE))
+      throw Error(bucket + ": Supabase did not return the expected PNG preview.");
+  }));
 }
-module.exports = { createAdminServer };
+
+async function startAdminServer({
+  dataDir = DATA_DIR,
+  env = process.env,
+  port = Number(env.MYCELLO_ADMIN_PORT || 8765),
+  request = fetch,
+} = {}) {
+  const key = await loadStorageKey(dataDir, env);
+  if (!key) throw Error("Set MYCELLO_SUPABASE_KEY in mandarin/admin/.data/.env.local.");
+  if (!/^sb_secret_[A-Za-z0-9_-]+$|^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))
+    throw Error("Configure a Supabase project Secret key in mandarin/admin/.data/.env.local.");
+  const fetchStorage = (url, options) => authenticatedStorageFetch(url, options, key, request);
+  await verifyStorage(fetchStorage);
+  const server = createAdminServer(dataDir, fetchStorage);
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      resolve();
+    });
+  });
+  return server;
+}
+
+if (require.main === module) {
+  startAdminServer().then((server) => {
+    console.log(`Supabase Storage verified. Administration: http://127.0.0.1:${server.address().port}/`);
+  }).catch((error) => {
+    const message = error.code === "EADDRINUSE" ? "The configured admin port is already in use." : error.message;
+    console.error("Admin did not start. " + message);
+    process.exitCode = 1;
+  });
+}
+module.exports = { createAdminServer, loadStorageKey, startAdminServer };
