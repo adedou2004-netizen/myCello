@@ -16,6 +16,6 @@ The [revised schema specification](../Mandarin_myLexiGo_Revised_Schema.md) descr
 
 ## Included lessons
 
-The prototype constructs course lessons in the browser from groups of ten seed characters using local IDs. Existing personal lessons are also held in browser data. A future shared catalog import needs a mapping from the lesson items to dictionary UUIDs, preserving ordering and resolving ambiguous meanings before import. The first migration creates empty shared tables. A learner-facing publishing path must account for the current owner-scoped dictionary permissions.
+The prototype constructs course lessons in the browser from groups of ten seed characters using local IDs. Existing personal lessons are also held in browser data. A future shared catalog import needs a mapping from the lesson items to dictionary UUIDs, preserving ordering and resolving ambiguous meanings before import. The [first migration](../../supabase/migrations/20261129154459_create_man_included_lessons.sql) was applied and verified on November 29, 2026. It creates empty shared tables with one-based positions and unique word and position per lesson. The database grants access to the service role and keeps browser roles out while the publishing path is being designed. A learner-facing publishing path must account for the current owner-scoped dictionary permissions.
 
 The optional cover is a nullable path. Practice, lesson progress and the learner’s SRS state stay on the device. See the [Lessons screen specification](lessons.md).

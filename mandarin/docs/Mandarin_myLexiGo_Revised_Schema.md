@@ -43,7 +43,7 @@ Request persistent browser storage where supported and handle refusal normally. 
 
 ## 3. Shared Supabase records
 
-Logical names below must be reconciled against the real database before migration. The existing schema has aliases such as mandarin_entries, memory_palace_cards and included_lessons; avoid duplicate tables representing the same concept.
+The table below uses logical names. See the [live schema reconciliation](design/storageSchema.md) for existing tables, the applied Included Lessons migration, and decisions still open.
 
 | Logical table | Fields and purpose |
 | --- | --- |
