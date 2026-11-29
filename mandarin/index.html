@@ -53,6 +53,19 @@ dialog::backdrop{background:#0008}
 .dlghead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:2px solid #E5E5E5}
 .dlgbody{padding:14px}
 .dlgbody img{width:100%;border-radius:14px;max-height:62vh;object-fit:contain;background:#fffaf0}
+#newLessonDialog{width:min(calc(100% - 32px),440px);color:#121e49;background:#fff;border:1px solid #dfe7d9}
+#newLessonDialog::backdrop{background:rgba(16,29,51,.48)}
+#newLessonForm{padding:clamp(16px,5vw,28px)}
+#newLessonHeading{margin:0 0 20px;font-size:24px;line-height:1.2;letter-spacing:-.02em}
+#newLessonForm label{margin:0 0 6px;color:inherit;font-size:14px}
+#newLessonName{min-height:48px;border:1px solid #b8c8b4;border-radius:12px;font-size:16px;font-weight:600;color:inherit}
+#newLessonName::placeholder{color:#657064;font-weight:400}
+#newLessonForm :focus-visible{outline:2px solid #34752c;outline-offset:3px}
+.new-lesson-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:22px}
+.new-lesson-actions button{border:1px solid #dfe7d9;border-radius:999px;box-shadow:none;color:#121e49;padding-inline:18px}
+.new-lesson-actions button.primary{background:#245c1d;border-color:#245c1d;color:#fff;box-shadow:none}
+#newLessonError{margin:8px 0 0;font-size:14px;color:#a22924}
+#newLessonError:empty{display:none}
 .muted{color:var(--muted);font-size:13px;font-weight:700}
 .listbtn{width:100%;text-align:left;margin-bottom:0}
 .progress{height:12px;background:#E5E5E5;border-radius:99px;overflow:hidden;margin-top:8px}
@@ -91,6 +104,18 @@ dialog::backdrop{background:#0008}
 <button data-tab="quiz" disabled>Quiz</button>
 </nav>
 <dialog id="appInfo" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
+<dialog id="newLessonDialog" aria-labelledby="newLessonHeading">
+  <form id="newLessonForm">
+    <h2 id="newLessonHeading">New lesson</h2>
+    <label for="newLessonName">Lesson name</label>
+    <input id="newLessonName" name="lessonName" placeholder="e.g. At the Market" required autofocus>
+    <p id="newLessonError" role="alert"></p>
+    <div class="new-lesson-actions">
+      <button id="newLessonCancel" type="button">Cancel</button>
+      <button class="primary" type="submit">Create lesson</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="memoryAidDlg"><div class="dlghead"><strong id="memoryAidTitle">Memory Aid</strong><button id="memoryAidClose" type="button">Close</button></div><div class="dlgbody"><img id="memoryAidImg" alt="App-provided character memory aid" class="hidden"><p id="memoryAidNote"></p><p id="memoryAidStatus" class="muted"></p></div></dialog>
 <dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
@@ -338,18 +363,44 @@ function renderLessons(){
     (mine?'<p class="lesson-note">ⓘ A lesson needs at least 10 words to be practised. You can save a draft and add more later.</p>':'');
   $("#myLessons").onclick=()=>{lessonTab="personal";renderLessons();$("#myLessons").focus()};
   $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();$("#includedLessons").focus()};
-  if(mine) $("#newLesson").onclick=()=>{
-    const title=prompt("Lesson name")?.trim();
-    if(!title) return;
-    const lesson={id:"u"+Date.now(),title,kind:"book",source:title,items:[],draft:true};
-    const previous=db;
-    db={...db,lessons:[lesson,...db.lessons]};
-    try{save()}catch(error){db=previous;alert(error.message);return}
-    openLesson(lesson.id);
-  };
+  if(mine) $("#newLesson").onclick=openNewLessonDialog;
   document.querySelectorAll("[data-lesson]").forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteLesson(b.dataset.del));
 }
+function openNewLessonDialog(){
+  const form=$("#newLessonForm");
+  const dialog=$("#newLessonDialog");
+  const name=$("#newLessonName");
+  const error=$("#newLessonError");
+  form.reset();
+  name.setCustomValidity("");
+  error.textContent="";
+  dialog.showModal();
+}
+$("#newLessonCancel").onclick=()=>$("#newLessonDialog").close();
+$("#newLessonName").oninput=event=>event.target.setCustomValidity("");
+$("#newLessonForm").onsubmit=event=>{
+  event.preventDefault();
+  const name=$("#newLessonName");
+  const title=name.value.trim();
+  if(!title){
+    name.setCustomValidity("Enter a lesson name.");
+    name.reportValidity();
+    return;
+  }
+  const lesson={id:"u"+Date.now(),title,kind:"book",source:title,items:[],draft:true};
+  const previous=db;
+  db={...db,lessons:[lesson,...db.lessons]};
+  try{
+    save();
+  }catch(error){
+    db=previous;
+    $("#newLessonError").textContent=error.message;
+    return;
+  }
+  $("#newLessonDialog").close();
+  openLesson(lesson.id);
+};
 function deleteLesson(id){
   const l=db.lessons.find(x=>x.id===id); if(!l||isIncludedLesson(l)) return;
   if(!confirm("Delete \""+l.title+"\"? The characters stay in the dictionary.")) return;

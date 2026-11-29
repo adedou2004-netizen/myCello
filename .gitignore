@@ -2,7 +2,11 @@ node_modules/
 mandarin/tests/results/
 
 mandarin/admin/.data/
-mandarin/local-card-generator/
+mandarin/local-card-generator/.venv/
+mandarin/local-card-generator/__pycache__/
+mandarin/local-card-generator/model-cache/
+mandarin/local-card-generator/research-cache/
+mandarin/local-card-generator/studio-data/
 supabase/.temp/
 myLexiGoMandarin/man_vocabularyCard/
 myLexiGoMandarin/myCello-backup-*.json
