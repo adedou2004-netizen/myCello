@@ -115,6 +115,10 @@ dialog::backdrop{background:#0008}
       <legend>Choose a word</legend>
       <div id="addWordChoices"></div>
     </fieldset>
+    <label id="addWordNeutralOption" class="lesson-form-field note hidden">
+      <input id="addWordNeutral" type="checkbox" style="width:auto">
+      <span>Use <strong id="addWordNeutralReading" lang="zh-Latn"></strong> in this lesson</span>
+    </label>
     <p id="addWordAttribution" class="lesson-search-status hidden">Dictionary source
       <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer">CC-CEDICT</a> (glosses shortened)
       · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
@@ -458,6 +462,10 @@ function renderLessonScreen(content){
   $("#app").innerHTML=`<button id="backLessons" type="button">← Back to Lessons</button><section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
   $("#backLessons").onclick=()=>select("lessons",lessonTab);
 }
+function lessonPinyin(lesson,word){
+  const reading=lesson.pinyinByWord?.[word.id];
+  return typeof reading==="string"&&reading?reading:word.pinyin;
+}
 function renderLessonDetails(){
   const lesson=activeLesson;
   const words=lesson.items.map(entry).filter(Boolean);
@@ -469,7 +477,7 @@ function renderLessonDetails(){
   const note=isDraft?'<p class="lesson-note">Draft · Add at least 10 words to start practicing.</p>':
     included&&!words.length?'<p class="lesson-note">This lesson has no words yet.</p>':'';
   renderLessonScreen(
-    note+`<div class="row lesson-actions">${practice}${edit}</div><section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
+    note+`<div class="row lesson-actions">${practice}${edit}</div><section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(lessonPinyin(lesson,word)||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
   );
   if(canPractice) $("#startPractice").onclick=()=>{
     lessonAt=0;
@@ -606,11 +614,33 @@ function renderAddWordMatches(matches,query,status="",selected){
     query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another spelling or a shorter English search."):"");
   updateAddWordFields();
 }
+function neutralLessonReading(query,word){
+  if(!query.includes("5")||!word?.pinyin)return "";
+  try{
+    const requested=AdminCore.numbered(query).split("-");
+    const standard=AdminCore.numbered(word.pinyin).split("-");
+    if(requested.length!==standard.length)return "";
+    const syllable=part=>part.replace(/[1-5]$/,"");
+    const canUse=requested.every((part,index)=>syllable(part)===syllable(standard[index])&&
+      (!/[1-4]$/.test(part)||part===standard[index]));
+    const changesTone=requested.some((part,index)=>part.endsWith("5")&&/[1-4]$/.test(standard[index]));
+    if(canUse&&changesTone){
+      return requested.map((part,index)=>AdminCore.displayPinyin(part.endsWith("5")?part:standard[index])).join(" ");
+    }
+  }catch{
+    return "";
+  }
+  return "";
+}
 function updateAddWordFields(){
   const selected=$("#addWordChoices :checked");
   const word=addWordResults.find(item=>item.id===selected?.value);
   const query=CaptureCore.normalize($("#addWordQuery").value);
   const canAdd=Boolean(word||(!addWordResults.length&&CaptureCore.han(query)));
+  const neutralReading=neutralLessonReading(query,word);
+  $("#addWordNeutralOption").classList.toggle("hidden",!neutralReading);
+  $("#addWordNeutralReading").textContent=neutralReading;
+  $("#addWordNeutral").checked=false;
   $("#addWordSubmit").disabled=!canAdd;
   $("#addWordDetails").classList.toggle("hidden",!canAdd||Boolean(word?.pinyin&&word?.meaning));
   $("#addWordReading").classList.toggle("hidden",Boolean(word?.pinyin));
@@ -648,6 +678,11 @@ $("#addWordForm").onsubmit=event=>{
       existingId:word?.id,pinyin:$("#addWordPinyin").value||word?.pinyin,
       meaning:$("#addWordMeaning").value||word?.meaning,lessonId:lesson.id,origin:"lesson"
     },captureId);
+    const neutralReading=$("#addWordNeutral").checked?neutralLessonReading($("#addWordQuery").value,word):"";
+    if(neutralReading){
+      const savedLesson=result.next.lessons.find(item=>item.id===lesson.id);
+      savedLesson.pinyinByWord={...savedLesson.pinyinByWord,[result.target.id]:neutralReading};
+    }
     captureCommit(result.next);
   }catch(error){
     $("#addWordError").textContent=error.message;
@@ -661,7 +696,7 @@ function showLesson(){
   const {items}=activeLesson;
   const included=isIncludedLesson(activeLesson);
   const e=entry(items[lessonAt]);
-  renderLessonScreen(e?card(e,`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`):'<p class="card">Lesson finished.</p>');
+  renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`):'<p class="card">Lesson finished.</p>');
   if(!e) return;
   $("#lessonPrevious").onclick=()=>{lessonAt--;showLesson()};
   $("#lessonNext").onclick=()=>{lessonAt++;showLesson()};

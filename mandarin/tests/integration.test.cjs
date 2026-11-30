@@ -203,7 +203,9 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
    '下課 下课 [xia4 ke4] /to finish class/to get out of class/',
    '俠客 侠客 [xia2 ke4] /knight-errant/',
    '下班 下班 [xia4 ban1] /to finish work/',
-   '餃子 饺子 [jiao3 zi5] /dumpling/'
+   '餃子 饺子 [jiao3 zi5] /dumpling/',
+   '個人 个人 [ge4 ren2] /individual/personal/',
+   '各人 各人 [ge4 ren2] /each person/'
   ].join('\n');
   let searchFinished;
   a.w.Worker=class {
@@ -228,6 +230,7 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
   assert.match(a.$('addWordStatus').textContent,/No exact tone match/);
   assert.equal(a.$('addWordSubmit').disabled,true);
   a.$('addWordChoices').querySelector('[value="cedict:下課:下课:xia4ke4"]').click();
+  assert.ok(a.$('addWordNeutralOption').classList.contains('hidden'));
   a.$('addWordSubmit').click();
 
   await search('下班');
@@ -238,11 +241,24 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
   assert.match(a.$('addWordChoices').textContent,/饺子jiǎozi · dumpling/);
   a.$('addWordSubmit').click();
 
+  await search('ge5 ren2');
+  assert.match(a.$('addWordStatus').textContent,/No exact tone match/);
+  a.$('addWordChoices').querySelector('[value="cedict:個人:个人:ge4ren2"]').click();
+  assert.equal(a.$('addWordNeutralReading').textContent,'ge rén');
+  assert.ok(!a.$('addWordNeutralOption').classList.contains('hidden'));
+  a.$('addWordNeutral').click();
+  a.$('addWordSubmit').click();
+  assert.match(a.$('app').textContent,/个人 ge rén/);
+
   const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
   assert.deepEqual(saved.entries.map(({simplified,pinyin})=>[simplified,pinyin]),[
-   ['下课','xiàkè'],['下班','xiàbān'],['饺子','jiǎozi']
+   ['下课','xiàkè'],['下班','xiàbān'],['饺子','jiǎozi'],['个人','gèrén']
   ]);
-  assert.equal(saved.lessons[0].items.length,3);
+  assert.equal(saved.lessons[0].items.length,4);
+  assert.equal(saved.lessons[0].pinyinByWord['cedict:個人:个人:ge4ren2'],'ge rén');
+  a.$('startPractice').click();
+  for(let i=0;i<3;i++)a.$('lessonNext').click();
+  assert.equal(a.w.document.querySelector('.py').textContent,'ge rén');
  }finally{a.dom.window.close()}
 });
 
