@@ -140,6 +140,43 @@ test('lesson Shuffle changes practice order without reordering saved words or gr
  }finally{a.dom.window.close()}
 });
 
+test('lesson practice hides the answer until its hint and keeps the mode when moving cards',()=>{
+ const a=app(undefined,false);
+ const action=name=>a.$('app').querySelector(`[data-act="${name}"]`);
+ try{
+  a.$('includedLessons').click();
+  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.$('startPractice').click();
+  assert.equal(a.$('app').querySelector('.glyph').textContent,'一');
+  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('app').querySelector('.fr'),null);
+  assert.deepEqual(Array.from(a.$('app').querySelectorAll('.tools button'),button=>button.textContent),[
+   'English','Pinyin','Vocabulary Card','Hear','Record','Examples'
+  ]);
+  action('pinyin').click();
+  assert.equal(a.$('cardPinyin').hidden,false);
+  assert.equal(a.$('cardPinyin').textContent,'yī');
+  a.$('lessonNext').click();
+  assert.equal(a.$('cardPinyin').hidden,true);
+  a.$('lessonPinyinPractice').click();
+  assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
+  assert.equal(a.$('cardPinyin').hidden,false);
+  assert.equal(a.$('cardPinyin').textContent,'èr');
+  assert.equal(a.$('cardCharacter').hidden,true);
+  action('character').click();
+  assert.equal(a.$('cardCharacter').hidden,false);
+  a.$('lessonPrevious').click();
+  assert.equal(a.$('cardCharacter').hidden,true);
+  assert.equal(a.$('cardPinyin').textContent,'yī');
+  a.$('shuffleLesson').click();
+  assert.equal(a.$('cardCharacter').hidden,true);
+  assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
+  a.$('lessonPinyinPractice').click();
+  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('cardCharacter'),null);
+ }finally{a.dom.window.close()}
+});
+
 test('verified legacy card images open as vocabulary cards without rewriting palace data',async()=>{
  const a=app(undefined,false);
  try{

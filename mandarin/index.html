@@ -171,7 +171,7 @@ for(let n=0;n<courseEntries.length;n+=10){
   const number=n/10+1, end=Math.min(courseEntries.length,n+10);
   courseLessons.push({id:"L"+number,title:"Lesson "+number+" · Characters "+(n+1)+"–"+end,kind:"course",source:"Mandarin 200",items:courseEntries.slice(n,end).map(e=>e.id)});
 }
-let tab=null, study=null, reviewOrder=[], reviewStarted=false, lessonAt=0, lessonPracticeOrder=[], quiz=null;
+let tab=null, study=null, reviewOrder=[], reviewStarted=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
 let lessonTab="personal", activeLesson=null;
 let storageLoadError=null,storageBaseline=null;
 let db=load();
@@ -324,10 +324,22 @@ async function speak(text){
   const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=.75;
   speechSynthesis.cancel();speechSynthesis.speak(u);
 }
-function card(e, actions){
+function card(e, actions, practiceMode=null){
   const trad=e.traditional&&e.traditional!==e.simplified?`<div class="trad">Traditional ${escapeHTML(e.traditional)}</div>`:"";
   const ex=examplesFor(e.id);
-  return `<div class="card"><div class="glyph">${escapeHTML(e.simplified)}</div>${trad}<div class="py">${escapeHTML(e.pinyin||"")}</div><div class="fr">${escapeHTML(displaySound(e))}</div><div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div><div class="tools"><button data-act="english">English</button><button data-act="vocabularyCard">Vocabulary Card</button><button data-act="examples">Examples${ex.length?" "+ex.length:""}</button><button data-act="hear">Hear</button><button data-act="compare">Record</button></div>${actions||""}<div id="hint"></div></div>`;
+  const glyph=`<div class="glyph" lang="zh-Hans">${escapeHTML(e.simplified)}</div>${trad}`;
+  const reading=e.pinyin||(practiceMode==="pinyin"?"Pinyin unavailable":"");
+  const pinyin=`<div class="py" lang="zh-Latn" id="cardPinyin" ${practiceMode==="character"?"hidden":""}>${escapeHTML(reading)}</div>`;
+  const character=practiceMode==="pinyin"?`<div id="cardCharacter" hidden>${glyph}</div>`:glyph;
+  const sound=practiceMode?"":`<div class="fr">${escapeHTML(displaySound(e))}</div>`;
+  const hint=practiceMode==="character"?'<button type="button" data-act="pinyin" aria-controls="cardPinyin" aria-expanded="false">Pinyin</button>':
+    practiceMode==="pinyin"?'<button type="button" data-act="character" aria-controls="cardCharacter" aria-expanded="false">Character</button>':"";
+  const examples=`<button data-act="examples">Examples${ex.length?" "+ex.length:""}</button>`;
+  return `<div class="card">${practiceMode==="pinyin"?pinyin+character:character+pinyin}${sound}
+    <div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div>
+    <div class="tools"><button data-act="english">English</button>${hint}<button data-act="vocabularyCard">Vocabulary Card</button>
+    ${practiceMode?"":examples}<button data-act="hear">Hear</button><button data-act="compare">Record</button>${practiceMode?examples:""}</div>
+    ${actions||""}<div id="hint"></div></div>`;
 }
 function showHint(kind,e){
   if(!e) return;
@@ -460,12 +472,21 @@ function openLesson(id){
   $("#title").textContent=l.title; $("#subtitle").textContent="";
   renderLessonDetails();
 }
-function renderLessonScreen(content,showShuffle=false){
+function renderLessonScreen(content,practicing=false){
   const back='<button id="backLessons" type="button">← Back to Lessons</button>';
-  const actions=showShuffle?`<div class="row lesson-controls">${back}<button id="shuffleLesson" type="button" ${lessonPracticeOrder.length<2?"disabled":""}>Shuffle</button></div>`:back;
+  const actions=practicing?`<div class="row lesson-controls">${back}<div class="row">
+    <button id="shuffleLesson" type="button" ${lessonPracticeOrder.length<2?"disabled":""}>Shuffle</button>
+    <button id="lessonPinyinPractice" type="button" class="${lessonPinyinPractice?"on":""}" aria-pressed="${lessonPinyinPractice}">Pinyin practice</button>
+    </div></div>`:back;
   $("#app").innerHTML=actions+`<section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
   $("#backLessons").onclick=()=>select("lessons",lessonTab);
-  if(showShuffle)$("#shuffleLesson").onclick=()=>{
+  if(!practicing)return;
+  $("#lessonPinyinPractice").onclick=()=>{
+    lessonPinyinPractice=!lessonPinyinPractice;
+    showLesson();
+    $("#lessonPinyinPractice").focus();
+  };
+  $("#shuffleLesson").onclick=()=>{
     shuffleOrder(lessonPracticeOrder,lessonPracticeOrder[lessonAt]??lessonPracticeOrder[0]);
     lessonAt=0;
     showLesson();
@@ -491,6 +512,7 @@ function renderLessonDetails(){
   );
   if(canPractice) $("#startPractice").onclick=()=>{
     lessonPracticeOrder=words.map(word=>word.id);
+    lessonPinyinPractice=false;
     lessonAt=0;
     $("#subtitle").textContent="Practice the words in this lesson";
     showLesson();
@@ -718,7 +740,7 @@ function showLesson(){
   const items=lessonPracticeOrder;
   const included=isIncludedLesson(activeLesson);
   const e=entry(items[lessonAt]);
-  renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`):'<p class="card">Lesson finished.</p>',true);
+  renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`,lessonPinyinPractice?"pinyin":"character"):'<p class="card">Lesson finished.</p>',true);
   if(!e) return;
   $("#lessonPrevious").onclick=()=>{lessonAt--;showLesson()};
   $("#lessonNext").onclick=()=>{lessonAt++;showLesson()};
@@ -918,6 +940,11 @@ function bindCard(e){
     if(act==="hear") speak(e.simplified);
     if(act==="compare") location.href="./pronunciation/?word="+encodeURIComponent(e.simplified);
     if(act==="english"){const a=$("#englishAnswer"); a.classList.toggle("hidden"); b.textContent=a.classList.contains("hidden")?"Show English":"Hide English";}
+    if(act==="pinyin"||act==="character"){
+      const answer=document.getElementById(b.getAttribute("aria-controls"));
+      answer.hidden=!answer.hidden;
+      b.setAttribute("aria-expanded",String(!answer.hidden));
+    }
     if(act==="examples"||act==="vocabularyCard") showHint(act,e);
     if(act==="again"||act==="good"){grade(e.id,act==="good"); reviewOrder=reviewOrder.filter(id=>id!==e.id); study=null; renderToday()}
     if(act==="lessonAgain"||act==="next") updateLessonWord(e,act==="next");
