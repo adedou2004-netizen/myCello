@@ -6,7 +6,7 @@ function app(storage,openCapture=true){
  const dom=new JSDOM(html,{url:'https://capture.test/',runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
- const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));if(openCapture)run("select('capture')");
+ const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));if(openCapture)run("select('capture')");
  return {dom,w,$:id=>w.document.getElementById(id),run};
 }
 const manual=(a,text)=>{a.$('capManual').click();a.$('capText').value=text;a.$('capText').dispatchEvent(new a.w.Event('input'));a.$('capConfirm').click();};
@@ -125,30 +125,60 @@ test('manual correction → confirmation → existing entry → save → reload 
  const b=app(saved);assert.equal(b.run('db.examples.some(e=>e.surface==="她今天非常高兴。")'),true);a.dom.window.close();b.dom.window.close();
 });
 test('new expression stays out of Today SRS until third lesson practice pass',async()=>{const a=app();manual(a,'她今天非常高兴。');a.run('captureSetSelection(3,5)');a.$('capLesson').value='L1';a.$('capSave').click();await tick();const id=a.run('db.entries.find(e=>e.simplified==="非常").id');assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true);CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`db.entries.find(e=>e.id==='${id}').srsEligible`),true);a.dom.window.close();});
-test('Add Word links one dictionary entry directly to the open lesson and keeps both actions available',()=>{
+test('Add Word searches both dictionaries by pinyin and English and links the chosen entry once',()=>{
  const state={entries:[{id:'bank',simplified:'行',pinyin:'háng',meaning:'line'},{id:'walk',simplified:'行',pinyin:'xíng',meaning:'walk'}],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);
  try{
   a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
   a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
-  const add=(text,id)=>{
-   a.$('addWord').click();
-   a.$('addWordHanzi').value=text;
-   a.$('addWordHanzi').dispatchEvent(new a.w.Event('input'));
-   if(id)a.$('addWordEntry').value=id;
-   a.$('addWordForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  const search=query=>{
+   a.$('addWordQuery').value=query;
+   a.$('addWordQuery').dispatchEvent(new a.w.Event('input'));
+   return Array.from(a.$('addWordChoices').querySelectorAll('label'),label=>label.textContent);
   };
   a.w.document.querySelector('nav [data-tab="lessons"]').click();
   a.w.document.querySelector('[data-lesson="personal"]').click();
-  add('行','walk');
-  add('行','walk');
-  add('茶');
+  a.$('addWord').click();
+  assert.match(search('xing2')[0],/行xíng · walk/);
+  assert.ok(search('xíng').every(label=>!label.includes('háng')));
+  assert.ok(search('shan').some(label=>label.includes('山')));
+  assert.match(search('walk')[0],/行xíng · walk/);
+  a.$('addWordChoices').querySelector('[value="walk"]').click();
+  a.$('addWordSubmit').click();
+
+  a.$('addWord').click();
+  const homographs=search('行');
+  assert.equal(a.$('addWordSubmit').disabled,true);
+  assert.ok(homographs.some(label=>label.includes('háng')));
+  assert.ok(homographs.some(label=>label.includes('xíng')));
+  a.$('addWordChoices').querySelector('[value="walk"]').click();
+  a.$('addWordSubmit').click();
+
+  a.$('addWord').click();
+  assert.deepEqual(search('zzqyy'),[]);
+  assert.equal(a.$('addWordSubmit').disabled,true);
+  assert.match(a.$('addWordStatus').textContent,/No dictionary matches/);
+  const results=search('mountain');
+  assert.match(results[0],/山shān · mountain/);
+  a.$('addWordChoices').querySelector('input').click();
+  a.$('addWordSubmit').click();
+
+  a.$('addWord').click();
+  assert.deepEqual(search('蟹'),[]);
+  a.$('addWordPinyin').value='xiè';
+  a.$('addWordMeaning').value='crab';
+  a.$('addWordSubmit').click();
+
   const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
-  assert.deepEqual(saved.lessons[0].items,['walk',saved.entries.find(word=>word.simplified==='茶').id]);
+  const mountain=saved.entries.find(word=>word.simplified==='山');
+  const crab=saved.entries.find(word=>word.simplified==='蟹');
+  assert.deepEqual(saved.lessons[0].items,['walk',mountain.id,crab.id]);
+  assert.equal(mountain.srsEligible,false);
+  assert.equal(crab.pinyin,'xiè');
   assert.deepEqual(saved.examples,[]);
   assert.ok(a.$('startPractice'));
   assert.ok(a.$('addLessonWords'));
-  assert.match(a.$('app').textContent,/Words in this lesson \(2\)/);
+  assert.match(a.$('app').textContent,/Words in this lesson \(3\)/);
  }finally{a.dom.window.close()}
 });
 

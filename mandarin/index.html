@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css">
-<link rel="stylesheet" href="./lessons.css">
+<link rel="stylesheet" href="./lessons.css?v=lesson-forms1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
 *{box-sizing:border-box}html,body{margin:0;height:100%}
@@ -53,20 +53,6 @@ dialog::backdrop{background:#0008}
 .dlghead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:2px solid #E5E5E5}
 .dlgbody{padding:14px}
 .dlgbody img{width:100%;border-radius:14px;max-height:62vh;object-fit:contain;background:#fffaf0}
-:is(#newLessonDialog,#addWordDialog){width:min(calc(100% - 32px),440px);color:#121e49;background:#fff;border:1px solid #dfe7d9}
-:is(#newLessonDialog,#addWordDialog)::backdrop{background:rgba(16,29,51,.48)}
-:is(#newLessonForm,#addWordForm){padding:clamp(16px,5vw,28px)}
-:is(#newLessonHeading,#addWordHeading){margin:0 0 20px;font-size:24px;line-height:1.2;letter-spacing:-.02em}
-:is(#newLessonForm,#addWordForm) label{margin:0 0 6px;color:inherit;font-size:14px}
-:is(#newLessonName,#addWordForm input,#addWordForm select){min-height:48px;border:1px solid #b8c8b4;border-radius:12px;font-size:16px;font-weight:600;color:inherit}
-#newLessonName::placeholder{color:#657064;font-weight:400}
-:is(#newLessonForm,#addWordForm) :focus-visible{outline:2px solid #34752c;outline-offset:3px}
-.new-lesson-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:22px}
-.new-lesson-actions button{border:1px solid #dfe7d9;border-radius:999px;box-shadow:none;color:#121e49;padding-inline:18px}
-.new-lesson-actions button.primary{background:#245c1d;border-color:#245c1d;color:#fff;box-shadow:none}
-:is(#newLessonError,#addWordError){margin:8px 0 0;font-size:14px;color:#a22924}
-:is(#newLessonError,#addWordError):empty{display:none}
-#addWordForm .word-field{margin-top:12px}
 .lesson-actions{margin-bottom:12px}
 .muted{color:var(--muted);font-size:13px;font-weight:700}
 .listbtn{width:100%;text-align:left;margin-bottom:0}
@@ -106,39 +92,42 @@ dialog::backdrop{background:#0008}
 <button data-tab="quiz" disabled>Quiz</button>
 </nav>
 <dialog id="appInfo" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
-<dialog id="newLessonDialog" aria-labelledby="newLessonHeading">
+<dialog class="lesson-dialog" id="newLessonDialog" aria-labelledby="newLessonHeading">
   <form id="newLessonForm">
     <h2 id="newLessonHeading">New lesson</h2>
     <label for="newLessonName">Lesson name</label>
     <input id="newLessonName" name="lessonName" placeholder="e.g. At the Market" required autofocus>
     <p id="newLessonError" role="alert"></p>
-    <div class="new-lesson-actions">
+    <div class="lesson-form-actions">
       <button id="newLessonCancel" type="button">Cancel</button>
       <button class="primary" type="submit">Create lesson</button>
     </div>
   </form>
 </dialog>
-<dialog id="addWordDialog" aria-labelledby="addWordHeading">
+<dialog class="lesson-dialog" id="addWordDialog" aria-labelledby="addWordHeading">
   <form id="addWordForm">
     <h2 id="addWordHeading">Add Word</h2>
-    <label for="addWordHanzi">Chinese word or phrase</label>
-    <input id="addWordHanzi" lang="zh-Hans" spellcheck="false" required autofocus>
-    <div id="addWordMatches" class="word-field hidden">
-      <label for="addWordEntry">Dictionary entry</label>
-      <select id="addWordEntry"></select>
-    </div>
-    <div class="word-field">
-      <label for="addWordPinyin">Pinyin (optional)</label>
-      <input id="addWordPinyin" lang="zh-Latn" spellcheck="false">
-    </div>
-    <div class="word-field">
-      <label for="addWordMeaning">English meaning (optional)</label>
-      <input id="addWordMeaning">
+    <label for="addWordQuery">Search by pinyin, English, or Chinese</label>
+    <input id="addWordQuery" type="search" placeholder="e.g. shan1, mountain, 山" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
+    <p class="lesson-search-status" id="addWordStatus" role="status"></p>
+    <fieldset id="addWordMatches" class="lesson-word-matches hidden">
+      <legend>Choose a word</legend>
+      <div id="addWordChoices"></div>
+    </fieldset>
+    <div id="addWordDetails" class="hidden">
+      <div id="addWordReading" class="lesson-form-field">
+        <label for="addWordPinyin">Pinyin with tone marks (optional)</label>
+        <input id="addWordPinyin" lang="zh-Latn" spellcheck="false">
+      </div>
+      <div id="addWordDefinition" class="lesson-form-field">
+        <label for="addWordMeaning">English meaning (optional)</label>
+        <input id="addWordMeaning">
+      </div>
     </div>
     <p id="addWordError" role="alert"></p>
-    <div class="new-lesson-actions">
+    <div class="lesson-form-actions">
       <button id="addWordCancel" type="button">Cancel</button>
-      <button class="primary" type="submit">Add to lesson</button>
+      <button class="primary" id="addWordSubmit" type="submit" disabled>Add to lesson</button>
     </div>
   </form>
 </dialog>
@@ -476,43 +465,98 @@ function renderLessonDetails(){
     $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
   }
 }
+let addWordResults=[];
 function openAddWordDialog(){
   $("#addWordForm").reset();
   updateAddWordMatches();
   $("#addWordDialog").showModal();
 }
-function updateAddWordMatches(){
-  const text=CaptureCore.normalize($("#addWordHanzi").value);
-  const matches=text?CaptureCore.findEntries(db,text):[];
-  const choices=$("#addWordEntry");
-  choices.replaceChildren(...matches.map(word=>new Option(
-    [word.simplified,word.pinyin,word.meaning].filter(Boolean).join(" · "),word.id
-  )));
-  $("#addWordMatches").classList.toggle("hidden",!matches.length);
-  fillAddWordFields();
+function wordSearchReading(pinyin){
+  return AdminCore.pinyinKey(pinyin)||CaptureCore.normalize(pinyin).toLowerCase();
 }
-function fillAddWordFields(){
-  const word=entry($("#addWordEntry").value);
-  for(const [selector,key] of [["#addWordPinyin","pinyin"],["#addWordMeaning","meaning"]]){
-    const field=$(selector);
-    field.value=word?.[key]||"";
-    field.readOnly=Boolean(CaptureCore.normalize(field.value));
-  }
+function findLessonWords(query){
+  const reading=wordSearchReading(query);
+  const explicitTone=/[1-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/iu.test(query)&&AdminCore.pinyinKey(query);
+  const meaning=query.toLowerCase();
+  const key=word=>JSON.stringify([word.simplified,wordSearchReading(word.pinyin)]);
+  const savedReadings=new Set(db.entries.map(key));
+  const savedIds=new Set(db.entries.map(word=>word.id));
+  const words=[...db.entries,...courseEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(key(word)))];
+  return AdminCore.search(words.map(word=>({
+    word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning
+  })),query)
+    .filter(({word})=>!explicitTone||wordSearchReading(word.pinyin).startsWith(reading))
+    .map(({word})=>{
+      const pinyin=wordSearchReading(word.pinyin);
+      const glosses=String(word.meaning||"").toLowerCase().split(/[,;/]/).map(gloss=>gloss.trim());
+      const exact=query===word.simplified||query===word.traditional||glosses.includes(meaning)||
+        reading===(explicitTone?pinyin:pinyin.replace(/[1-5]/g,""));
+      const wholeWord=glosses.some(gloss=>gloss.split(/[^a-z0-9]+/).includes(meaning));
+      return {word,rank:exact?0:wholeWord?1:2};
+    })
+    .sort((a,b)=>a.rank-b.rank)
+    .map(({word})=>word);
+}
+function updateAddWordMatches(){
+  const query=CaptureCore.normalize($("#addWordQuery").value);
+  const matches=/\p{L}/u.test(query)?findLessonWords(query):[];
+  addWordResults=matches.slice(0,20);
+  const choices=$("#addWordChoices");
+  choices.replaceChildren(...addWordResults.map(word=>{
+    const label=document.createElement("label");
+    const radio=document.createElement("input");
+    radio.type="radio";
+    radio.name="lessonWord";
+    radio.value=word.id;
+    radio.checked=matches.length===1;
+    const text=document.createElement("span");
+    const hanzi=document.createElement("strong");
+    hanzi.lang="zh-Hans";
+    hanzi.textContent=word.simplified;
+    const gloss=document.createElement("span");
+    gloss.textContent=[AdminCore.displayPinyin(word.pinyin),word.meaning].filter(Boolean).join(" · ");
+    text.append(hanzi,gloss);
+    label.append(radio,text);
+    return label;
+  }));
+  $("#addWordMatches").classList.toggle("hidden",!matches.length);
+  $("#addWordStatus").textContent=matches.length>20?`Showing 20 of ${matches.length} matches. Refine your search to see others.`:
+    query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another spelling or paste the Chinese characters to add a new word."):"";
+  updateAddWordFields();
+}
+function updateAddWordFields(){
+  const selected=$("#addWordChoices :checked");
+  const word=addWordResults.find(item=>item.id===selected?.value);
+  const query=CaptureCore.normalize($("#addWordQuery").value);
+  const canAdd=Boolean(word||(!addWordResults.length&&CaptureCore.han(query)));
+  $("#addWordSubmit").disabled=!canAdd;
+  $("#addWordDetails").classList.toggle("hidden",!canAdd||Boolean(word?.pinyin&&word?.meaning));
+  $("#addWordReading").classList.toggle("hidden",Boolean(word?.pinyin));
+  $("#addWordDefinition").classList.toggle("hidden",Boolean(word?.meaning));
+  $("#addWordPinyin").value="";
+  $("#addWordMeaning").value="";
   $("#addWordError").textContent="";
 }
-$("#addWordHanzi").oninput=updateAddWordMatches;
-$("#addWordEntry").onchange=fillAddWordFields;
+$("#addWordQuery").oninput=updateAddWordMatches;
+$("#addWordChoices").onchange=updateAddWordFields;
 $("#addWordCancel").onclick=()=>$("#addWordDialog").close();
 $("#addWordForm").onsubmit=event=>{
   event.preventDefault();
   const lesson=activeLesson;
-  if(!lesson||isIncludedLesson(lesson)) return;
+  if(!lesson||isIncludedLesson(lesson)||$("#addWordSubmit").disabled) return;
   try{
-    const text=CaptureCore.normalize($("#addWordHanzi").value);
-    if(!CaptureCore.han(text)) throw Error("Enter a Chinese word or phrase.");
-    const result=CaptureCore.saveVocabulary(db,{
+    const selected=$("#addWordChoices :checked");
+    const word=addWordResults.find(item=>item.id===selected?.value);
+    const text=word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
+    let database=db;
+    if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
+      const saved=db.entries.includes(word);
+      const lessonWord={...word,srsEligible:false};
+      database={...db,entries:saved?db.entries.map(item=>item===word?lessonWord:item):[...db.entries,lessonWord]};
+    }
+    const result=CaptureCore.saveVocabulary(database,{
       verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
-      existingId:$("#addWordEntry").value,pinyin:$("#addWordPinyin").value,
+      existingId:word?.id,pinyin:$("#addWordPinyin").value,
       meaning:$("#addWordMeaning").value,lessonId:lesson.id,origin:"lesson"
     },captureId);
     captureCommit(result.next);
