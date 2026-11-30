@@ -84,6 +84,62 @@ test('Lessons always opens the landing from Quiz and practice, while Back keeps 
  }finally{a.dom.window.close()}
 });
 
+test('lesson Shuffle changes practice order without reordering saved words or grading a different card',()=>{
+ const entries=[
+  {id:'one',simplified:'一',pinyin:'yī',srsEligible:false},
+  {id:'two',simplified:'二',pinyin:'èr',srsEligible:false},
+  {id:'three',simplified:'三',pinyin:'sān',srsEligible:false}
+ ];
+ const state={entries,lessons:[
+  {id:'personal',title:'Saved lesson',kind:'book',items:['one','two','three']},
+  {id:'single',title:'One word lesson',kind:'book',items:['one']}
+ ],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ const word=()=>a.$('app').querySelector('.glyph')?.textContent;
+ const position=()=>a.$('lessonNext').previousElementSibling.textContent;
+ try{
+  const personal=a.w.document.querySelector('[data-lesson="personal"]');
+  personal.click();
+  a.$('startPractice').click();
+  assert.equal(word(),'一');
+  a.w.Math.random=()=>0;
+  a.$('shuffleLesson').click();
+  assert.equal(word(),'二');
+  assert.equal(position(),'1 of 3');
+  a.$('lessonNext').click();
+  assert.equal(word(),'三');
+  a.$('lessonPrevious').click();
+  assert.equal(word(),'二');
+  a.$('app').querySelector('[data-act="next"]').click();
+  assert.equal(word(),'三');
+  a.$('lessonNext').click();
+  assert.equal(word(),'一');
+  a.$('app').querySelector('[data-act="next"]').click();
+  assert.match(a.$('app').textContent,/Lesson finished/);
+  a.$('shuffleLesson').click();
+  assert.equal(position(),'1 of 3');
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.deepEqual(saved.lessons,state.lessons);
+  assert.equal(saved.lessonPractice.two.passes,1);
+  a.$('backLessons').click();
+  a.w.document.querySelector('[data-lesson="personal"]').click();
+  a.$('startPractice').click();
+  assert.equal(word(),'一');
+  a.$('backLessons').click();
+  a.w.document.querySelector('[data-lesson="single"]').click();
+  a.$('startPractice').click();
+  assert.equal(a.$('shuffleLesson').disabled,true);
+  a.$('backLessons').click();
+  a.$('includedLessons').click();
+  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.$('startPractice').click();
+  assert.equal(word(),'一');
+  a.$('shuffleLesson').click();
+  assert.notEqual(word(),'一');
+  assert.equal(position(),'1 of 10');
+ }finally{a.dom.window.close()}
+});
+
 test('verified legacy card images open as vocabulary cards without rewriting palace data',async()=>{
  const a=app(undefined,false);
  try{
