@@ -125,6 +125,54 @@ test('manual correction → confirmation → existing entry → save → reload 
  const b=app(saved);assert.equal(b.run('db.examples.some(e=>e.surface==="她今天非常高兴。")'),true);a.dom.window.close();b.dom.window.close();
 });
 test('new expression stays out of Today SRS until third lesson practice pass',async()=>{const a=app();manual(a,'她今天非常高兴。');a.run('captureSetSelection(3,5)');a.$('capLesson').value='L1';a.$('capSave').click();await tick();const id=a.run('db.entries.find(e=>e.simplified==="非常").id');assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true);CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`db.entries.find(e=>e.id==='${id}').srsEligible`),true);a.dom.window.close();});
+test('Add Word links one dictionary entry directly to the open lesson and keeps both actions available',()=>{
+ const state={entries:[{id:'bank',simplified:'行',pinyin:'háng',meaning:'line'},{id:'walk',simplified:'行',pinyin:'xíng',meaning:'walk'}],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const add=(text,id)=>{
+   a.$('addWord').click();
+   a.$('addWordHanzi').value=text;
+   a.$('addWordHanzi').dispatchEvent(new a.w.Event('input'));
+   if(id)a.$('addWordEntry').value=id;
+   a.$('addWordForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  };
+  a.w.document.querySelector('nav [data-tab="lessons"]').click();
+  a.w.document.querySelector('[data-lesson="personal"]').click();
+  add('行','walk');
+  add('行','walk');
+  add('茶');
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.deepEqual(saved.lessons[0].items,['walk',saved.entries.find(word=>word.simplified==='茶').id]);
+  assert.deepEqual(saved.examples,[]);
+  assert.ok(a.$('startPractice'));
+  assert.ok(a.$('addLessonWords'));
+  assert.match(a.$('app').textContent,/Words in this lesson \(2\)/);
+ }finally{a.dom.window.close()}
+});
+
+test('lesson Capture keeps its destination through camera reset and reopening a saved draft',async()=>{
+ const state={entries:[],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]},{id:'other',title:'Other lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ try{
+  a.w.document.querySelector('[data-lesson="personal"]').click();
+  a.$('addLessonWords').click();
+  a.$('capOpen').click();
+  assert.equal(a.$('capLesson').value,'personal');
+  a.w.previousDraft={text:'山',verified:true,selection:{start:0,end:1,text:'山'},form:{capLesson:'other'}};
+  await a.run('captureResume=previousDraft;captureRestore()');
+  assert.equal(a.$('capLesson').value,'personal');
+  await a.run('captureSave()');
+  assert.match(a.$('capStatus').textContent,/saved to lesson: My lesson/);
+  a.$('capBackToLesson').click();
+  assert.equal(a.$('title').textContent,'My lesson');
+  assert.match(a.$('app').textContent,/Words in this lesson \(1\)/);
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.equal(saved.lessons[1].items.length,0);
+ }finally{a.dom.window.close()}
+});
+
 test('editing verified text disables save and stores corrected draft',async()=>{const a=app();manual(a,'她今天非常');a.run('captureSetSelection(0,1)');a.$('capText').value='她今天很好';a.$('capText').dispatchEvent(new a.w.Event('input'));assert.equal(a.$('capSave').disabled,true);await a.run('capturePersistDraft()');const draft=await a.run("captureDraftStore('get')");assert.equal(draft.text,'她今天很好');assert.equal(draft.verified,false);a.dom.window.close();});
 test('storage quota failure does not publish a partial vocabulary transaction or claim success',async()=>{const a=app();manual(a,'她今天非常');a.run('captureSetSelection(3,5)');a.w.Storage.prototype.setItem=function(){throw new a.w.DOMException('Full','QuotaExceededError');};a.$('capSave').click();await tick();assert.equal(a.run('db.entries.some(e=>e.simplified==="非常")'),false);assert.match(a.$('capStatus').textContent,/Not saved/);assert.equal(a.$('capText').value,'她今天非常');a.dom.window.close();});
 test('second-tab changes are detected before vocabulary save',async()=>{const a=app();manual(a,'她今天非常');a.run('captureSetSelection(3,5)');a.w.localStorage.setItem('mandarinAppV2','{"otherTab":true}');a.$('capSave').click();await tick();assert.match(a.$('capStatus').textContent,/another tab/);assert.equal(a.w.localStorage.getItem('mandarinAppV2'),'{"otherTab":true}');a.dom.window.close();});

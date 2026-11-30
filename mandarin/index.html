@@ -53,19 +53,21 @@ dialog::backdrop{background:#0008}
 .dlghead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:2px solid #E5E5E5}
 .dlgbody{padding:14px}
 .dlgbody img{width:100%;border-radius:14px;max-height:62vh;object-fit:contain;background:#fffaf0}
-#newLessonDialog{width:min(calc(100% - 32px),440px);color:#121e49;background:#fff;border:1px solid #dfe7d9}
-#newLessonDialog::backdrop{background:rgba(16,29,51,.48)}
-#newLessonForm{padding:clamp(16px,5vw,28px)}
-#newLessonHeading{margin:0 0 20px;font-size:24px;line-height:1.2;letter-spacing:-.02em}
-#newLessonForm label{margin:0 0 6px;color:inherit;font-size:14px}
-#newLessonName{min-height:48px;border:1px solid #b8c8b4;border-radius:12px;font-size:16px;font-weight:600;color:inherit}
+:is(#newLessonDialog,#addWordDialog){width:min(calc(100% - 32px),440px);color:#121e49;background:#fff;border:1px solid #dfe7d9}
+:is(#newLessonDialog,#addWordDialog)::backdrop{background:rgba(16,29,51,.48)}
+:is(#newLessonForm,#addWordForm){padding:clamp(16px,5vw,28px)}
+:is(#newLessonHeading,#addWordHeading){margin:0 0 20px;font-size:24px;line-height:1.2;letter-spacing:-.02em}
+:is(#newLessonForm,#addWordForm) label{margin:0 0 6px;color:inherit;font-size:14px}
+:is(#newLessonName,#addWordForm input,#addWordForm select){min-height:48px;border:1px solid #b8c8b4;border-radius:12px;font-size:16px;font-weight:600;color:inherit}
 #newLessonName::placeholder{color:#657064;font-weight:400}
-#newLessonForm :focus-visible{outline:2px solid #34752c;outline-offset:3px}
+:is(#newLessonForm,#addWordForm) :focus-visible{outline:2px solid #34752c;outline-offset:3px}
 .new-lesson-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:22px}
 .new-lesson-actions button{border:1px solid #dfe7d9;border-radius:999px;box-shadow:none;color:#121e49;padding-inline:18px}
 .new-lesson-actions button.primary{background:#245c1d;border-color:#245c1d;color:#fff;box-shadow:none}
-#newLessonError{margin:8px 0 0;font-size:14px;color:#a22924}
-#newLessonError:empty{display:none}
+:is(#newLessonError,#addWordError){margin:8px 0 0;font-size:14px;color:#a22924}
+:is(#newLessonError,#addWordError):empty{display:none}
+#addWordForm .word-field{margin-top:12px}
+.lesson-actions{margin-bottom:12px}
 .muted{color:var(--muted);font-size:13px;font-weight:700}
 .listbtn{width:100%;text-align:left;margin-bottom:0}
 .progress{height:12px;background:#E5E5E5;border-radius:99px;overflow:hidden;margin-top:8px}
@@ -116,11 +118,35 @@ dialog::backdrop{background:#0008}
     </div>
   </form>
 </dialog>
+<dialog id="addWordDialog" aria-labelledby="addWordHeading">
+  <form id="addWordForm">
+    <h2 id="addWordHeading">Add Word</h2>
+    <label for="addWordHanzi">Chinese word or phrase</label>
+    <input id="addWordHanzi" lang="zh-Hans" spellcheck="false" required autofocus>
+    <div id="addWordMatches" class="word-field hidden">
+      <label for="addWordEntry">Dictionary entry</label>
+      <select id="addWordEntry"></select>
+    </div>
+    <div class="word-field">
+      <label for="addWordPinyin">Pinyin (optional)</label>
+      <input id="addWordPinyin" lang="zh-Latn" spellcheck="false">
+    </div>
+    <div class="word-field">
+      <label for="addWordMeaning">English meaning (optional)</label>
+      <input id="addWordMeaning">
+    </div>
+    <p id="addWordError" role="alert"></p>
+    <div class="new-lesson-actions">
+      <button id="addWordCancel" type="button">Cancel</button>
+      <button class="primary" type="submit">Add to lesson</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="memoryAidDlg"><div class="dlghead"><strong id="memoryAidTitle">Memory Aid</strong><button id="memoryAidClose" type="button">Close</button></div><div class="dlgbody"><img id="memoryAidImg" alt="App-provided character memory aid" class="hidden"><p id="memoryAidNote"></p><p id="memoryAidStatus" class="muted"></p></div></dialog>
 <dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="./capture-core.js?v=20261117-review1"></script>
+<script src="./capture-core.js?v=lesson-words1"></script>
 <script src="./admin/core.js"></script>
 <script src="./progress-store.js"></script>
 <script>
@@ -432,21 +458,72 @@ function renderLessonDetails(){
   const words=lesson.items.map(entry).filter(Boolean);
   const isDraft=lesson.draft&&words.length<10;
   const canPractice=words.length>0&&!isDraft;
-  const action=canPractice?'<button id="startPractice" class="primary" type="button">Start Practice</button>':
-    isIncludedLesson(lesson)?'<p class="lesson-note">This lesson has no words yet.</p>':
-    (isDraft?'<p class="lesson-note">Draft · Add words in Capture to reach the 10-word practice minimum.</p>':'')+
-    '<button id="addLessonWords" type="button">Add words in Capture</button>';
+  const included=isIncludedLesson(lesson);
+  const practice=canPractice?'<button id="startPractice" class="primary" type="button">Start Practice</button>':'';
+  const edit=included?'':'<button id="addWord" type="button">+ Add Word</button><button id="addLessonWords" type="button">Add words in Capture</button>';
+  const note=isDraft?'<p class="lesson-note">Draft · Add at least 10 words to start practicing.</p>':
+    included&&!words.length?'<p class="lesson-note">This lesson has no words yet.</p>':'';
   renderLessonScreen(
-    action+`<section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
+    note+`<div class="row lesson-actions">${practice}${edit}</div><section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
   );
   if(canPractice) $("#startPractice").onclick=()=>{
     lessonAt=0;
     $("#subtitle").textContent="Practice the words in this lesson";
     showLesson();
   };
-  const add=$("#addLessonWords");
-  if(add) add.onclick=()=>{select("capture");$("#capLesson").value=lesson.id};
+  if(!included){
+    $("#addWord").onclick=openAddWordDialog;
+    $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
+  }
 }
+function openAddWordDialog(){
+  $("#addWordForm").reset();
+  updateAddWordMatches();
+  $("#addWordDialog").showModal();
+}
+function updateAddWordMatches(){
+  const text=CaptureCore.normalize($("#addWordHanzi").value);
+  const matches=text?CaptureCore.findEntries(db,text):[];
+  const choices=$("#addWordEntry");
+  choices.replaceChildren(...matches.map(word=>new Option(
+    [word.simplified,word.pinyin,word.meaning].filter(Boolean).join(" · "),word.id
+  )));
+  $("#addWordMatches").classList.toggle("hidden",!matches.length);
+  fillAddWordFields();
+}
+function fillAddWordFields(){
+  const word=entry($("#addWordEntry").value);
+  for(const [selector,key] of [["#addWordPinyin","pinyin"],["#addWordMeaning","meaning"]]){
+    const field=$(selector);
+    field.value=word?.[key]||"";
+    field.readOnly=Boolean(CaptureCore.normalize(field.value));
+  }
+  $("#addWordError").textContent="";
+}
+$("#addWordHanzi").oninput=updateAddWordMatches;
+$("#addWordEntry").onchange=fillAddWordFields;
+$("#addWordCancel").onclick=()=>$("#addWordDialog").close();
+$("#addWordForm").onsubmit=event=>{
+  event.preventDefault();
+  const lesson=activeLesson;
+  if(!lesson||isIncludedLesson(lesson)) return;
+  try{
+    const text=CaptureCore.normalize($("#addWordHanzi").value);
+    if(!CaptureCore.han(text)) throw Error("Enter a Chinese word or phrase.");
+    const result=CaptureCore.saveVocabulary(db,{
+      verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
+      existingId:$("#addWordEntry").value,pinyin:$("#addWordPinyin").value,
+      meaning:$("#addWordMeaning").value,lessonId:lesson.id,origin:"lesson"
+    },captureId);
+    captureCommit(result.next);
+  }catch(error){
+    $("#addWordError").textContent=error.message;
+    return;
+  }
+  $("#addWordDialog").close();
+  openLesson(lesson.id);
+  $("#addWord").focus();
+};
 function showLesson(){
   const {items}=activeLesson;
   const included=isIncludedLesson(activeLesson);
@@ -475,7 +552,7 @@ function updateLessonWord(word,good,saveToWords=false){
   if(good&&!saveToWords) lessonAt++;
   showLesson();
 }
-function renderCapture(){captureRender();}
+function renderCapture(lessonId){captureRender(lessonId);}
 function stopPreview(){if(typeof captureLeave==='function') captureLeave();}
 let dictionaryFilter='all';
 function renderLibrary(){
@@ -814,7 +891,7 @@ const screenIcons={
 function screenIcon(which){
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${screenIcons[which]}</svg>`;
 }
-function select(which,collection="personal"){
+function select(which,collection="personal",captureLessonId=null){
   study=null;stopSpeechListening();
   reviewStarted=false;
   activeLesson=null;
@@ -830,7 +907,7 @@ function select(which,collection="personal"){
   if(which!=="capture") stopPreview();
   if(which==="today") renderToday();
   if(which==="lessons"){lessonTab=collection;renderLessons()}
-  if(which==="capture") renderCapture();
+  if(which==="capture") renderCapture(captureLessonId);
   if(which==="library") renderLibrary();
   if(which==="palaces") renderPalaces();
   if(which==="quiz") renderQuiz();
@@ -867,7 +944,7 @@ if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.
 else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Capture → Backup and recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
-<script src="./capture.js?v=20261117-review1"></script>
+<script src="./capture.js?v=lesson-words1"></script>
 </body>
 </html>
 

@@ -49,6 +49,11 @@
     for(const l of data.lessons) if(typeof l.id!=='string'||typeof l.title!=='string'||!Array.isArray(l.items)||l.items.some(id=>!ids.has(id))) throw Error('Invalid lesson links.');
     return data;
   }
+  function findEntries(database,text){
+    const query=normalize(text);
+    if(!query) return [];
+    return database.entries.filter(e=>normalize(e.simplified)===query||normalize(e.traditional)===query);
+  }
   function saveVocabulary(database,input,id){
     if(!input.verified) throw Error('Confirm the corrected text first.');
     const text=normalize(input.text),surface=normalize(input.surface),kind=input.kind;
@@ -56,7 +61,7 @@
     if(kind==='character'&&(!han(text)||[...text].length!==1)) throw Error('Select exactly one Chinese character.');
     if(!['character','expression','sentence'].includes(kind)) throw Error('Choose a save type.');
     const next=JSON.parse(JSON.stringify(database));
-    const candidates=next.entries.filter(e=>normalize(e.simplified)===text||normalize(e.traditional)===text);
+    const candidates=findEntries(next,text);
     let target=candidates.find(e=>e.id===input.existingId);
     if(!target&&candidates.length===1) target=candidates[0];
     if(!target&&candidates.length>1) throw Error('Choose the existing reading or meaning.');
@@ -69,13 +74,15 @@
     for(const [key,value] of [['pinyin',input.pinyin],['meaning',input.meaning],['meaning_fr',input.meaningFr]]){
       if(!normalize(target[key])&&normalize(value))target[key]=normalize(value);
     }
-    target.dictionaryReview='pending';
+    if(!existed||input.origin!=='lesson') target.dictionaryReview='pending';
     const lesson=next.lessons.find(l=>l.id===input.lessonId);
     if(input.lessonId&&!lesson) throw Error('That lesson no longer exists. Choose another.');
     if(lesson&&!lesson.items.includes(target.id)) lesson.items.push(target.id);
-    const context={entryId:target.id,surface,selectedText:text,selectionStart:input.start,selectionEnd:input.end,meaning:normalize(input.translation),pinyin:normalize(input.sourcePinyin),source:normalize(input.sourceTitle),note:normalize(input.note),sourceType:input.origin||'photo'};
-    const signature=x=>JSON.stringify([x.entryId,x.surface,x.selectedText,x.meaning,x.source,x.note]);
-    if(!next.examples.some(e=>signature(e)===signature(context))) next.examples.unshift({id:id(),...context});
+    if(input.origin!=='lesson'){
+      const context={entryId:target.id,surface,selectedText:text,selectionStart:input.start,selectionEnd:input.end,meaning:normalize(input.translation),pinyin:normalize(input.sourcePinyin),source:normalize(input.sourceTitle),note:normalize(input.note),sourceType:input.origin||'photo'};
+      const signature=x=>JSON.stringify([x.entryId,x.surface,x.selectedText,x.meaning,x.source,x.note]);
+      if(!next.examples.some(e=>signature(e)===signature(context))) next.examples.unshift({id:id(),...context});
+    }
     return {next,target,existed};
   }
   function practice(database,id,good){
@@ -91,7 +98,7 @@
     if(entry.dictionaryReview)return entry.dictionaryReview!=='reviewed';
     return database.examples.some(x=>x.entryId===entry.id&&['photo','manual'].includes(x.sourceType));
   }
-  const api={normalize,han,chars,clamp,cropPixels,point,moveCrop,textScale,Session,validateDB,saveVocabulary,practice,needsDictionaryReview};
+  const api={normalize,han,chars,clamp,cropPixels,point,moveCrop,textScale,Session,validateDB,findEntries,saveVocabulary,practice,needsDictionaryReview};
   if(typeof module!=='undefined'&&module.exports) module.exports=api; else root.CaptureCore=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 

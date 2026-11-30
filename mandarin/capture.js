@@ -5,7 +5,7 @@ const captureSession=new C.Session();
 let capturePhoto=null,capturePhotoURL='',captureCropURL='',captureCropBlob=null,captureCrop={x:0,y:0,w:1,h:1};
 let captureStream=null,captureCameraEpoch=0,captureWorkerPromise=null,captureWorkerEpoch=0,captureSelection=null,captureLastIndex=null;
 let captureDraftTimer=null,captureMounted=false,captureDBPromise=null,captureDraftEpoch=0,captureDraftWrites=Promise.resolve(),captureDiagnostic={},captureOrigin='manual',captureSaving=false;
-let captureForm={},captureResume=null,captureRange=false;
+let captureForm={},captureResume=null,captureRange=false,captureLessonId=null;
 const captureId=()=>crypto.randomUUID();
 const cap=id=>document.getElementById(id);
 function captureMessage(message,error=false){const e=cap('capStatus');if(e){e.textContent=message;e.classList.toggle('error',error);}}
@@ -33,6 +33,7 @@ function captureQueueDraft(){
   clearTimeout(captureDraftTimer);captureDraftTimer=setTimeout(()=>capturePersistDraft(),250);
 }
 function capturePersistDraft(){
+  if(!captureSession.text&&!captureSession.raw&&!capturePhoto)return Promise.resolve();
   captureCollect();const epoch=captureDraftEpoch;
   const snapshot={version:1,text:captureSession.text,raw:captureSession.raw,verified:captureSession.verified,photo:capturePhoto,crop:{...captureCrop},form:{...captureForm},origin:captureOrigin,selection:captureSelection,updatedAt:Date.now()};
   captureDraftWrites=captureDraftWrites.catch(()=>{}).then(()=>{if(epoch!==captureDraftEpoch)return;return captureDraftStore('put',snapshot);});
@@ -44,9 +45,17 @@ async function captureDeleteDraft(){
   captureDraftWrites=captureDraftWrites.catch(()=>{}).then(()=>captureDraftStore('delete'));
   await captureDraftWrites;
 }
-function captureRender(){
+function captureBackToLesson(){
+  const lessonId=captureLessonId;
+  select('lessons');
+  openLesson(lessonId);
+}
+function captureRender(lessonId=captureLessonId){
   captureMounted=true;
+  captureLessonId=lessonId;
+  const lesson=captureLessonId&&db.lessons.find(l=>l.id===captureLessonId);
   cap('app').innerHTML=`<section class="capture" aria-label="Capture Chinese text">
+  ${captureLessonId?`<div class="card"><button id="capBackToLesson" type="button">← Back to lesson</button><p>Adding words to <strong>${captureEsc(lesson?.title||'the selected lesson')}</strong></p></div>`:''}
   <div class="card"><h2>1 · Take a picture</h2><p class="privacy">Photos and recognition stay on this device. Internet is needed the first time OCR assets load.</p>
   <div id="capRecover" class="hidden"><p>A previous capture draft is available.</p><div class="actions"><button id="capRestore">Restore draft</button><button id="capDiscard">Discard draft</button></div></div>
   <div id="capCamera" class="camera-view hidden"><video id="capVideo" autoplay playsinline muted aria-label="Live camera preview"></video></div>
@@ -82,12 +91,16 @@ function captureRender(){
   <div><label for="capSource">Source title / page (optional)</label><input id="capSource"></div>
   <div><label for="capNote">Personal context note (optional)</label><input id="capNote"></div></div>
   <p class="muted">The complete confirmed text is preserved as the source. Dictionary suggestions are editable; a character may have a different reading in context.</p>
-  <label for="capLesson">Add to lesson</label><div class="row"><select id="capLesson" style="flex:1"><option value="">Dictionary only</option>${db.lessons.map(l=>`<option value="${captureEsc(l.id)}">${captureEsc(l.title)}</option>`).join('')}</select><button id="capNewLesson">New lesson</button></div>
+  <div class="${captureLessonId?'hidden':''}"><label for="capLesson">Add to lesson</label><div class="row"><select id="capLesson" style="flex:1"><option value="">Dictionary only</option>${db.lessons.map(l=>`<option value="${captureEsc(l.id)}">${captureEsc(l.title)}</option>`).join('')}</select><button id="capNewLesson">New lesson</button></div></div>
   <p class="muted">New vocabulary enters global SRS after three successful lesson passes.</p><div class="actions"><button id="capSave" class="primary" disabled>Save selected text</button></div></div></div>
   <div class="card"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved"></div>
   <details><summary>Backup and recovery</summary><p class="muted">Export your dictionary, lessons, examples, and review history. Import restores a backup; export first to keep your current data.</p><div class="actions"><button id="capExport">Export backup</button><button id="capImport">Restore backup</button></div><input type="file" accept="application/json,.json" id="capBackupFile" class="hidden"></details>
   <details id="capDiagnostics" class="hidden"><summary>Development diagnostics</summary><p>The crop above is the exact OCR input. Diagnostics remain in this tab.</p><pre id="capDebug"></pre></details></div></section>`;
   for(const [id,fn] of Object.entries({capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureUpdateVerified();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capExport:captureExport,capImport:()=>cap('capBackupFile').click(),capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
+  if(captureLessonId){
+    cap('capBackToLesson').onclick=captureBackToLesson;
+    cap('capLesson').value=captureLessonId;
+  }
   cap('capFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await captureReadFile(file);};
   cap('capBackupFile').onchange=e=>captureImport(e.target.files[0]);
   cap('capText').oninput=()=>{captureSession.edit(cap('capText').value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();};
@@ -114,6 +127,7 @@ function captureShowState(){
   for(const [name,value] of Object.entries(captureForm))if(cap(name))cap(name).value=value;
   if(capturePhoto)captureDisplayPhoto();
   captureUpdateVerified();if(captureSelection){const form={...captureForm};captureSetSelection(captureSelection.start,captureSelection.end);for(const [name,value] of Object.entries(form))if(cap(name))cap(name).value=value;}
+  if(captureLessonId)cap('capLesson').value=captureLessonId;
 }
 async function captureRestore(){
   const d=captureResume;if(!d)return;
@@ -142,7 +156,7 @@ function captureReset(){
   for(const id of ['capText','capPinyinCorrect','capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote']){cap(id).value='';cap(id).readOnly=false;}
   for(const id of ['capPinyinChoices','capTokens','capSelected','capLookup'])cap(id).replaceChildren();
   cap('capExisting').innerHTML='<option value="">Select text first</option>';
-  cap('capLesson').value='';cap('capKind').value='character';
+  cap('capLesson').value=captureLessonId||'';cap('capKind').value='character';
   cap('capRange').setAttribute('aria-pressed','false');cap('capRange').textContent='Select range';
   cap('capProgress').value=0;cap('capCameraStatus').textContent='';
   captureClearSaved();captureMessage('');captureDebug();captureBusy(false);captureUpdateVerified();
@@ -348,7 +362,7 @@ function captureSetSelection(start,end){
   const text=captureSession.text.slice(start,end);captureSelection={start,end,text};
   for(const b of cap('capTokens').querySelectorAll('button')){const selected=Number(b.dataset.start)>=start&&Number(b.dataset.end)<=end;b.classList.toggle('on',selected);b.setAttribute('aria-pressed',String(selected));}
   cap('capSelected').textContent='Selected: '+text;cap('capKind').value=[...text].length===1?'character':/[。！？\n]/u.test(text)?'sentence':'expression';
-  const candidates=db.entries.filter(e=>C.normalize(e.simplified)===C.normalize(text)||C.normalize(e.traditional)===C.normalize(text));
+  const candidates=C.findEntries(db,text);
   cap('capExisting').innerHTML=candidates.length?candidates.map(e=>`<option value="${captureEsc(e.id)}">${captureEsc(e.simplified+' · '+(e.pinyin||'reading missing')+' · '+(e.meaning||'meaning missing'))}</option>`).join(''):'<option value="">New dictionary entry</option>';
   cap('capLookup').textContent=candidates.length?'Existing entry will be reused. Fill in any missing pinyin or meaning below; existing details and review history are preserved.':'New entry: enter the reading and meaning if known. They can be left blank for later review.';
   captureFillEntry();captureUpdateSave();captureQueueDraft();
@@ -369,9 +383,17 @@ function captureCommit(next){
 async function captureSave(){
   if(captureSaving||!captureSession.verified||!captureSelection)return;captureSaving=true;captureUpdateSave();
   try{
-    captureCollect();const result=C.saveVocabulary(db,{verified:captureSession.verified,text:captureSelection.text,surface:captureSession.text,start:captureSelection.start,end:captureSelection.end,kind:cap('capKind').value,existingId:cap('capExisting').value,pinyin:cap('capPinyin').value,meaning:cap('capMeaning').value,meaningFr:cap('capMeaningFr').value,translation:cap('capTranslation').value,sourcePinyin:cap('capSourcePinyin').value,sourceTitle:cap('capSource').value,note:cap('capNote').value,lessonId:cap('capLesson').value,origin:captureOrigin},captureId);
-    captureCommit(result.next);const lesson=db.lessons.find(l=>l.id===cap('capLesson').value);captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+result.target.simplified+' · '+(result.target.pinyin||'pinyin missing')+' · '+(result.target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device and added to Dictionary → Needs review.');
+    captureCollect();
+    const lessonId=captureLessonId||cap('capLesson').value;
+    const result=C.saveVocabulary(db,{verified:captureSession.verified,text:captureSelection.text,surface:captureSession.text,start:captureSelection.start,end:captureSelection.end,kind:cap('capKind').value,existingId:cap('capExisting').value,pinyin:cap('capPinyin').value,meaning:cap('capMeaning').value,meaningFr:cap('capMeaningFr').value,translation:cap('capTranslation').value,sourcePinyin:cap('capSourcePinyin').value,sourceTitle:cap('capSource').value,note:cap('capNote').value,lessonId,origin:captureOrigin},captureId);
+    captureCommit(result.next);const lesson=db.lessons.find(l=>l.id===lessonId);captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+result.target.simplified+' · '+(result.target.pinyin||'pinyin missing')+' · '+(result.target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device and added to Dictionary → Needs review.');
     const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(result.target.id);const review=document.createElement('button');review.textContent='Dictionary · Needs review';review.onclick=()=>{dictionaryFilter='pending';select('library');};cap('capSaved').replaceChildren(button,review);
+    if(captureLessonId){
+      const back=document.createElement('button');
+      back.textContent='Back to lesson';
+      back.onclick=captureBackToLesson;
+      cap('capSaved').append(back);
+    }
     await capturePersistDraft().catch(()=>{});
   }catch(e){captureMessage('Not saved: '+e.message+'. Your corrected text is still here.',true);}
   finally{captureSaving=false;captureUpdateSave();}
