@@ -192,6 +192,60 @@ test('Add Word searches both dictionaries by pinyin and English and links the ch
  }finally{a.dom.window.close()}
 });
 
+test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meaning',async()=>{
+ const state={entries:[],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const testDictionary=[
+   '# CC-CEDICT',
+   '下課 下课 [xia4 ke4] /to finish class/to get out of class/',
+   '俠客 侠客 [xia2 ke4] /knight-errant/',
+   '下班 下班 [xia4 ban1] /to finish work/',
+   '餃子 饺子 [jiao3 zi5] /dumpling/'
+  ].join('\n');
+  let searchFinished;
+  a.w.Worker=class {
+   constructor(){
+    this.scope={postMessage:data=>this.onmessage({data})};
+    vm.runInNewContext(fs.readFileSync(path.join(dir,'lesson-dictionary-worker.js'),'utf8'),{
+     self:this.scope,AbortSignal,fetch:async()=>({ok:true,text:async()=>testDictionary})
+    });
+   }
+   postMessage(data){searchFinished=this.scope.onmessage({data});}
+  };
+  a.w.document.querySelector('[data-lesson="personal"]').click();
+  const search=async query=>{
+   a.$('addWord').click();
+   a.$('addWordQuery').value=query;
+   a.$('addWordQuery').dispatchEvent(new a.w.Event('input'));
+   assert.match(a.$('addWordStatus').textContent,/Searching/);
+   a.run('clearTimeout(addWordTimer);searchFullLessonDictionary(document.getElementById("addWordQuery").value,addWordRequest)');
+   await searchFinished;
+  };
+  await search('xia2 ke2');
+  assert.match(a.$('addWordStatus').textContent,/No exact tone match/);
+  assert.equal(a.$('addWordSubmit').disabled,true);
+  a.$('addWordChoices').querySelector('[value="cedict:下課:下课:xia4ke4"]').click();
+  a.$('addWordSubmit').click();
+
+  await search('下班');
+  assert.match(a.$('addWordChoices').textContent,/下班xiàbān · to finish work/);
+  a.$('addWordSubmit').click();
+
+  await search('dumpling');
+  assert.match(a.$('addWordChoices').textContent,/饺子jiǎozi · dumpling/);
+  a.$('addWordSubmit').click();
+
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.deepEqual(saved.entries.map(({simplified,pinyin})=>[simplified,pinyin]),[
+   ['下课','xiàkè'],['下班','xiàbān'],['饺子','jiǎozi']
+  ]);
+  assert.equal(saved.lessons[0].items.length,3);
+ }finally{a.dom.window.close()}
+});
+
 test('lesson Capture keeps its destination through camera reset and reopening a saved draft',async()=>{
  const state={entries:[],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]},{id:'other',title:'Other lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);

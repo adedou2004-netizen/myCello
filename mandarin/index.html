@@ -110,10 +110,15 @@ dialog::backdrop{background:#0008}
     <label for="addWordQuery">Search by pinyin, English, or Chinese</label>
     <input id="addWordQuery" type="search" placeholder="e.g. shan1, mountain, 山" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
     <p class="lesson-search-status" id="addWordStatus" role="status"></p>
+    <button type="button" id="addWordSearchMore" class="hidden">Search full dictionary</button>
     <fieldset id="addWordMatches" class="lesson-word-matches hidden">
       <legend>Choose a word</legend>
       <div id="addWordChoices"></div>
     </fieldset>
+    <p id="addWordAttribution" class="lesson-search-status hidden">Dictionary source
+      <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer">CC-CEDICT</a> (glosses shortened)
+      · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
+    </p>
     <div id="addWordDetails" class="hidden">
       <div id="addWordReading" class="lesson-form-field">
         <label for="addWordPinyin">Pinyin with tone marks (optional)</label>
@@ -476,7 +481,7 @@ function renderLessonDetails(){
     $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
   }
 }
-let addWordResults=[];
+let addWordResults=[],addWordLocal=[],addWordRequest=0,addWordTimer=null,addWordWorker=null;
 function openAddWordDialog(){
   $("#addWordForm").reset();
   updateAddWordMatches();
@@ -485,14 +490,19 @@ function openAddWordDialog(){
 function wordSearchReading(pinyin){
   return AdminCore.pinyinKey(pinyin)||CaptureCore.normalize(pinyin).toLowerCase();
 }
+function hasExplicitTones(query){
+  return /[1-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/iu.test(query.normalize("NFC"))&&Boolean(AdminCore.pinyinKey(query));
+}
+function lessonWordKey(word){
+  return JSON.stringify([word.simplified,wordSearchReading(word.pinyin)]);
+}
 function findLessonWords(query){
   const reading=wordSearchReading(query);
-  const explicitTone=/[1-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/iu.test(query)&&AdminCore.pinyinKey(query);
+  const explicitTone=hasExplicitTones(query);
   const meaning=query.toLowerCase();
-  const key=word=>JSON.stringify([word.simplified,wordSearchReading(word.pinyin)]);
-  const savedReadings=new Set(db.entries.map(key));
+  const savedReadings=new Set(db.entries.map(lessonWordKey));
   const savedIds=new Set(db.entries.map(word=>word.id));
-  const words=[...db.entries,...lessonLookupEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(key(word)))];
+  const words=[...db.entries,...lessonLookupEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(lessonWordKey(word)))];
   return AdminCore.search(words.map(word=>({
     word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning
   })),query)
@@ -505,12 +515,73 @@ function findLessonWords(query){
       const wholeWord=glosses.some(gloss=>gloss.split(/[^a-z0-9]+/).includes(meaning));
       return {word,rank:exact?0:wholeWord?1:2};
     })
-    .sort((a,b)=>a.rank-b.rank)
-    .map(({word})=>word);
+    .sort((a,b)=>a.rank-b.rank);
 }
 function updateAddWordMatches(){
   const query=CaptureCore.normalize($("#addWordQuery").value);
-  const matches=/\p{L}/u.test(query)?findLessonWords(query):[];
+  const request=++addWordRequest;
+  clearTimeout(addWordTimer);
+  const ranked=/\p{L}/u.test(query)?findLessonWords(query):[];
+  addWordLocal=ranked.map(({word})=>word);
+  const complete=ranked.some(({word,rank})=>rank===0&&word.pinyin&&word.meaning);
+  $("#addWordAttribution").classList.add("hidden");
+  $("#addWordSearchMore").classList.toggle("hidden",!complete||typeof Worker==="undefined");
+  renderAddWordMatches(addWordLocal,query);
+  if(!complete&&(CaptureCore.han(query)||/[a-z]{2}/iu.test(query))&&typeof Worker!=="undefined"){
+    $("#addWordStatus").textContent="Searching the full dictionary…";
+    addWordTimer=setTimeout(()=>searchFullLessonDictionary(query,request),180);
+  }
+}
+function searchFullLessonDictionary(query,request){
+  $("#addWordSearchMore").classList.add("hidden");
+  $("#addWordStatus").textContent="Searching the full dictionary…";
+  try{
+    if(!addWordWorker){
+      addWordWorker=new Worker("./lesson-dictionary-worker.js?v=1");
+      addWordWorker.onmessage=({data})=>showFullDictionaryResults(data);
+      addWordWorker.onerror=()=>{
+        addWordWorker?.terminate();
+        addWordWorker=null;
+        showFullDictionaryResults({request:addWordRequest,unavailable:true});
+      };
+    }
+    addWordWorker.postMessage({query,request,pinyinKey:AdminCore.pinyinKey(query),explicitTone:hasExplicitTones(query)});
+  }catch{
+    showFullDictionaryResults({request,unavailable:true});
+  }
+}
+function showFullDictionaryResults(data){
+  if(data.request!==addWordRequest||!$("#addWordDialog").open)return;
+  if(data.unavailable){
+    $("#addWordStatus").textContent="The full dictionary couldn’t load. You can retry or use a saved entry.";
+    $("#addWordSearchMore").classList.remove("hidden");
+    return;
+  }
+  const query=CaptureCore.normalize($("#addWordQuery").value);
+  const localByKey=new Map(addWordLocal.map(word=>[lessonWordKey(word),word]));
+  const found=new Map();
+  for(const record of data.words){
+    const word={...record,pinyin:AdminCore.displayPinyin(record.pinyin)};
+    const sameHanzi=item=>item.simplified===word.simplified;
+    const onlyReading=!data.more&&data.words.filter(sameHanzi).length===1;
+    const incomplete=onlyReading?addWordLocal.filter(item=>sameHanzi(item)&&!item.pinyin):[];
+    const local=localByKey.get(lessonWordKey(word))||(incomplete.length===1?incomplete[0]:null);
+    const match=local?{...local,pinyin:local.pinyin||word.pinyin,meaning:local.meaning||word.meaning}:word;
+    found.set(match.id,match);
+  }
+  for(const word of addWordLocal)if(!found.has(word.id))found.set(word.id,word);
+  $("#addWordAttribution").classList.toggle("hidden",!data.words.length);
+  const status=data.approximateTones?"No exact tone match. These words use the same syllables with different tones.":
+    data.more?"Showing the closest matches. Refine your search to see others.":"";
+  const selected=$("#addWordChoices :checked")?.value;
+  const pinyin=$("#addWordPinyin").value,meaning=$("#addWordMeaning").value;
+  renderAddWordMatches([...found.values()],query,status,selected);
+  if(selected===$("#addWordChoices :checked")?.value){
+    if(!$("#addWordReading").classList.contains("hidden"))$("#addWordPinyin").value=pinyin;
+    if(!$("#addWordDefinition").classList.contains("hidden"))$("#addWordMeaning").value=meaning;
+  }
+}
+function renderAddWordMatches(matches,query,status="",selected){
   addWordResults=matches.slice(0,20);
   const choices=$("#addWordChoices");
   choices.replaceChildren(...addWordResults.map(word=>{
@@ -519,7 +590,7 @@ function updateAddWordMatches(){
     radio.type="radio";
     radio.name="lessonWord";
     radio.value=word.id;
-    radio.checked=matches.length===1;
+    radio.checked=word.id===selected||matches.length===1;
     const text=document.createElement("span");
     const hanzi=document.createElement("strong");
     hanzi.lang="zh-Hans";
@@ -531,8 +602,8 @@ function updateAddWordMatches(){
     return label;
   }));
   $("#addWordMatches").classList.toggle("hidden",!matches.length);
-  $("#addWordStatus").textContent=matches.length>20?`Showing 20 of ${matches.length} matches. Refine your search to see others.`:
-    query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another spelling or paste the Chinese characters to add a new word."):"";
+  $("#addWordStatus").textContent=status||(matches.length>20?`Showing 20 of ${matches.length} matches. Refine your search to see others.`:
+    query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another spelling or a shorter English search."):"");
   updateAddWordFields();
 }
 function updateAddWordFields(){
@@ -550,6 +621,12 @@ function updateAddWordFields(){
 }
 $("#addWordQuery").oninput=updateAddWordMatches;
 $("#addWordChoices").onchange=updateAddWordFields;
+$("#addWordSearchMore").onclick=()=>searchFullLessonDictionary(CaptureCore.normalize($("#addWordQuery").value),++addWordRequest);
+$("#addWordDialog").addEventListener("close",()=>{
+  if($("#addWordDialog").open)return;
+  clearTimeout(addWordTimer);
+  addWordRequest++;
+});
 $("#addWordCancel").onclick=()=>$("#addWordDialog").close();
 $("#addWordForm").onsubmit=event=>{
   event.preventDefault();
@@ -560,15 +637,16 @@ $("#addWordForm").onsubmit=event=>{
     const word=addWordResults.find(item=>item.id===selected?.value);
     const text=word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
     let database=db;
-    if(word&&!db.entries.includes(word)){
+    const saved=word&&db.entries.find(item=>item.id===word.id);
+    if(word&&!saved){
       database={...db,entries:[...db.entries,{...word,srsEligible:false}]};
     }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
-      database={...db,entries:db.entries.map(item=>item===word?{...word,srsEligible:false}:item)};
+      database={...db,entries:db.entries.map(item=>item===saved?{...item,srsEligible:false}:item)};
     }
     const result=CaptureCore.saveVocabulary(database,{
       verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
-      existingId:word?.id,pinyin:$("#addWordPinyin").value,
-      meaning:$("#addWordMeaning").value,lessonId:lesson.id,origin:"lesson"
+      existingId:word?.id,pinyin:$("#addWordPinyin").value||word?.pinyin,
+      meaning:$("#addWordMeaning").value||word?.meaning,lessonId:lesson.id,origin:"lesson"
     },captureId);
     captureCommit(result.next);
   }catch(error){
