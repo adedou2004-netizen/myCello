@@ -535,7 +535,8 @@ function updateAddWordMatches(){
   $("#addWordAttribution").classList.add("hidden");
   $("#addWordSearchMore").classList.toggle("hidden",!complete||typeof Worker==="undefined");
   renderAddWordMatches(addWordLocal,query);
-  if(!complete&&(CaptureCore.han(query)||/[a-z]{2}/iu.test(query))&&typeof Worker!=="undefined"){
+  const canSearchFullDictionary=CaptureCore.han(query)||AdminCore.pinyinKey(query)||/[a-z]{2}/iu.test(AdminCore.fold(query));
+  if(!complete&&canSearchFullDictionary&&typeof Worker!=="undefined"){
     $("#addWordStatus").textContent="Searching the full dictionary…";
     addWordTimer=setTimeout(()=>searchFullLessonDictionary(query,request),180);
   }
@@ -669,7 +670,7 @@ $("#addWordForm").onsubmit=event=>{
     let database=db;
     const saved=word&&db.entries.find(item=>item.id===word.id);
     if(word&&!saved){
-      database={...db,entries:[...db.entries,{...word,srsEligible:false}]};
+      database={...db,entries:[...db.entries,{...word,srsEligible:false,dictionaryReview:"pending"}]};
     }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
       database={...db,entries:db.entries.map(item=>item===saved?{...item,srsEligible:false}:item)};
     }
