@@ -4,7 +4,7 @@
 
 Preserve the approved UI; operate administration locally; avoid paid dictionary/AI API calls; use the existing dictionary and storage; search Hanzi/English/marked or numbered pinyin; retain structured component references; distinguish sourced history from invented mnemonics; keep Draft/Approved/Rejected explicit; preserve lessons, My Words and SRS rules; use IndexedDB for local progress; take one recoverable backup; document the implementation in this folder.
 
-Use the bucket name `man_vocabularyCard`. Name new card files with one English word and tone-numbered pinyin separated by hyphens. Do not rename approved assets automatically. Example sentences are deferred for the application MVP.
+Use the bucket name `man_vocabularyCard` and the [official filename standard](vocabulary-card-naming.md). Preserve approved assets and their references unless an explicit reconciliation authorizes the change. Example sentences are deferred for the application MVP.
 
 ## Implementation choices
 

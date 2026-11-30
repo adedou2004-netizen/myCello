@@ -84,7 +84,7 @@
     const old=database.lessonPractice?.[id]||{passes:0};
     old.passes=good?old.passes+1:0;
     database.lessonPractice=database.lessonPractice||{};database.lessonPractice[id]=old;
-    if(e.srsEligible===false){e.practicePasses=old.passes;if(old.passes>=3){e.srsEligible=true;e.status='review';database.reviews[id]={strength:2.5,interval:1,streak:3,next:Date.now()+86400000};}}
+    if(e.srsEligible===false){e.practicePasses=old.passes;if(old.passes>=3){e.srsEligible=true;e.status='review';database.reviews[id]??={strength:2.5,interval:1,streak:3,next:Date.now()+86400000};}}
   }
   function needsDictionaryReview(database,entry){
     if(!normalize(entry.pinyin)||!normalize(entry.meaning))return true;

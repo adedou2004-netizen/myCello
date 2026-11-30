@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css">
+<link rel="stylesheet" href="./lessons.css">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
 *{box-sizing:border-box}html,body{margin:0;height:100%}
@@ -13,8 +14,6 @@ body{font-family:"Nunito","Avenir Next",system-ui,-apple-system,sans-serif;backg
 header{position:sticky;top:0;z-index:5;background:#fff;padding:10px 16px 8px}
 h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em;text-align:center}
 .sub{color:var(--muted);font-size:12px;text-align:center;margin-top:1px}
-.sessionbar{height:14px;background:#E5E5E5;border-radius:99px;overflow:hidden;margin:8px 0 0}
-.sessionbar span{display:block;height:100%;background:var(--green);border-radius:99px}
 main{padding:12px 14px}
 .card{background:#fff;border:2px solid #E5E5E5;border-radius:18px;padding:16px;margin:0 0 12px;box-shadow:0 2px 0 #E5E5E5}
 .glyph{font-size:clamp(96px,32vw,140px);line-height:1;text-align:center;font-family:"Noto Serif SC","Songti SC",serif;font-weight:600}
@@ -28,9 +27,6 @@ button{min-height:48px;border:2px solid #E5E5E5;background:#fff;border-radius:16
 button:active{transform:translateY(2px);box-shadow:0 1px 0 #E5E5E5}
 button.primary{background:var(--green);color:#fff;border-color:var(--green-d);box-shadow:0 4px 0 var(--green-d)}
 button.on{background:#DDF4FF;color:var(--blue);border-color:#84D8FF}
-nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);gap:0;background:#fff;border-top:2px solid #E5E5E5;padding:4px 2px calc(4px + env(safe-area-inset-bottom));z-index:20}
-nav button{border:0;box-shadow:none;min-height:56px;font-size:11px;font-weight:800;color:#AFAFAF;border-radius:12px;padding:4px}
-nav button[aria-selected="true"]{color:var(--green);background:#F0FFE6}
 .hidden{display:none!important}
 .due{font-size:40px;font-weight:800;color:var(--green);line-height:1}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
@@ -94,15 +90,20 @@ dialog::backdrop{background:#0008}
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet">
 </head>
 <body>
-<header><h1 id="title">Today</h1><div class="sub" id="subtitle">Keep the streak. One character at a time.</div><div class="sessionbar"><span id="sessionFill" style="width:0%"></span></div></header>
-<main id="app"></main>
-<nav>
-<button data-tab="today" aria-selected="true">Today</button>
-<button data-tab="lessons">Lessons</button>
-<button data-tab="capture">Capture</button>
-<button data-tab="library">Library</button>
-<button data-tab="quiz">Quiz</button>
+<header>
+  <div class="brand"><span class="brand-logo"><img src="./design-references/mylexigo-logo.png" alt="myLexiGo"></span><span lang="en">Mandarin (<span lang="zh-Hans">中文</span>)</span><div class="brand-actions"><button id="appHelp" type="button">ⓘ Help</button><button id="appSettings" type="button" aria-label="Settings">⚙</button></div></div>
+  <div class="page-heading"><span id="pageIcon" aria-hidden="true"></span><div><h1 id="title" tabindex="-1">Loading Mandarin</h1><div class="sub" id="subtitle"></div></div></div>
+</header>
+<main id="app" aria-busy="true"></main>
+<nav aria-label="Main navigation">
+<button data-tab="today" disabled>Review</button>
+<button data-tab="library" disabled>My Words</button>
+<button data-tab="lessons" disabled>Lessons</button>
+<button data-tab="capture" disabled>Capture</button>
+<button data-tab="palaces" disabled>Palaces</button>
+<button data-tab="quiz" disabled>Quiz</button>
 </nav>
+<dialog id="appInfo" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
 <dialog id="newLessonDialog" aria-labelledby="newLessonHeading">
   <form id="newLessonForm">
     <h2 id="newLessonHeading">New lesson</h2>
@@ -116,21 +117,52 @@ dialog::backdrop{background:#0008}
   </form>
 </dialog>
 <dialog id="memoryAidDlg"><div class="dlghead"><strong id="memoryAidTitle">Memory Aid</strong><button id="memoryAidClose" type="button">Close</button></div><div class="dlgbody"><img id="memoryAidImg" alt="App-provided character memory aid" class="hidden"><p id="memoryAidNote"></p><p id="memoryAidStatus" class="muted"></p></div></dialog>
-<dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a Memory Palace card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
+<dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="./capture-core.js?v=20261117-review1"></script>
+<script src="./admin/core.js"></script>
+<script src="./progress-store.js"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
 const SUPABASE_KEY="sb_publishable__twdY8fk0pZo7dU-BNDwWg_0-JQ1BjJ";
-const BUCKET=SUPABASE_URL+"/storage/v1/object/public/memory-palace-cards/";
 const SEED=[["一", "yī", "one"],["二", "èr", "two"],["三", "sān", "three"],["十", "shí", "ten"],["人", "rén", "person"],["大", "dà", "big"],["小", "xiǎo", "small"],["口", "kǒu", "mouth"],["日", "rì", "sun; day"],["月", "yuè", "moon; month"],["山", "shān", "mountain"],["水", "shuǐ", "water"],["火", "huǒ", "fire"],["木", "mù", "tree; wood"],["土", "tǔ", "earth; soil"],["田", "tián", "field"],["天", "tiān", "sky; day"],["上", "shàng", "up; above"],["下", "xià", "down; below"],["中", "zhōng", "middle"],["我", "wǒ", "I; me"],["你", "nǐ", "you"],["他", "tā", "he; him"],["她", "tā", "she; her"],["们", "men", "plural marker"],["好", "hǎo", "good"],["是", "shì", "to be"],["不", "bù", "not"],["有", "yǒu", "to have"],["在", "zài", "to be at"],["这", "zhè", "this"],["那", "nà", "that"],["哪", "nǎ", "which"],["谁", "shéi", "who"],["什", "shén", "what (part)"],["么", "me", "what (part)"],["的", "de", "possessive particle"],["了", "le", "completed-action particle"],["吗", "ma", "question particle"],["呢", "ne", "question particle"],["来", "lái", "come"],["去", "qù", "go"],["看", "kàn", "look; watch"],["见", "jiàn", "see; meet"],["听", "tīng", "listen"],["说", "shuō", "speak"],["读", "dú", "read"],["写", "xiě", "write"],["学", "xué", "study; learn"],["问", "wèn", "ask"],["吃", "chī", "eat"],["喝", "hē", "drink"],["做", "zuò", "do; make"],["走", "zǒu", "walk; leave"],["跑", "pǎo", "run"],["坐", "zuò", "sit"],["站", "zhàn", "stand"],["开", "kāi", "open; start"],["关", "guān", "close"],["回", "huí", "return"],["家", "jiā", "home; family"],["爸", "bà", "dad"],["妈", "mā", "mom"],["哥", "gē", "older brother"],["姐", "jiě", "older sister"],["弟", "dì", "younger brother"],["妹", "mèi", "younger sister"],["儿", "ér", "son; child"],["女", "nǚ", "woman; daughter"],["子", "zǐ", "child"],["朋", "péng", "friend (part)"],["友", "yǒu", "friend"],["老", "lǎo", "old"],["师", "shī", "teacher"],["生", "shēng", "life; student"],["同", "tóng", "same; together"],["名", "míng", "name"],["字", "zì", "character; word"],["国", "guó", "country"],["汉", "hàn", "Han; Chinese"],["年", "nián", "year"],["今", "jīn", "today; present"],["明", "míng", "bright; next"],["昨", "zuó", "yesterday"],["时", "shí", "time; hour"],["分", "fēn", "minute; divide"],["点", "diǎn", "o’clock; point"],["早", "zǎo", "early; morning"],["晚", "wǎn", "late; evening"],["午", "wǔ", "noon"],["春", "chūn", "spring"],["夏", "xià", "summer"],["秋", "qiū", "autumn"],["冬", "dōng", "winter"],["星", "xīng", "star"],["期", "qī", "period; week"],["前", "qián", "front; before"],["后", "hòu", "back; after"],["现", "xiàn", "present; appear"],["每", "měi", "every"],["零", "líng", "zero"],["四", "sì", "four"],["五", "wǔ", "five"],["六", "liù", "six"],["七", "qī", "seven"],["八", "bā", "eight"],["九", "jiǔ", "nine"],["百", "bǎi", "hundred"],["千", "qiān", "thousand"],["万", "wàn", "ten thousand"],["多", "duō", "many; much"],["少", "shǎo", "few; little"],["几", "jǐ", "how many"],["个", "gè", "general measure word"],["本", "běn", "measure word for books"],["只", "zhī", "measure word for animals"],["杯", "bēi", "cup"],["块", "kuài", "piece; yuan"],["钱", "qián", "money"],["元", "yuán", "yuan"],["白", "bái", "white"],["黑", "hēi", "black"],["红", "hóng", "red"],["蓝", "lán", "blue"],["绿", "lǜ", "green"],["黄", "huáng", "yellow"],["色", "sè", "color"],["长", "cháng", "long"],["短", "duǎn", "short"],["高", "gāo", "tall; high"],["新", "xīn", "new"],["旧", "jiù", "old; used"],["热", "rè", "hot"],["冷", "lěng", "cold"],["快", "kuài", "fast"],["慢", "màn", "slow"],["忙", "máng", "busy"],["累", "lèi", "tired"],["难", "nán", "difficult"],["易", "yì", "easy"],["爱", "ài", "love"],["喜", "xǐ", "like; joy"],["欢", "huān", "joyous"],["想", "xiǎng", "think; want"],["知", "zhī", "know"],["道", "dào", "way; know"],["觉", "jué", "feel; perceive"],["得", "de", "complement particle"],["笑", "xiào", "smile; laugh"],["哭", "kū", "cry"],["头", "tóu", "head"],["脸", "liǎn", "face"],["眼", "yǎn", "eye"],["耳", "ěr", "ear"],["手", "shǒu", "hand"],["脚", "jiǎo", "foot"],["心", "xīn", "heart"],["身", "shēn", "body"],["病", "bìng", "illness"],["医", "yī", "medicine; doctor"],["饭", "fàn", "cooked rice; meal"],["菜", "cài", "dish; vegetable"],["茶", "chá", "tea"],["果", "guǒ", "fruit"],["米", "mǐ", "rice"],["面", "miàn", "noodles; face"],["肉", "ròu", "meat"],["鱼", "yú", "fish"],["鸡", "jī", "chicken"],["蛋", "dàn", "egg"],["书", "shū", "book"],["笔", "bǐ", "pen"],["纸", "zhǐ", "paper"],["桌", "zhuō", "table"],["椅", "yǐ", "chair"],["门", "mén", "door"],["窗", "chuāng", "window"],["房", "fáng", "room; house"],["车", "chē", "vehicle"],["路", "lù", "road"],["电", "diàn", "electricity"],["话", "huà", "speech; phone"],["脑", "nǎo", "brain"],["影", "yǐng", "shadow; film"],["网", "wǎng", "net; internet"],["机", "jī", "machine"],["校", "xiào", "school"],["店", "diàn", "shop"],["院", "yuàn", "courtyard; institute"],["馆", "guǎn", "building; hall"],["东", "dōng", "east"],["西", "xī", "west"],["南", "nán", "south"],["北", "běi", "north"],["里", "lǐ", "inside"],["外", "wài", "outside"],["左", "zuǒ", "left"],["右", "yòu", "right"],["边", "biān", "side"],["近", "jìn", "near"],["腿", "tuǐ", "leg"],["肚", "dù", "belly"],["胖", "pàng", "plump; fat"],["肝", "gān", "liver"],["很", "hěn", "very"],["太", "tài", "too; very"],["都", "dōu", "all; both"],["也", "yě", "also"],["还", "hái", "still; also"],["再", "zài", "again"],["最", "zuì", "most"],["更", "gèng", "more; even more"],["真", "zhēn", "really; true"],["别", "bié", "do not; other"],["会", "huì", "can; know how to"],["能", "néng", "can; be able to"],["要", "yào", "want; need"],["给", "gěi", "give; for"],["跟", "gēn", "with; follow"],["从", "cóng", "from; follow"],["到", "dào", "arrive; to"],["对", "duì", "correct; toward"],["为", "wèi", "for; because of"],["因", "yīn", "cause; because"],["所", "suǒ", "place; that which"],["以", "yǐ", "by; with; in order to"],["已", "yǐ", "already"],["经", "jīng", "pass through; already (part)"],["过", "guò", "pass; experiential particle"],["着", "zhe", "ongoing-state particle"],["把", "bǎ", "disposal particle; hold"],["被", "bèi", "passive marker"],["让", "ràng", "let; allow"],["叫", "jiào", "call; be called"],["怎", "zěn", "how"],["样", "yàng", "kind; manner"],["和", "hé", "and; with"],["或", "huò", "or"],["但", "dàn", "but"],["可", "kě", "can; may"],["应", "yīng", "should; ought to"],["该", "gāi", "should"],["请", "qǐng", "please; invite"],["谢", "xiè", "thank"],["没", "méi", "not have; not"],["常", "cháng", "often; common"],["次", "cì", "time; occurrence"],["第", "dì", "ordinal prefix"],["两", "liǎng", "two (before measure words)"],["半", "bàn", "half"],["号", "hào", "number; date"],["周", "zhōu", "week"],["刚", "gāng", "just now"],["才", "cái", "only then; just"],["先", "xiān", "first; earlier"],["正", "zhèng", "just; currently; correct"],["起", "qǐ", "rise; start"],["床", "chuáng", "bed"],["睡", "shuì", "sleep"],["醒", "xǐng", "wake up"],["洗", "xǐ", "wash"],["穿", "chuān", "wear; pass through"],["衣", "yī", "clothes"],["服", "fú", "clothing; serve"],["鞋", "xié", "shoe"],["买", "mǎi", "buy"],["卖", "mài", "sell"],["找", "zhǎo", "look for; find"],["换", "huàn", "change; exchange"],["用", "yòng", "use"],["拿", "ná", "take; hold"],["放", "fàng", "put; release"],["带", "dài", "bring; carry"],["送", "sòng", "give; deliver"],["等", "děng", "wait; etc."],["帮", "bāng", "help"],["进", "jìn", "enter"],["出", "chū", "exit; go out"],["入", "rù", "enter"],["离", "lí", "leave; away from"],["住", "zhù", "live; reside"],["工", "gōng", "work; labor"],["作", "zuò", "work; make"],["事", "shì", "matter; thing"],["班", "bān", "class; work shift"],["司", "sī", "manage; company (part)"],["休", "xiū", "rest"],["息", "xī", "rest; breath"],["游", "yóu", "travel; swim"],["玩", "wán", "play"],["旅", "lǚ", "travel"],["票", "piào", "ticket"],["飞", "fēi", "fly"],["场", "chǎng", "place; field"],["雨", "yǔ", "rain"],["雪", "xuě", "snow"],["风", "fēng", "wind"],["云", "yún", "cloud"],["鹅", "é", "goose"],["饿", "è", "hungry"],["页", "yè", "page"],["叶", "yè", "leaf"],["树", "shù", "tree"],["羊", "yáng", "sheep; goat"],["筷", "kuài", "chopstick (in 筷子)"],["抢", "qiǎng", "grab; snatch; seize"],["段", "duàn", "section; segment; piece"]];
 const KEY="mandarinAppV2";
 const $=s=>document.querySelector(s);
 const escapeHTML=s=>String(s??" ").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
-let tab="today", study=null, reviewOrder=[], lessonQueue=[], lessonAt=0, quiz=null;
+const courseEntries=SEED.map(([simplified,pinyin,meaning],i)=>({id:"s"+i,simplified,pinyin,meaning,type:"character",status:"new",source:"course"}));
+const courseLessons=[];
+for(let n=0;n<courseEntries.length;n+=10){
+  const number=n/10+1, end=Math.min(courseEntries.length,n+10);
+  courseLessons.push({id:"L"+number,title:"Lesson "+number+" · Characters "+(n+1)+"–"+end,kind:"course",source:"Mandarin 200",items:courseEntries.slice(n,end).map(e=>e.id)});
+}
+let tab=null, study=null, reviewOrder=[], reviewStarted=false, lessonAt=0, quiz=null;
+let lessonTab="personal", activeLesson=null;
 let storageLoadError=null,storageBaseline=null;
 let db=load();
+const learningStore=typeof ProgressStore!=='undefined'?ProgressStore.create(indexedDB):null;
+function persistLearning(){
+  if(!learningStore)return Promise.resolve();
+  return learningStore.write(db).catch(error=>{
+    let warning=document.getElementById('progressWarning');
+    if(!warning){warning=document.createElement('p');warning.id='progressWarning';warning.setAttribute('role','alert');document.querySelector('header').append(warning);}
+    warning.textContent='IndexedDB could not save progress: '+error.message+'. A compatibility copy remains on this device; export a backup.';
+  });
+}
+async function restoreLearning(){
+  if(!learningStore||storageLoadError)return;
+  if(storageBaseline!==null){void persistLearning();return}
+  try{
+    const stored=await learningStore.read();
+    // Prefer the live compatibility record if it exists. Never overwrite newer
+    // localStorage changes with an older asynchronous IndexedDB checkpoint.
+    if(storageBaseline===null && localStorage.getItem(KEY)===null && stored){
+      CaptureCore.validateDB(stored.database);db=stored.database;
+      const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;
+    }
+  }catch(error){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Learning recovery failed: '+error.message;document.querySelector('header').append(warning);}
+}
+const learningReady=restoreLearning();
 function addSmileExample(data){
   if(!Array.isArray(data.examples)) data.examples=[];
   const smile=data.entries.find(e=>e.simplified==="笑");
@@ -148,18 +180,14 @@ function load(){
   }catch(error){storageLoadError=error;}
   if(storageLoadError) saved=null;
   if(saved&&saved.entries) return addSmileExample(saved);
-  const entries=SEED.map((x,i)=>({id:"s"+i,simplified:x[0],traditional:"",pinyin:x[1],sound:"",meaning:x[2],type:"character",status:"new",source:"course"}));
-  const lessons=[];
-  for(let n=0;n<entries.length;n+=10){
-    const a=n+1,b=Math.min(entries.length,n+10);
-    lessons.push({id:"L"+(n/10+1),title:"Lesson "+(n/10+1)+" · characters "+a+"–"+b,kind:"course",source:"Mandarin 200",items:entries.slice(n,n+10).map(e=>e.id)});
-  }
+  const entries=courseEntries.map(e=>({...e}));
+  const lessons=courseLessons.map(l=>({...l,items:l.items.slice()}));
   return addSmileExample({entries,lessons,examples:[],reviews:{},palace:{}});
 }
 function save(){
   if(storageLoadError) throw Error("Saved dictionary could not be read. Use Capture backup/recovery before saving.");
   if(localStorage.getItem(KEY)!==storageBaseline) throw Error("Dictionary changed in another tab. Reload before saving.");
-  const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;
+  const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;persistLearning();
 }
 function french(py){
   const m={ā:"a",á:"a",ǎ:"a",à:"a",ē:"e",é:"e",ě:"e",è:"e",ī:"i",í:"i",ǐ:"i",ì:"i",ō:"o",ó:"o",ǒ:"o",ò:"o",ū:"u",ú:"u",ǔ:"u",ù:"u",ǖ:"ü",ǘ:"ü",ǚ:"ü",ǜ:"ü"};
@@ -171,16 +199,32 @@ function displaySound(e){
   const preferred={"一":"ii","十":"shii","小":"ciaa","水":"chouii","院":"yienne","口":"KHOWL","木":"mou","土":"tOOOO","见":"tsien","说":"chouo","走":"dzoo"};
   return preferred[e.simplified]||e.sound||french(e.pinyin);
 }
-function entry(id){return db.entries.find(e=>e.id===id)}
+function entry(id){
+  const saved=db.entries.find(e=>e.id===id);
+  if(saved) return saved;
+  if(id?.startsWith("course:")){
+    const seed=courseEntries[Number(id.slice("course:".length))];
+    return seed&&{...seed,id};
+  }
+}
 function byText(text){return db.entries.find(e=>e.simplified===text||e.traditional===text)}
 function localDayStart(ts=Date.now()){const d=new Date(ts);return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()}
-function effectiveDueTime(id){
-  const r=db.reviews[id];
-  const today=localDayStart();
-  if(!r||!r.next||r.next<=today+86399999) return today;
-  return localDayStart(r.next);
+function nextLocalDay(){
+  const now=new Date();
+  return new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
 }
-function dueIds(){const now=Date.now();return db.entries.filter(e=>{if(e.srsEligible===false)return false;const r=db.reviews[e.id];return !r||!r.next||r.next<=now}).map(e=>e.id)}
+function isEnrolled(e){
+  if(e.srsEligible===false) return false;
+  // Older records predate the eligibility flag. Keep their schedules and
+  // established learning state, but exclude untouched course dictionary rows.
+  return e.srsEligible===true||Boolean(db.reviews[e.id])||
+    (e.source!=="course"&&!e.id.startsWith("course:"))||
+    ["learning","review","known"].includes(e.status);
+}
+function dueIds(){
+  const now=Date.now();
+  return db.entries.filter(e=>isEnrolled(e)&&(db.reviews[e.id]?.next||0)<=now).map(e=>e.id);
+}
 function syncReviewOrder(){
   const due=dueIds(), eligible=new Set(due);
   reviewOrder=reviewOrder.filter(id=>eligible.has(id));
@@ -198,16 +242,14 @@ function shuffleReview(){
   if(reviewOrder.length>1&&reviewOrder[0]===previous){
     [reviewOrder[0],reviewOrder[1]]=[reviewOrder[1],reviewOrder[0]];
   }
-  study=reviewOrder[0]||null;
   renderToday();
-}
-function dueCountBetween(start,end){
-  return db.entries.reduce((n,e)=>{const t=effectiveDueTime(e.id);return n+(t>=start&&t<end?1:0)},0);
 }
 function monthDueCounts(year,month){
   const out={};
+  const today=localDayStart();
   db.entries.forEach(e=>{
-    const d=new Date(effectiveDueTime(e.id));
+    if(!isEnrolled(e)) return;
+    const d=new Date(Math.max(today,localDayStart(db.reviews[e.id]?.next||today)));
     if(d.getFullYear()===year&&d.getMonth()===month) out[d.getDate()]=(out[d.getDate()]||0)+1;
   });
   return out;
@@ -227,9 +269,9 @@ function renderDueCalendar(){
     const isToday=y===today.getFullYear()&&m===today.getMonth()&&d===today.getDate();
     cells.push(`<div class="calday ${isToday?"today":""}"><div class="calnum">${d}</div><div class="calcount">${count||""}</div></div>`);
   }
-  host.innerHTML=`<div class="calhead"><button id="calPrev" type="button">←</button><strong>${base.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</strong><button id="calNext" type="button">→</button></div><div class="calgrid">${names.map(x=>`<div class="caldow">${x}</div>`).join("")}${cells.join("")}</div><p class="muted">A number on a day is how many items are due that day. Overdue and never-reviewed items are counted today.</p>`;
-  $("#calPrev").onclick=()=>{calendarMonthOffset--;renderDueCalendar()};
-  $("#calNext").onclick=()=>{calendarMonthOffset++;renderDueCalendar()};
+  host.innerHTML=`<div class="calhead"><button id="calPrev" type="button" aria-label="Previous month">←</button><strong aria-live="polite">${base.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</strong><button id="calNext" type="button" aria-label="Next month">→</button></div><div class="calgrid">${names.map(x=>`<div class="caldow">${x}</div>`).join("")}${cells.join("")}</div><p class="muted">Calendar counts include scheduled reviews. Overdue words count toward today.</p>`;
+  $("#calPrev").onclick=()=>{calendarMonthOffset--;renderDueCalendar();$("#calPrev").focus()};
+  $("#calNext").onclick=()=>{calendarMonthOffset++;renderDueCalendar();$("#calNext").focus()};
 }
 function grade(id,good){
   const r=db.reviews[id]||{strength:2.5,interval:0,streak:0};
@@ -240,29 +282,15 @@ function grade(id,good){
   db.reviews[id]=r; const e=entry(id); if(e) e.status=r.streak>=3?"review":"learning"; save();
 }
 function examplesFor(id){return db.examples.filter(x=>x.entryId===id)}
-function palaceFor(e){return db.palace[e.id]||null}
-const DICTIONARY_AUDIO_API=SUPABASE_URL+"/functions/v1/mandarin-dictionary-audio";
-const dictionaryAudioCache=new Map();
 let activeAudio=null;
 async function speak(text){
-  const fallback=()=>{const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=.75;speechSynthesis.cancel();speechSynthesis.speak(u)};
-  try{
-    if(activeAudio){activeAudio.pause();activeAudio=null;}
-    let url=dictionaryAudioCache.get(text);
-    if(url===undefined){
-      const response=await fetch(DICTIONARY_AUDIO_API+"?text="+encodeURIComponent(text));
-      if(!response.ok)throw Error("Audio lookup failed");
-      const data=await response.json();url=data.audio_url||null;dictionaryAudioCache.set(text,url);
-    }
-    if(!url){fallback();return}
-    const audio=new Audio(url);activeAudio=audio;
-    await audio.play();
-  }catch(error){fallback();}
+  const u=new SpeechSynthesisUtterance(text);u.lang="zh-CN";u.rate=.75;
+  speechSynthesis.cancel();speechSynthesis.speak(u);
 }
 function card(e, actions){
   const trad=e.traditional&&e.traditional!==e.simplified?`<div class="trad">Traditional ${escapeHTML(e.traditional)}</div>`:"";
   const ex=examplesFor(e.id);
-  return `<div class="card"><div class="glyph">${escapeHTML(e.simplified)}</div>${trad}<div class="py">${escapeHTML(e.pinyin||"")}</div><div class="fr">${escapeHTML(displaySound(e))}</div><div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div><div class="tools"><button data-act="english">English</button><button data-act="memoryAid">Aid</button><button data-act="myPalace">Memory Palace</button><button data-act="examples">Examples${ex.length?" "+ex.length:""}</button><button data-act="hear">Hear</button><button data-act="compare">Record</button></div>${actions||""}<div id="hint"></div></div>`;
+  return `<div class="card"><div class="glyph">${escapeHTML(e.simplified)}</div>${trad}<div class="py">${escapeHTML(e.pinyin||"")}</div><div class="fr">${escapeHTML(displaySound(e))}</div><div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div><div class="tools"><button data-act="english">English</button><button data-act="vocabularyCard">Vocabulary Card</button><button data-act="examples">Examples${ex.length?" "+ex.length:""}</button><button data-act="hear">Hear</button><button data-act="compare">Record</button></div>${actions||""}<div id="hint"></div></div>`;
 }
 function showHint(kind,e){
   if(!e) return;
@@ -271,25 +299,71 @@ function showHint(kind,e){
     const ex=examplesFor(e.id);
     box.innerHTML=ex.length?ex.map(x=>`<div class="ex"><b>${escapeHTML(x.surface)}</b>${x.pinyin?`<div class="muted">${escapeHTML(x.pinyin)}</div>`:""}<div>${escapeHTML(x.meaning||"")}</div>${x.note?`<div class="muted">${escapeHTML(x.note)}</div>`:""}<div class="muted">${escapeHTML(x.source||"")}</div></div>`).join(""):"<p class='muted'>No example yet. Capture one and attach it to this character.</p>";
   }
-  if(kind==="memoryAid") openMemoryAid(e);
-  if(kind==="myPalace") openMemoryPalaceCard(e);
+  if(kind==="vocabularyCard") openVocabularyCard(e);
 }
 function currentEntry(){return study?entry(study):null}
 function renderToday(){
   const due=syncReviewOrder();
+  if(!reviewStarted){
+    study=null;
+    $("#app").innerHTML=`<section class="card review-calendar" aria-label="Review calendar"><div id="dueCalendar" class="calendar"></div></section><div class="card review-summary"><strong>${due.length}</strong> due today</div><button id="startReview" class="primary review-start" type="button" ${due.length?"":"disabled"}>Start Review</button>`;
+    $("#startReview").onclick=()=>{reviewStarted=true;renderToday()};
+    renderDueCalendar();
+    return;
+  }
   study=reviewOrder[0]||null;
   const e=study?entry(study):null;
-  const done=Math.max(0,(db.entries.length||1)-due.length);
-  const pct=Math.round(100*done/Math.max(1,db.entries.length));
-  const fill=$("#sessionFill"); if(fill) fill.style.width=pct+"%";
-  $("#app").innerHTML=`<div class="card"><div class="muted">Due today</div><div class="due">${due.length}</div><div class="row" style="margin-top:10px"><button id="shuffleReview" type="button" ${due.length<2?"disabled":""}>Shuffle</button><button id="toggleCalendar" type="button" style="flex:1">Month</button></div><div id="dueCalendar" class="calendar hidden"></div></div>`+(e?card(e,`<div class="answer"><button data-act="again">Again</button><button class="primary" data-act="good">Knew it</button></div><p class="muted">${reviewOrder.length} left</p>`):`<div class="card">Nothing due. Practice a lesson, or capture a new word.</div>`);
+  $("#app").innerHTML=`<div class="row lesson-controls"><button id="reviewBack" type="button">← Review calendar</button><button id="shuffleReview" type="button" ${due.length<2?"disabled":""}>Shuffle</button></div>`+
+    (e?card(e,`<div class="answer"><button data-act="again">Again</button><button class="primary" data-act="good">Knew it</button></div><p class="muted">${reviewOrder.length} left</p>`):`<div class="card">You’re caught up for now.</div>`);
+  $("#reviewBack").onclick=()=>{reviewStarted=false;renderToday()};
   $("#shuffleReview").onclick=shuffleReview;
-  $("#toggleCalendar").onclick=()=>{const cal=$("#dueCalendar");cal.classList.toggle("hidden");$("#toggleCalendar").textContent=cal.classList.contains("hidden")?"View month":"Hide month";if(!cal.classList.contains("hidden")) renderDueCalendar()};
-  bindCard();
+  if(e) bindCard(e);
+}
+function isIncludedLesson(lesson){
+  return lesson.kind==="course"||lesson.kind==="included";
+}
+function includedLessons(){
+  const entriesById=new Map(db.entries.map(e=>[e.id,e]));
+  const byReading=new Map();
+  for(const e of db.entries){
+    const key=e.simplified+"|"+CaptureCore.normalize(e.pinyin);
+    const matches=byReading.get(key)||[];
+    matches.push(e.id);
+    byReading.set(key,matches);
+  }
+  const savedCourse=new Map(db.lessons.filter(isIncludedLesson).map(l=>[l.id,l]));
+  const bundled=courseLessons.map(lesson=>{
+    const saved=savedCourse.get(lesson.id);
+    const items=lesson.items.map(id=>{
+      const seed=courseEntries[Number(id.slice(1))];
+      const exact=entriesById.get(id);
+      if(exact?.simplified===seed.simplified) return id;
+      const matches=byReading.get(seed.simplified+"|"+seed.pinyin);
+      return matches?.length===1?matches[0]:"course:"+id.slice(1);
+    });
+    // Older versions let learners add their own words to bundled lessons.
+    const extra=saved?.items.filter(id=>!items.includes(id))||[];
+    savedCourse.delete(lesson.id);
+    return {...saved,...lesson,items:[...items,...extra]};
+  });
+  return [...bundled,...savedCourse.values()];
+}
+function lessonProgress(lesson){
+  const total=lesson.items.length;
+  const enrolled=lesson.items.filter(id=>{const e=entry(id);return e&&isEnrolled(e)}).length;
+  return `<span class="lesson-progress"><progress value="${enrolled}" max="${total||1}" aria-label="Words in SRS"></progress><span>${enrolled} of ${total} words in SRS</span></span>`;
 }
 function renderLessons(){
-  $("#app").innerHTML=`<div class="card"><button class="primary" id="newLesson" type="button">New lesson from a book or class</button><p class="muted">A lesson is a list. Deleting a lesson does not delete the characters.</p></div>`+db.lessons.map(l=>`<div class="card" style="display:flex;gap:8px;align-items:center"><button class="listbtn" data-lesson="${l.id}" style="flex:1;margin:0;border:0;background:transparent;text-align:left"><strong>${escapeHTML(l.title)}</strong><div class="muted">${escapeHTML(l.kind)} · ${l.items.length} items</div><div class="progress"><span style="width:${Math.round(100*l.items.filter(id=>(db.lessonPractice?.[id]?.passes||0)>=3||db.reviews[id]&&db.reviews[id].streak>=3).length/Math.max(1,l.items.length))}%"></span></div></button><button data-del="${l.id}" type="button">Delete</button></div>`).join("");
-  $("#newLesson").onclick=openNewLessonDialog;
+  const personal=db.lessons.filter(l=>!isIncludedLesson(l));
+  const mine=lessonTab==="personal";
+  const lessons=mine?personal:includedLessons();
+  $("#app").innerHTML=`<div class="lesson-tabs" role="group" aria-label="Lesson collection"><button id="myLessons" type="button" aria-pressed="${mine}">${screenIcon("myLessons")} My Lessons (${personal.length})</button><button id="includedLessons" type="button" aria-pressed="${!mine}">${screenIcon("includedLessons")} Included Lessons</button></div>`+
+    (mine?'<button class="primary new-lesson" id="newLesson" type="button">＋ New Lesson</button>':'')+
+    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button"><strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?`<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(l.title)}">⋯</summary><button data-del="${escapeHTML(l.id)}" type="button">Delete</button></details>`:""}</article>`).join(""):'<p class="card">Your saved lessons will appear here.</p>')+
+    (mine?'<p class="lesson-note">ⓘ A lesson needs at least 10 words to be practised. You can save a draft and add more later.</p>':'');
+  $("#myLessons").onclick=()=>{lessonTab="personal";renderLessons();$("#myLessons").focus()};
+  $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();$("#includedLessons").focus()};
+  if(mine) $("#newLesson").onclick=openNewLessonDialog;
   document.querySelectorAll("[data-lesson]").forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteLesson(b.dataset.del));
 }
@@ -314,23 +388,25 @@ $("#newLessonForm").onsubmit=event=>{
     name.reportValidity();
     return;
   }
-  db.lessons.unshift({id:"u"+Date.now(),title,kind:"book",source:title,items:[]});
+  const lesson={id:"u"+Date.now(),title,kind:"book",source:title,items:[],draft:true};
+  const previous=db;
+  db={...db,lessons:[lesson,...db.lessons]};
   try{
     save();
   }catch(error){
-    db.lessons.shift();
+    db=previous;
     $("#newLessonError").textContent=error.message;
     return;
   }
   $("#newLessonDialog").close();
-  renderLessons();
-  $("#newLesson").focus();
+  openLesson(lesson.id);
 };
 function deleteLesson(id){
-  const l=db.lessons.find(x=>x.id===id); if(!l) return;
+  const l=db.lessons.find(x=>x.id===id); if(!l||isIncludedLesson(l)) return;
   if(!confirm("Delete \""+l.title+"\"? The characters stay in the dictionary.")) return;
-  db.lessons=db.lessons.filter(x=>x.id!==id);
-  save();
+  const previous=db;
+  db={...db,lessons:db.lessons.filter(x=>x.id!==id)};
+  try{save()}catch(error){db=previous;alert(error.message);return}
   if(tab==="lessons") renderLessons();
   else if(tab==="capture"){
     const sel=$("#capLesson");
@@ -339,25 +415,77 @@ function deleteLesson(id){
   }
 }
 function openLesson(id){
-  const l=db.lessons.find(x=>x.id===id); if(!l) return;
-  study=null;lessonQueue=l.items.slice(); lessonAt=0; tab="lesson";
-  $("#title").textContent=l.title; $("#subtitle").textContent="Practice this lesson. Due date is ignored.";
-  showLesson();
+  const l=db.lessons.find(x=>x.id===id&&!isIncludedLesson(x))||includedLessons().find(x=>x.id===id);
+  if(!l) return;
+  activeLesson=l;
+  study=null; tab="lesson";
+  document.scrollingElement?.scrollTo?.(0,0);
+  $("#title").textContent=l.title; $("#subtitle").textContent="";
+  renderLessonDetails();
+}
+function renderLessonScreen(content){
+  $("#app").innerHTML=`<button id="backLessons" type="button">← Back to Lessons</button><section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
+  $("#backLessons").onclick=()=>select("lessons",lessonTab);
+}
+function renderLessonDetails(){
+  const lesson=activeLesson;
+  const words=lesson.items.map(entry).filter(Boolean);
+  const isDraft=lesson.draft&&words.length<10;
+  const canPractice=words.length>0&&!isDraft;
+  const action=canPractice?'<button id="startPractice" class="primary" type="button">Start Practice</button>':
+    isIncludedLesson(lesson)?'<p class="lesson-note">This lesson has no words yet.</p>':
+    (isDraft?'<p class="lesson-note">Draft · Add words in Capture to reach the 10-word practice minimum.</p>':'')+
+    '<button id="addLessonWords" type="button">Add words in Capture</button>';
+  renderLessonScreen(
+    action+`<section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
+  );
+  if(canPractice) $("#startPractice").onclick=()=>{
+    lessonAt=0;
+    $("#subtitle").textContent="Practice the words in this lesson";
+    showLesson();
+  };
+  const add=$("#addLessonWords");
+  if(add) add.onclick=()=>{select("capture");$("#capLesson").value=lesson.id};
 }
 function showLesson(){
-  const id=lessonQueue[lessonAt]; const e=id?entry(id):null;
-  if(!e){$("#app").innerHTML=`<div class="card">Lesson finished.</div><button id="backLessons" class="primary">Back to lessons</button>`; $("#backLessons").onclick=()=>select("lessons"); return}
-  $("#app").innerHTML=card(e,`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><p class="muted">${lessonAt+1} of ${lessonQueue.length}</p>`);
-  bindCard();
+  const {items}=activeLesson;
+  const included=isIncludedLesson(activeLesson);
+  const e=entry(items[lessonAt]);
+  renderLessonScreen(e?card(e,`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`):'<p class="card">Lesson finished.</p>');
+  if(!e) return;
+  $("#lessonPrevious").onclick=()=>{lessonAt--;showLesson()};
+  $("#lessonNext").onclick=()=>{lessonAt++;showLesson()};
+  const saveWord=$("#saveLessonWord");
+  if(saveWord) saveWord.onclick=()=>updateLessonWord(e,true,true);
+  bindCard(e);
+}
+function updateLessonWord(word,good,saveToWords=false){
+  const previous=db;
+  db=JSON.parse(JSON.stringify(db));
+  let e=db.entries.find(candidate=>candidate.id===word.id);
+  if(!e){e={...word,srsEligible:false};db.entries.push(e)}
+  if(saveToWords){
+    e.srsEligible=true;
+    db.reviews[e.id]??={strength:2.5,interval:1,streak:0,next:nextLocalDay()};
+  }else{
+    if(!isEnrolled(e)) e.srsEligible=false;
+    CaptureCore.practice(db,e.id,good);
+  }
+  try{save()}catch(error){db=previous;alert(error.message);return}
+  if(good&&!saveToWords) lessonAt++;
+  showLesson();
 }
 function renderCapture(){captureRender();}
 function stopPreview(){if(typeof captureLeave==='function') captureLeave();}
 let dictionaryFilter='all';
 function renderLibrary(){
   const q=($("#libQ")?.value||"").toLowerCase();
-  const pending=db.entries.filter(e=>CaptureCore.needsDictionaryReview(db,e));
-  const list=db.entries.filter(e=>(dictionaryFilter!=='pending'||pending.includes(e))&&(e.simplified+(e.pinyin||"")+(e.meaning||"")+(e.meaning_fr||"")).toLowerCase().includes(q));
-  $("#app").innerHTML=`<div class="card"><p class="muted">Personal dictionary · saved on this device. Export a backup in Capture to keep a copy. Account sync is not available.</p><div class="row"><button id="dictAll" aria-pressed="${dictionaryFilter==='all'}">All words (${db.entries.length})</button><button id="dictPending" aria-pressed="${dictionaryFilter==='pending'}">Needs review (${pending.length})</button></div><p class="muted">Check captured words here. Dictionary review does not change SRS progress.</p></div><label for="libQ">Search your dictionary</label><input id="libQ" placeholder="Character, pinyin or meaning" value="${escapeHTML(q)}"><p class="muted">Showing ${list.length} words.</p>`+list.map(e=>`<button class="listbtn card" data-open="${escapeHTML(e.id)}"><strong lang="zh-Hans" style="font-size:40px">${escapeHTML(e.simplified)}</strong> ${e.traditional&&e.traditional!==e.simplified?escapeHTML(e.traditional):""}<div class="muted">${escapeHTML(e.type||"character")} · ${escapeHTML(e.pinyin||"pinyin missing")} · ${escapeHTML(french(e.pinyin))} · ${escapeHTML(e.meaning||"meaning missing")}</div>${pending.includes(e)?'<div>Needs review</div>':''}</button>`).join('')+(list.length?'':'<p>No words in this list.</p>');
+  const personalWords=new Set(db.lessons.filter(l=>!isIncludedLesson(l)).flatMap(l=>l.items));
+  const words=db.entries.filter(e=>isEnrolled(e)||personalWords.has(e.id)||e.dictionaryReview||
+    (e.source!=="course"&&!e.id.startsWith("course:")));
+  const pending=words.filter(e=>CaptureCore.needsDictionaryReview(db,e));
+  const list=words.filter(e=>(dictionaryFilter!=='pending'||pending.includes(e))&&(typeof AdminCore!=="undefined"?AdminCore.search([{hanzi:e.simplified,pinyin:e.pinyin,meaning_en:e.meaning,meaning_fr:e.meaning_fr}],q).length>0:(e.simplified+(e.pinyin||"")+(e.meaning||"")+(e.meaning_fr||"")).toLowerCase().includes(q)));
+  $("#app").innerHTML=`<div class="card"><p class="muted">Personal dictionary · saved on this device. Export a backup in Capture to keep a copy. Account sync is not available.</p><div class="row"><button id="dictAll" aria-pressed="${dictionaryFilter==='all'}">All words (${words.length})</button><button id="dictPending" aria-pressed="${dictionaryFilter==='pending'}">Needs review (${pending.length})</button></div><p class="muted">Check captured words here. Dictionary review does not change SRS progress.</p></div><label for="libQ">Search your dictionary</label><input id="libQ" placeholder="Character, pinyin or meaning" value="${escapeHTML(q)}"><p class="muted">Showing ${list.length} words.</p>`+list.map(e=>`<button class="listbtn card" data-open="${escapeHTML(e.id)}"><strong lang="zh-Hans" style="font-size:40px">${escapeHTML(e.simplified)}</strong> ${e.traditional&&e.traditional!==e.simplified?escapeHTML(e.traditional):""}<div class="muted">${escapeHTML(e.type||"character")} · ${escapeHTML(e.pinyin||"pinyin missing")} · ${escapeHTML(french(e.pinyin))} · ${escapeHTML(e.meaning||"meaning missing")}</div>${pending.includes(e)?'<div>Needs review</div>':''}</button>`).join('')+(list.length?'':'<p>No words in this list.</p>');
   $("#libQ").oninput=()=>{const pos=$("#libQ").selectionStart;renderLibrary();$("#libQ").focus();$("#libQ").setSelectionRange(pos,pos)};
   $("#dictAll").onclick=()=>{dictionaryFilter='all';renderLibrary()};
   $("#dictPending").onclick=()=>{dictionaryFilter='pending';renderLibrary()};
@@ -369,7 +497,7 @@ function openDictionaryEntry(id){
   $("#title").textContent="Dictionary review";
   $("#subtitle").textContent="Check your saved word and its source.";
   $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button>`+card(e,'')+`<div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictFrench">French meaning (optional)</label><input id="dictFrench" value="${escapeHTML(e.meaning_fr||'')}"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
-  bindCard();
+  bindCard(e);
   $("#dictBack").onclick=()=>{study=null;select('library')};
   function commitReview(reviewed){
     try{
@@ -491,6 +619,7 @@ function renderQuiz(){
   stopSpeechListening();
   const pool=db.entries.filter(e=>e.pinyin&&[...e.simplified].length===1);
   const target=pool[Math.floor(Math.random()*pool.length)];
+  if(!target){$("#app").innerHTML='<p class="card">Capture a word to begin the quiz.</p>';return}
   quiz=target.id;
   const modes=`<div class="row" style="margin-bottom:10px"><button data-mode="listen" class="${quizMode==="listen"?"on":""}">Hear</button><button data-mode="speak" class="${quizMode==="speak"?"on":""}">Speak</button><button data-mode="draw" class="${quizMode==="draw"?"on":""}">Draw</button></div>`;
   if(quizMode==="speak"){
@@ -516,75 +645,76 @@ function renderQuiz(){
   document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{quizMode=b.dataset.mode; renderQuiz()});
   const next=$("#nextQuiz"); if(next) next.onclick=renderQuiz;
 }
-function bindCard(){
-  const e=currentEntry()||entry(lessonQueue[lessonAt]); if(!e) return;
-  document.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
+function bindCard(e){
+  $("#app").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
     const act=b.dataset.act;
     if(act==="hear") speak(e.simplified);
     if(act==="compare") location.href="./pronunciation/?word="+encodeURIComponent(e.simplified);
     if(act==="english"){const a=$("#englishAnswer"); a.classList.toggle("hidden"); b.textContent=a.classList.contains("hidden")?"Show English":"Hide English";}
-    if(act==="examples"||act==="memoryAid"||act==="myPalace") showHint(act,e);
+    if(act==="examples"||act==="vocabularyCard") showHint(act,e);
     if(act==="again"||act==="good"){grade(e.id,act==="good"); reviewOrder=reviewOrder.filter(id=>id!==e.id); study=null; renderToday()}
-    if(act==="lessonAgain"){CaptureCore.practice(db,e.id,false);save();}
-    if(act==="next"){CaptureCore.practice(db,e.id,true);save(); lessonAt++; showLesson()}
+    if(act==="lessonAgain"||act==="next") updateLessonWord(e,act==="next");
   });
 }
-const MEMORY_AIDS={
-  "天":{file:"mem_sky_heaven.png",note:"Above a big person (大) is the sky: the line above the head helps you remember 天."},
-  "见":{file:"mem_see_meet.png",note:"An eye on legs goes out to meet someone. The old form evokes an eye above a person: to see or meet."},
-  "读":{file:"mem_read.png",note:"Speech or words on the left (讠), selling on the right (卖). If you sell me the words, I can read them."}
+const WORD_ART={
+  "天":{reading:"tiān",file:"mem_sky_heaven.png",note:"Above a big person (大) is the sky: the line above the head helps you remember 天."},
+  "见":{reading:"jiàn",file:"mem_see_meet.png",note:"An eye on legs goes out to meet someone. The old form evokes an eye above a person: to see or meet."},
+  "读":{reading:"dú",file:"mem_read.png",note:"Speech or words on the left (讠), selling on the right (卖). If you sell me the words, I can read them."}
 };
-const memoryAidImageUrls={};
-async function loadMemoryAidImage(file){
-  if(memoryAidImageUrls[file]) return memoryAidImageUrls[file];
+const vocabularyCardImages={};
+async function loadVocabularyCardImage(file){
+  if(file==="hui.svg") return "./memory-palace/hui.svg";
+  if(vocabularyCardImages[file]) return vocabularyCardImages[file];
   const response=await fetch(SUPABASE_URL+"/storage/v1/object/authenticated/mandarin-assets/"+encodeURIComponent(file),{
-    headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY}
+    headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY},
+    signal:AbortSignal.timeout(8000)
   });
   if(!response.ok) throw new Error("Supabase image request failed ("+response.status+")");
   const blob=await response.blob();
   if(!blob.type.startsWith("image/")) throw new Error("Storage did not return an image");
-  return memoryAidImageUrls[file]=URL.createObjectURL(blob);
-}
-async function openMemoryAid(e){
-  await remotePalaceReady;
-  const shared=remotePalaceCards[e.simplified];
-  const asset=MEMORY_AIDS[e.simplified];
-  const title="Memory Aid · "+e.simplified;
-  $("#memoryAidTitle").textContent=title;
-  $("#memoryAidImg").classList.add("hidden");
-  $("#memoryAidImg").removeAttribute("src");
-  $("#memoryAidNote").textContent=asset?asset.note:"An app-provided mnemonic image is not available for this character yet.";
-  $("#memoryAidStatus").textContent=asset?"Loading image…":"";
-  $("#memoryAidDlg").showModal();
-  if(shared?.url){
-    $("#memoryAidImg").src=shared.url;
-    $("#memoryAidImg").classList.remove("hidden");
-    $("#memoryAidNote").textContent=shared.note||"Saved Memory Palace card.";
-    $("#memoryAidStatus").textContent="";
-    return;
-  }
-  if(asset) loadMemoryAidImage(asset.file).then(url=>{
-    if(!$("#memoryAidDlg").open || $("#memoryAidTitle").textContent!==title) return;
-    $("#memoryAidImg").src=url;
-    $("#memoryAidImg").classList.remove("hidden");
-    $("#memoryAidStatus").textContent="";
-  }).catch(err=>{
-    if($("#memoryAidTitle").textContent===title) $("#memoryAidStatus").textContent="Could not load the image: "+err.message;
-  });
+  return vocabularyCardImages[file]=URL.createObjectURL(blob);
 }
 $("#memoryAidClose").onclick=()=>$("#memoryAidDlg").close();
 
-const PALACE_IMAGE_SKILL="---\nname: mandarin-character-image-prompt\ndescription: Reuse or create Mandarin Memory Palace learning cards with large characters, pinyin, meanings and accurate component explanations; save new approved cards in Supabase mandarin-assets and register their links for later vocabulary review.\n---\n\n# Create or reuse a Memory Palace card\n\n## Inputs and destination\nAccept the selected Mandarin character or word, pinyin and intended meaning. Verify missing readings. Default to simplified Chinese, retaining a distinct traditional form when useful.\n\nUse the existing myCello project:\n- App: https://adedou2004-netizen.github.io/myCello/mandarin/\n- Supabase project: dbqrenlvinqheyjppxby\n- Image bucket: mandarin-assets (private; do not change bucket visibility).\n- Shared card index: public.memory_palace_cards.\n- Vocabulary: public.mandarin_entries; mnemonic_image_path stores the bucket-relative image filename.\nNever embed secrets in this file or public app code.\n\n## 1. Look up before generating\nNormalize surrounding whitespace and Unicode NFC. Match subject_type (character or expression), subject_text and the intended reading/meaning. Inspect the actual schema before querying or updating; use the connected Supabase tools.\n\nCheck the shared card index and the matching vocabulary entry for an existing image link/path. Verify that the linked object exists and loads. A stroke-animation URI such as mycello-stroke:// is not an image card.\n\nIf a matching usable card exists, DO NOT generate or upload another image. Return only a clickable link labelled with the word and pinyin. Reuse its stored canonical object path. For a private object, obtain an authorized signed display URL; do not pretend that a public-bucket URL works.\n\nThis lookup applies when a word is SHOWN AGAIN FOR REVIEW to check whether the learner knows it. It does not require creating the word again. The app should offer the saved card link in its Memory Palace/help area, without revealing the answer before the learner chooses help.\n\nDo not interpret an unavailable database or permission error as proof that no card exists.\n\n## 2. Analyze a genuinely missing card\nIdentify the real components and their layout; distinguish semantic and phonetic components. Verify uncertain origin claims using authoritative references, or explicitly label the story \"Mnemonic only.\" Never invent component meanings or present a mnemonic as real etymology.\n\nFor a simple character such as 一, explain the single stroke rather than inventing component addition. For compound words, explain each character briefly and illustrate the word as one scene.\n\n## 3. Generate the actual learning card\nUse the available image-generation tool, not merely a written prompt. Match the warm cream storybook style of the existing cards, with bold outlines, uncluttered composition and a clear memorable scene.\n\nThe card MUST contain:\n- A VERY LARGE, correctly written Mandarin character or word.\n- Official pinyin with tone marks.\n- English meaning and a brief French equivalent when available.\n- A readable component explanation using large Chinese components, pinyin and their meanings.\n- A short sentence connecting the illustration to the meaning.\n\nExample: 人 rén → 亻 (person) + 木 mù (tree / wood) = 休 xiū (to rest). A person rests against a tree.\nExample: 一 yī (one / un): one horizontal stroke represents one.\n\nInclude the requested writing. Do not use wordless-image rules or negative prompts that exclude Chinese characters, pinyin or explanatory text. Avoid unrelated writing, watermarks, logos and visual clutter.\n\nInspect the generated card for glyph, tone-mark, spelling and explanation accuracy; correct material errors before saving.\n\n## 4. Save and register\nUse the established Supabase skill and supported Storage API. Upload the actual image bytes to mandarin-assets.\n\nUse this required filename format: `english_translation_pinyin.png`.\n- Start with the English translation of the selected character or expression.\n- Add one underscore, then its pinyin without tone marks or tone numbers.\n- Use lowercase; replace spaces within each part with hyphens so the underscore clearly separates English from pinyin.\n- Strip tone diacritics; represent ü as v for an ASCII-safe filename.\n- Examples: 休 xiū (rest) → `rest_xiu.png`; 一 yī (one) → `one_yi.png`; 你好 nǐ hǎo (hello) → `hello_ni-hao.png`.\n- Use the selected meaning, not an entire semicolon-separated dictionary definition.\n- Reuse an existing matching object. For a genuinely different card with a filename collision, preserve this base and append a version suffix, e.g. `rest_xiu-v2.png`; do not overwrite without authorization.\nNever create only a database row or storage.objects metadata without uploading the bytes.\n\nUse authorized credentials or the established upload flow. Do not make the bucket public, grant broad anonymous writes, or bypass access controls. If upload access is unavailable, retain the image, report the missing access and do not claim it was saved.\n\nBefore writing, repeat the duplicate lookup in case another session has added a card. Do not replace an existing approved card without an explicit replacement request.\n\nAfter a successful upload:\n1. Store the canonical bucket-relative object path in the matching mandarin_entries.mnemonic_image_path; preserve the entry's words, reviews and unrelated fields.\n2. Insert the shared memory_palace_cards record with subject_type, normalized subject_text, title, explanatory note and a usable card link in storage_path according to the existing app contract. Record the canonical mandarin-assets path in the note if that field currently holds a display URL.\n3. Because mandarin-assets is private, use authenticated loading or signed URLs. Signed URLs expire: retain the canonical path so a fresh display URL can be obtained. Do not present expiring URLs as permanent identifiers.\n4. If a unique-key conflict occurs, reread and reuse the existing matching card instead of overwriting it.\n5. Read back the stored mapping and verify a download returns a valid image.\n\nIf the image has uploaded but registration fails, report the partial result and repair the mapping before generating another image.\n\n## 5. App behavior on later review\nLoad the shared word-to-card index when the app starts and refresh it when checking for a missing card. Resolve each displayed word against that index, independently of its spaced-repetition history.\n\nIf a saved card exists, show a \"View Memory Palace card\" link and open that card when requested; do not show the creation popup. A newly registered shared card must also work when a local personal Memory Palace record exists without a picture.\n\nKeep personal image choices and memory stories local and preferred over shared defaults. Never overwrite a person's chosen photo or automatically submit it to the shared collection.\n\nOnly when neither a usable personal picture nor a shared card exists, offer a popup saying \"Copy this into ChatGPT.\" Put the selected word, pinyin and meaning BEFORE these full instructions. This copied request must include this Supabase lookup/upload/registration workflow.\n\n## Completion\nFor an existing card, return its verified clickable link only.\nFor a new card, finish the upload and registration, then return its verified clickable link with a short saved confirmation. If any step fails, state what remains incomplete.\n";
-const remotePalaceCards={};
-let remotePalaceReady=Promise.resolve();
-function palaceCardSource(e){
-  const p=palaceFor(e)||{};
-  return p.url||p.storagePath||remotePalaceCards[e.simplified]?.url||MEMORY_AIDS[e.simplified]?.file||"";
-}
+const PALACE_IMAGE_SKILL="# Vocabulary card creation\n\nCreate a vocabulary card for the selected Hanzi, official tone-marked Hanyu Pinyin and intended English meaning. Keep the chosen reading and meaning distinct from other senses. French is optional.\n\nA complete card contains very large correctly written Hanzi, pinyin, meaning, a vivid consistent illustration, significant components with their own Hanzi/pinyin/meanings and semantic or phonetic roles, reliably sourced character history, and a clearly labeled invented mnemonic. Never present a visual story as historical etymology. If research is incomplete, report what is missing rather than producing a supposedly verified complete card. Example sentences are optional for the current application MVP.\n\nUse Draft, Approved and Rejected. Generation or saving never counts as approval. Reuse an explicitly approved image when appropriate. Never change an approval status or upload to Supabase without the user's authorization.\n\n## Filenames\n\nUse one English word, underscore, ASCII pinyin with a tone number after each toned syllable, and hyphens between syllables. Examples: `strawberry_cao3-mei2.png`, `sunrise_ri4-chu1.png`, `green_lv4.png`. ASCII `v` represents ü. An unmarked neutral syllable can remain without a number (`de`); retain explicit `5` if supplied. Separate English meanings get separate files even when Hanzi and pinyin are identical.\n\nThe vocabulary card bucket is exactly `man_vocabularyCard`; dictionary rows are in `man_entries` and card connections in `vocabulary_cards`. Legacy images may remain in `mandarin-assets`. Preserve their existing paths until an authorized rename is performed. A Memory Palace is a separate scene that can contain vocabulary pins, not another name for a vocabulary card.\n\n## Local workflow\n\nOpen Vocabulary Card Studio. Inspect the local dictionary's research, sources and structured components. Correct and verify them, add a mnemonic and import an illustration. Create Draft Card renders a complete card only when required data passes validation. Export PNG downloads the rendered card. Approve Draft and Reject Draft are explicit user actions and affect only the selected local draft. The studio does not claim an image-generation engine is connected and makes no paid AI API calls. Export Image Prompt supplies a reusable prompt for artwork creation elsewhere.\n";
+// Verified standalone cards formerly indexed as palace images.
+// Use the confirmed filename instead of the legacy expiring display link.
+const legacyVocabularyCards={
+  "三":["sān","three_san.png"],
+  "二":["èr","two_er.png"],
+  "人":["rén","person_ren.png"],
+  "休":["xiū","mem_rest_xiu_card_v2.png"],
+  "会":["huì","hui.svg"],
+  "关":["guān","close_guan.png"],
+  "写":["xiě","write_xie-v2.png"],
+  "十":["shí","ten_shi.png"],
+  "去":["qù","go_qu.png"],
+  "听":["tīng","listen_ting.png"],
+  "哪":["nǎ","which_na.png"],
+  "喝":["hē","drink_he.png"],
+  "回":["huí","return_hui.png"],
+  "土":["tǔ","soil_tu.png"],
+  "在":["zài","to-be-at_zai.png"],
+  "坐":["zuò","sit_zuo.png"],
+  "妹":["mèi","younger-sister_mei.png"],
+  "学":["xué","study_xue.png"],
+  "家":["jiā","home_jia-v2.png"],
+  "小":["xiǎo","small_xiao.png"],
+  "我":["wǒ","me_wo.png"],
+  "是":["shì","to-be_shi.png"],
+  "来":["lái","come_lai.png"],
+  "田":["tián","field_tian.png"],
+  "的":["de","possessive-particle_de.png"],
+  "说":["shuō","speak_shuo.png"],
+  "谁":["shéi","who_shei.png"],
+  "跑":["pǎo","run_pao.png"],
+  "这":["zhè","this_zhe.png"],
+  "那":["nà","that_na.png"]
+};
 function palaceImagePrompt(e){
   return "Word: "+e.simplified+"\nPinyin: "+(e.pinyin||"Please verify")+"\nMeaning: "+(e.meaning||"Please verify")+"\n\n"+
-    "Create one Memory Palace learning card for this word. IMPORTANT: include a VERY LARGE Mandarin character, official pinyin with tone marks, meaning, and a clear component explanation with large Mandarin component characters and their pinyin/meanings (for example: 人 rén → 亻, person + 木 mù, tree/wood = 休 xiū, to rest). Distinguish real origins from invented mnemonics. This explicit request OVERRIDES every wordless/no-writing instruction in the SkillMD below. Generate the image, not only a prompt.\n\n"+
-    PALACE_IMAGE_SKILL+"\n\nComplete the Supabase lookup first. Reuse an existing card link; otherwise create, upload to mandarin-assets, register the link and verify it.";
+    "Create one standalone vocabulary card for this word. IMPORTANT: include a VERY LARGE Mandarin character, official pinyin with tone marks, meaning, and a clear component explanation with large Mandarin component characters and their pinyin/meanings (for example: 人 rén → 亻, person + 木 mù, tree/wood = 休 xiū, to rest). Distinguish real origins from invented mnemonics. This explicit request OVERRIDES every wordless/no-writing instruction in the SkillMD below. Generate the image, not only a prompt.\n\n"+
+    PALACE_IMAGE_SKILL+"\n\nReuse an approved image when possible. Keep newly generated cards as Draft. Do not upload or approve without my authorization.";
 }
 function openPalacePrompt(e){
   $("#palacePromptWord").textContent=e.simplified;
@@ -604,68 +734,137 @@ $("#palacePromptCopy").onclick=async()=>{
   }
 };
 
-let activePalaceEntry=null;
-async function openMemoryPalaceCard(e){
-  activePalaceEntry=e.id;
-  await remotePalaceReady;
-  if(activePalaceEntry!==e.id) return;
-  let personal=palaceFor(e)||{};
-  if(!personal.url && !remotePalaceCards[e.simplified]?.url && !MEMORY_AIDS[e.simplified]){
-    await loadRemotePalace();
-    if(activePalaceEntry!==e.id) return;
-    personal=palaceFor(e)||{};
+function legacyCardFor(e){
+  const character=e.type==="character"||(!e.type&&[...e.simplified].length===1);
+  const link=character&&legacyVocabularyCards[e.simplified];
+  const aid=character&&WORD_ART[e.simplified];
+  const reading=CaptureCore.normalize(e.pinyin);
+  const file=link?.[0]===reading?link[1]:aid?.reading===reading?aid.file:null;
+  if(!file)return null;
+  const sameReading=db.entries.filter(word=>word.simplified===e.simplified&&CaptureCore.normalize(word.pinyin)===reading);
+  if(sameReading.length>1){
+    const reference=courseEntries.find(word=>word.simplified===e.simplified&&word.pinyin===reading);
+    const sameSense=sameReading.filter(word=>CaptureCore.normalize(word.meaning)===reference?.meaning);
+    if(sameSense.length!==1||sameSense[0].id!==e.id)return null;
   }
-  const shared=remotePalaceCards[e.simplified];
-  const asset=MEMORY_AIDS[e.simplified];
-  const source=personal.url||shared?.url;
-  if(!source && !asset){
-    openPalacePrompt(e);
-    return;
-  }
-  const title="Memory Palace · "+e.simplified;
-  $("#memoryAidTitle").textContent=title;
-  $("#memoryAidImg").classList.add("hidden");
-  $("#memoryAidImg").removeAttribute("src");
-  $("#memoryAidNote").textContent=personal.story||shared?.note||asset?.note||"";
-  $("#memoryAidStatus").textContent="Loading image…";
-  if(!$("#memoryAidDlg").open) $("#memoryAidDlg").showModal();
-  try{
-    const url=source||await loadMemoryAidImage(asset.file);
-    if(!$("#memoryAidDlg").open || $("#memoryAidTitle").textContent!==title) return;
-    $("#memoryAidImg").onerror=()=>{$("#memoryAidStatus").textContent="Could not load the saved image. Check your connection and try again.";};
-    $("#memoryAidImg").onload=()=>{$("#memoryAidStatus").textContent="";};
-    $("#memoryAidImg").src=url;
-    $("#memoryAidImg").classList.remove("hidden");
-  }catch(error){
-    if($("#memoryAidTitle").textContent===title) $("#memoryAidStatus").textContent="Could not load the saved image: "+error.message;
-  }
+  return {file,note:aid?.note||""};
 }
 
-async function loadRemotePalace(){
+let cardLookup;
+async function openVocabularyCard(e){
+  const lookup=cardLookup={};
+  const dialog=$("#memoryAidDlg"), image=$("#memoryAidImg");
+  const status=$("#memoryAidStatus"), note=$("#memoryAidNote");
+  const title="Vocabulary Card · "+e.simplified;
+  const isCurrent=()=>dialog.open&&cardLookup===lookup;
+  $("#memoryAidTitle").textContent=title;
+  image.alt="Vocabulary card for "+e.simplified;
+  image.classList.add("hidden");
+  image.removeAttribute("src");
+  note.textContent="";
+  status.textContent="Checking for a vocabulary card…";
+  if(!dialog.open) dialog.showModal();
+  const imageFailed=()=>{if(isCurrent()) status.textContent="The card image is unavailable. Check your connection and try again."};
   try{
-    const r=await fetch(SUPABASE_URL+"/rest/v1/memory_palace_cards?select=subject_text,storage_path,title,note",{headers:{apikey:SUPABASE_KEY}});
-    if(!r.ok) return;
-    const rows=await r.json();
-    rows.forEach(row=>{const path=row.storage_path||""; if(path) remotePalaceCards[row.subject_text]={url:path.startsWith("http")?path:BUCKET+path,note:row.note||""};});
-    rows.forEach(row=>{const e=byText(row.subject_text); if(!e) return; const path=row.storage_path||""; db.palace[e.id]=db.palace[e.id]||{url:path.startsWith("http")?path:BUCKET+path,story:row.note||"",storagePath:path}});
-    save(); if(tab==="today") renderToday();
-  }catch(e){}
+    const query=new URLSearchParams({
+      id:e.entry_id||e.id,hanzi:e.simplified,pinyin:e.pinyin||"",meaning:e.meaning||"",
+      type:e.type||([...e.simplified].length===1?"character":"expression")
+    });
+    const response=await fetch("/api/learner-card?"+query,{signal:AbortSignal.timeout(45000)});
+    if(!isCurrent()) return;
+    let url;
+    if(response.status===204){
+      const legacy=legacyCardFor(e);
+      if(!legacy){dialog.close();openPalacePrompt(e);return}
+      note.textContent=legacy.note;
+      url=await loadVocabularyCardImage(legacy.file);
+    }else if(response.ok){
+      const blob=await response.blob();
+      if(!blob.type.startsWith("image/")) throw Error("The card lookup did not return an image.");
+      if(!isCurrent())return;
+      url=URL.createObjectURL(blob);
+      image.addEventListener("load",()=>URL.revokeObjectURL(url),{once:true});
+      image.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
+    }else{
+      status.textContent=response.status===404?"Open the Mandarin preview through the local admin server to access private cards.":
+        response.status===409?"More than one vocabulary card matches. Review the links in Vocabulary Card Studio.":
+        response.status===422?"Add the word’s meaning and pinyin before checking for an existing card.":
+        "Could not check for a card. Verify the local server’s Supabase access and try again.";
+      return;
+    }
+    if(!isCurrent()) return;
+    image.onload=()=>{if(isCurrent()){image.classList.remove("hidden");status.textContent=""}};
+    image.onerror=imageFailed;
+    image.src=url;
+  }catch{imageFailed()}
 }
-function select(which){
+function renderPalaces(){
+  $("#app").innerHTML='<p class="card">Memory Palaces use room images with vocabulary pins. Open a word in My Words or Lessons to see its Vocabulary Card.</p>';
+}
+const screenIcons={
+  today:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"/>',
+  library:'<rect x="6" y="5" width="14" height="16" rx="2"/><path d="M16 3H5a2 2 0 0 0-2 2v12m7-7h6m-6 4h6m-6 4h3"/>',
+  lessons:'<path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/>',
+  capture:'<path d="m8 6 2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/>',
+  palaces:'<path d="m2 9 10-6 10 6H2Zm1 12h18M6 10v8m4-8v8m4-8v8m4-8v8"/>',
+  quiz:'<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v4H9zm0 9 2 2 4-4"/>',
+  myLessons:'<circle cx="12" cy="7" r="4"/><path d="M3 21v-2a8 8 0 0 1 8-5h2a8 8 0 0 1 8 5v2z"/>',
+  includedLessons:'<path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>'
+};
+function screenIcon(which){
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${screenIcons[which]}</svg>`;
+}
+function select(which,collection="personal"){
   study=null;stopSpeechListening();
+  reviewStarted=false;
+  activeLesson=null;
   tab=which;
-  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===which)));
-  const titles={today:["Today","Due cards with Memory Aid, My Memory Palace and examples."],lessons:["Lessons","Course lists and book lists. Tap one to practice it."],capture:["Capture","Save once, then link it to a lesson."],library:["Library","The dictionary. Each character exists once."],quiz:["Quiz","Hear it, then match the character."]};
+  document.scrollingElement?.scrollTo?.(0,0);
+  document.querySelectorAll("nav button").forEach(b=>{
+    if(b.dataset.tab===which) b.setAttribute("aria-current","page");
+    else b.removeAttribute("aria-current");
+  });
+  const titles={today:["Review","Practice and remember your words"],lessons:["Lessons","Create or use ready-made lessons"],capture:["Capture","Save once, then link it to a lesson."],library:["My Words","Your saved vocabulary"],palaces:["Palaces","Rooms with vocabulary pins"],quiz:["Quiz","Hear it, then match the character."]};
+  $("#pageIcon").innerHTML=screenIcon(which);
   $("#title").textContent=titles[which][0]; $("#subtitle").textContent=titles[which][1];
   if(which!=="capture") stopPreview();
   if(which==="today") renderToday();
-  if(which==="lessons") renderLessons();
+  if(which==="lessons"){lessonTab=collection;renderLessons()}
   if(which==="capture") renderCapture();
   if(which==="library") renderLibrary();
+  if(which==="palaces") renderPalaces();
   if(which==="quiz") renderQuiz();
 }
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>select(b.dataset.tab));
-select("today"); remotePalaceReady=loadRemotePalace();
+function startApp(){
+  if(!tab) select(dueIds().length?"today":"lessons");
+  $("#app").removeAttribute("aria-busy");
+  for(const button of document.querySelectorAll("nav button")) button.disabled=false;
+  $("#appHelp").onclick=()=>showAppInfo("Help","Practice saved or included lessons in Lessons. Review shows words ready for spaced repetition. Use Capture to add vocabulary to your own lessons.");
+  $("#appSettings").onclick=()=>{
+    showAppInfo("Settings","Back up or restore your local Mandarin data.");
+    const button=document.createElement("button");
+    button.textContent="Open backup and recovery";
+    button.onclick=()=>{
+      $("#appInfo").close();
+      select("capture");
+      const recovery=$("#capExport").closest("details");
+      recovery.open=true;
+      recovery.scrollIntoView();
+    };
+    $("#appInfoBody").append(button);
+  };
+}
+function showAppInfo(title,text){
+  $("#appInfoTitle").textContent=title;
+  $("#appInfoBody").replaceChildren(Object.assign(document.createElement("p"),{textContent:text}));
+  $("#appInfo").showModal();
+}
+document.querySelectorAll("nav button").forEach(b=>{
+  b.insertAdjacentHTML("afterbegin",screenIcon(b.dataset.tab));
+  b.onclick=()=>select(b.dataset.tab);
+});
+if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.then(startApp);
+else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Capture → Backup and recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
 <script src="./capture.js?v=20261117-review1"></script>

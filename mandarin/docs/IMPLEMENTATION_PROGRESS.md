@@ -1,0 +1,52 @@
+# Implementation progress
+
+## Approved naming reconciliation · Applied and verified
+
+The local admin generates PNG names with an English identifier, numbered pinyin, syllable hyphens, neutral tone 5, and version suffixes. The filename formatter leaves stored vocabulary pinyin alone. Imported raster cards are converted to PNG. The vocabulary row and preview show approval separately from checked image availability.
+
+The reconciliation command covers the 13 confirmed filename corrections from the audit. It checks all original objects and destination collisions before writing, creates canonical PNGs without upsert, checks the downloaded destination bytes, and updates only exact card references. It preserves source objects, approval, and sharing. The two confirmed distinct associations are 前 and 二. Exact copies of approved legacy artwork are held from automatic local association, and unresolved entries remain on hold. The local snapshot saves through the existing ETag-protected admin endpoint. The command checks PNG previews through that same server.
+
+The live apply created all 13 approved canonical PNGs and left all 13 originals in Storage. It converted `meet_jian4.webp` to PNG and verified the downloaded destination bytes for every correction. The local snapshot now points to the canonical paths. The originals remain on hold in local reconciliation to prevent a second association.
+
+| Cloud record change | Result |
+| --- | --- |
+| Green and sunrise | Updated to `green_lv4.png` and `sunrise_ri4-chu1.png` |
+| Apple and watermelon | Restored image access at the paths already stored in their Draft rows |
+| 前 and 二 | Added private Draft links to `front_qian2.png` and `two_er4.png` |
+
+The live check confirmed the same approval and sharing values on all pre-existing cloud card records, unchanged dictionary pinyin, and 35 legacy image objects still present. The running admin served and decoded all 33 approved previews and all nine corrected previews with local card records. There were no failures. The 13 other unresolved image associations remain for manual review, including `week_qi.png`. No duplicate artwork was deleted.
+
+List the fixed plan with `node mandarin/admin/reconcile-card-names.cjs`. The explicit `--apply` flag uses the same local credential configuration as the running admin. The command checks one current and one legacy preview before its first write. Its WebP conversion uses the existing generator's Python environment with Pillow. Set `MYCELLO_CARD_PYTHON` if the Pillow-enabled interpreter is installed elsewhere.
+
+The automated suite passed 48 tests, including configured startup, a simulated full reconciliation, and a repeat run with zero additional writes.
+
+## Stage 2 · Existing vocabulary cards
+
+**November 27, 2026.** The local administration is running at `http://127.0.0.1:8765/`. Authenticated image retrieval through the admin was verified for both private buckets.
+
+### Verified
+
+- The local server returned 325 vocabulary records from the installed snapshot. An independent read-only Supabase query returned 325 live `man_entries` rows. The admin still reads vocabulary from its local snapshot.
+- Both Storage buckets are private. Live inventory contains 60 images in `man_vocabularyCard` and 35 in `mandarin-assets`. The current bucket has no approved card records. The signed-in Supabase dashboard rendered `man_vocabularyCard/drink_he1.png`.
+- The existing read policy allowed a limited runtime check of `mandarin-assets/drink_he.png`. The card route returned a real PNG. In desktop Chrome, choosing **Cards Approved** and selecting **喝** displayed the approved Supabase image beside the vocabulary table.
+- At the tested desktop window size, the sidebar, vocabulary table, pagination, details and card preview fit together without page scrolling. **Create / Edit Card** opened the Studio with the selected entry. The admin still uses a text wordmark and exposes the existing Create Lesson action. The two referenced admin mockups are absent, so exact visual comparison remains pending.
+- All 46 Node tests passed.
+
+### Credential and remaining live check
+
+Configure the project Secret key once in `mandarin/admin/.data/.env.local` using the [local setup instructions](ARCHITECTURE.md#run). The credential file is ignored by Git and blocked from browser access. The server verifies each private bucket before opening its localhost listener. Live credentialed startup and both private image routes were verified.
+
+At `http://127.0.0.1:8765/`, select **喝** and verify the approved legacy image and the current-bucket draft from its attached cards. Verify previews before using **Synchronize with Supabase**, which also applies local matches.
+
+### Associations reviewed during reconciliation
+
+Sync created four local Draft links before the live apply. The apply preserved their statuses, corrected the paths for 的 and 二, and added only 二 to the cloud as a new Draft among these four. 的、在 and 妹 already have approved legacy copies, so the current-bucket copies are on hold from automatic association.
+
+| Image | Entry | Meaning |
+| --- | --- | --- |
+| `possessive-particle_de.png` | 的 · de | possessive particle |
+| `to-be-at_zai4.png` | 在 · zài | to be at |
+| `two+er4.png` | 二 · èr | two |
+| `younger-sister_mei4.png` | 妹 · mèi | younger sister |
+
+Stage 3, cloud publishing, schema migrations, and Git commit preparation remain pending. No cloud records, policies, or assets changed during verification.

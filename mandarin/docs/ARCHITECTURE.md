@@ -2,14 +2,21 @@
 
 ## Run
 
-From the repository root:
+Install the private snapshot at `mandarin/admin/.data/dictionary.json`. With Node.js 22, create `mandarin/admin/.data/.env.local` in a local editor and enter one line in this format:
+
+```dotenv
+MYCELLO_SUPABASE_KEY=
+```
+
+Paste the Supabase project **Secret key** after the equals sign and save. The `.data` directory is ignored by Git and excluded from the server's browser-facing routes and JSON backups. Use a local editor with AI completion disabled while editing this file. The configured key stays in the Node process and is sent only in authenticated requests to the project's Supabase endpoint.
+
+From the repository root, start the server:
 
 ```sh
-npm ci
 npm run admin
 ```
 
-Open `http://127.0.0.1:8765/`. Node's built-in HTTP server binds to loopback. It serves the studio and learning app and reads the private snapshot from `mandarin/admin/.data/dictionary.json`. Install the separately supplied data archive there before starting on another computer. The `.data` directory is ignored by Git; it must never be included in public source commits.
+The server verifies an authenticated image read from each private bucket before it begins listening. Open `http://127.0.0.1:8765/` when the terminal reports **Supabase Storage verified**. Node binds only to loopback.
 
 No build system, web framework, authentication service, dictionary API or paid model is needed. `MYCELLO_ADMIN_PORT` optionally changes the port. Keep a stable port/origin: browser learning data is scoped to the origin.
 
@@ -31,4 +38,8 @@ This is dual persistence, not a completed IndexedDB-only cutover. The learning a
 
 ## Transfer and privacy
 
-Administration changes stay local. Export an administration JSON to transfer/restore the studio, or a learning bundle to merge words/lessons into Capture. Browser learning data on GitHub Pages and localhost are separate; use the app backup to transfer progress. Cloud synchronization, image upload and publishing are not implemented. No service-role key is embedded.
+Administration changes stay local. Export an administration JSON to transfer/restore the studio, or a learning bundle to merge words/lessons into Capture. Browser learning data on GitHub Pages and localhost are separate; use the app backup to transfer progress. Cloud writeback, image upload and publishing are not implemented.
+
+## Existing vocabulary card access
+
+The sync control lists the current and legacy bucket roots and updates local inventory and unambiguous links only after both reads succeed. Existing legacy rows retain their bucket and path. The preview route resolves linked records, tries the local card directory, and can read private objects from either existing card bucket. Use `.data/cards/<bucket>/<object path>` for local copies. The older flat directory layout is also supported for paths unique across buckets. The existing repository-hosted card has a bundled fallback. The administration backup still omits the original cloud image bytes.
