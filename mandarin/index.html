@@ -117,11 +117,11 @@ dialog::backdrop{background:#0008}
     <div id="addWordDetails" class="hidden">
       <div id="addWordReading" class="lesson-form-field">
         <label for="addWordPinyin">Pinyin with tone marks (optional)</label>
-        <input id="addWordPinyin" lang="zh-Latn" spellcheck="false">
+        <input id="addWordPinyin" lang="zh-Latn" autocapitalize="none" spellcheck="false">
       </div>
       <div id="addWordDefinition" class="lesson-form-field">
         <label for="addWordMeaning">English meaning (optional)</label>
-        <input id="addWordMeaning">
+        <input id="addWordMeaning" autocapitalize="none">
       </div>
     </div>
     <p id="addWordError" role="alert"></p>
@@ -146,6 +146,10 @@ const KEY="mandarinAppV2";
 const $=s=>document.querySelector(s);
 const escapeHTML=s=>String(s??" ").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const courseEntries=SEED.map(([simplified,pinyin,meaning],i)=>({id:"s"+i,simplified,pinyin,meaning,type:"character",status:"new",source:"course"}));
+const lessonLookupEntries=[...courseEntries,{
+  id:"lookup-gaoxing",simplified:"高兴",traditional:"高興",pinyin:"gāoxìng",
+  meaning:"happy; glad",type:"expression",status:"new",source:"dictionary",srsEligible:false
+}];
 const courseLessons=[];
 for(let n=0;n<courseEntries.length;n+=10){
   const number=n/10+1, end=Math.min(courseEntries.length,n+10);
@@ -481,7 +485,7 @@ function findLessonWords(query){
   const key=word=>JSON.stringify([word.simplified,wordSearchReading(word.pinyin)]);
   const savedReadings=new Set(db.entries.map(key));
   const savedIds=new Set(db.entries.map(word=>word.id));
-  const words=[...db.entries,...courseEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(key(word)))];
+  const words=[...db.entries,...lessonLookupEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(key(word)))];
   return AdminCore.search(words.map(word=>({
     word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning
   })),query)
@@ -549,10 +553,10 @@ $("#addWordForm").onsubmit=event=>{
     const word=addWordResults.find(item=>item.id===selected?.value);
     const text=word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
     let database=db;
-    if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
-      const saved=db.entries.includes(word);
-      const lessonWord={...word,srsEligible:false};
-      database={...db,entries:saved?db.entries.map(item=>item===word?lessonWord:item):[...db.entries,lessonWord]};
+    if(word&&!db.entries.includes(word)){
+      database={...db,entries:[...db.entries,{...word,srsEligible:false}]};
+    }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
+      database={...db,entries:db.entries.map(item=>item===word?{...word,srsEligible:false}:item)};
     }
     const result=CaptureCore.saveVocabulary(database,{
       verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",

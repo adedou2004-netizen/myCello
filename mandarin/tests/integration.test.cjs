@@ -164,6 +164,11 @@ test('Add Word searches both dictionaries by pinyin and English and links the ch
   a.$('addWordSubmit').click();
 
   a.$('addWord').click();
+  assert.match(search('Gao1 xing4')[0],/高兴gāoxìng · happy/);
+  assert.match(search('Happy')[0],/高兴gāoxìng · happy/);
+  a.$('addWordSubmit').click();
+
+  a.$('addWord').click();
   assert.deepEqual(search('蟹'),[]);
   a.$('addWordPinyin').value='xiè';
   a.$('addWordMeaning').value='crab';
@@ -172,13 +177,13 @@ test('Add Word searches both dictionaries by pinyin and English and links the ch
   const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
   const mountain=saved.entries.find(word=>word.simplified==='山');
   const crab=saved.entries.find(word=>word.simplified==='蟹');
-  assert.deepEqual(saved.lessons[0].items,['walk',mountain.id,crab.id]);
+  assert.deepEqual(saved.lessons[0].items,['walk',mountain.id,'lookup-gaoxing',crab.id]);
   assert.equal(mountain.srsEligible,false);
   assert.equal(crab.pinyin,'xiè');
   assert.deepEqual(saved.examples,[]);
   assert.ok(a.$('startPractice'));
   assert.ok(a.$('addLessonWords'));
-  assert.match(a.$('app').textContent,/Words in this lesson \(3\)/);
+  assert.match(a.$('app').textContent,/Words in this lesson \(4\)/);
  }finally{a.dom.window.close()}
 });
 
