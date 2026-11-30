@@ -146,10 +146,17 @@ const KEY="mandarinAppV2";
 const $=s=>document.querySelector(s);
 const escapeHTML=s=>String(s??" ").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const courseEntries=SEED.map(([simplified,pinyin,meaning],i)=>({id:"s"+i,simplified,pinyin,meaning,type:"character",status:"new",source:"course"}));
-const lessonLookupEntries=[...courseEntries,{
-  id:"lookup-gaoxing",simplified:"高兴",traditional:"高興",pinyin:"gāoxìng",
-  meaning:"happy; glad",type:"expression",status:"new",source:"dictionary",srsEligible:false
-}];
+const lessonLookupEntries=[
+  ...courseEntries,
+  {
+    id:"lookup-mingtian",simplified:"明天",traditional:"明天",pinyin:"míngtiān",
+    meaning:"tomorrow",type:"expression",status:"new",source:"dictionary",srsEligible:false
+  },
+  {
+    id:"lookup-gaoxing",simplified:"高兴",traditional:"高興",pinyin:"gāoxìng",
+    meaning:"happy; glad",type:"expression",status:"new",source:"dictionary",srsEligible:false
+  }
+];
 const courseLessons=[];
 for(let n=0;n<courseEntries.length;n+=10){
   const number=n/10+1, end=Math.min(courseEntries.length,n+10);
