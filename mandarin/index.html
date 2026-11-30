@@ -1044,6 +1044,47 @@ function legacyCardFor(e){
   return {file,note:aid?.note||""};
 }
 
+const cardBuckets=new Set(["man_vocabularyCard","mandarin-assets"]);
+const localCardServer=["localhost","127.0.0.1"].includes(location.hostname);
+function cardGlosses(value){
+  return CaptureCore.normalize(value).toLowerCase().split(/[/;,]/).map(gloss=>gloss.trim()).filter(Boolean);
+}
+async function findOnlineVocabularyCard(word,signal){
+  const params=new URLSearchParams({
+    select:"subject_type,pinyin,sense,storage_bucket,vocabulary_card_path,note",
+    subject_text:"eq."+word.simplified,review_status:"eq.approved",is_shared:"eq.true"
+  });
+  const options={headers:{apikey:SUPABASE_KEY},signal,cache:"no-store"};
+  const response=await fetch(SUPABASE_URL+"/rest/v1/vocabulary_cards?"+params,options);
+  if(!response.ok)throw Error("Could not check Supabase for a vocabulary card.");
+  const rows=await response.json();
+  const reading=AdminCore.pinyinKey(word.pinyin);
+  const type=word.type||([...word.simplified].length===1?"character":"expression");
+  const glosses=cardGlosses(word.meaning);
+  const matches=rows.filter(card=>{
+    const equivalentType=card.subject_type===type||
+      (["word","expression"].includes(type)&&["word","expression"].includes(card.subject_type));
+    return equivalentType&&reading&&AdminCore.pinyinKey(card.pinyin)===reading;
+  });
+  const exact=matches.filter(card=>cardGlosses(card.sense).some(gloss=>glosses.includes(gloss)));
+  const candidates=exact.length?exact:matches.filter(card=>!CaptureCore.normalize(card.sense));
+  if((!exact.length&&matches.length>1)||candidates.length>1)throw Error("More than one card matches. Check the links in Vocabulary Card Studio.");
+  const card=candidates[0];
+  if(!card)return null;
+  if(!card.storage_bucket&&card.vocabulary_card_path===AdminCore.BUNDLED_CARD){
+    return {url:"./memory-palace/hui.svg",note:card.note};
+  }
+  const parts=String(card.vocabulary_card_path||"").split("/");
+  if(!cardBuckets.has(card.storage_bucket)||!AdminCore.imageType(card.vocabulary_card_path)||
+    parts.some(part=>!part||part==="."||part===".."||/[\\:\x00]/.test(part))){
+    throw Error("The linked vocabulary card has an invalid image path.");
+  }
+  const route="/storage/v1/object/authenticated/"+encodeURIComponent(card.storage_bucket)+"/"+parts.map(encodeURIComponent).join("/");
+  const file=await fetch(SUPABASE_URL+route,options);
+  if(!file.ok)throw Error("The linked card image could not be loaded from Supabase.");
+  return {blob:await file.blob(),note:card.note};
+}
+
 let cardLookup;
 async function openVocabularyCard(e){
   const lookup=cardLookup={};
@@ -1060,37 +1101,62 @@ async function openVocabularyCard(e){
   if(!dialog.open) dialog.showModal();
   const imageFailed=()=>{if(isCurrent()) status.textContent="The card image is unavailable. Check your connection and try again."};
   try{
-    const query=new URLSearchParams({
-      id:e.entry_id||e.id,hanzi:e.simplified,pinyin:e.pinyin||"",meaning:e.meaning||"",
-      type:e.type||([...e.simplified].length===1?"character":"expression")
-    });
-    const response=await fetch("/api/learner-card?"+query,{signal:AbortSignal.timeout(45000)});
-    if(!isCurrent()) return;
-    let url;
-    if(response.status===204){
-      const legacy=legacyCardFor(e);
-      if(!legacy){dialog.close();openPalacePrompt(e);return}
-      note.textContent=legacy.note;
-      url=await loadVocabularyCardImage(legacy.file);
-    }else if(response.ok){
-      const blob=await response.blob();
-      if(!blob.type.startsWith("image/")) throw Error("The card lookup did not return an image.");
+    let url,blob;
+    if(!localCardServer){
+      if(navigator.onLine===false){
+        status.textContent="Connect to Wi-Fi or mobile data to view the vocabulary card.";
+        return;
+      }
+      const online=await findOnlineVocabularyCard(e,AbortSignal.timeout(15000));
+      if(!isCurrent())return;
+      if(!online){
+        status.textContent="No approved, shared vocabulary card is linked to "+e.simplified+" in Supabase.";
+        const create=document.createElement("button");
+        create.type="button";
+        create.textContent="Create card prompt";
+        create.onclick=()=>{dialog.close();openPalacePrompt(e)};
+        note.replaceChildren(create);
+        return;
+      }
+      note.textContent=online.note||"";
+      ({url,blob}=online);
+    }else{
+      const query=new URLSearchParams({
+        id:e.entry_id||e.id,hanzi:e.simplified,pinyin:e.pinyin||"",meaning:e.meaning||"",
+        type:e.type||([...e.simplified].length===1?"character":"expression")
+      });
+      const response=await fetch("/api/learner-card?"+query,{signal:AbortSignal.timeout(45000)});
+      if(!isCurrent())return;
+      if(response.status===204){
+        const legacy=legacyCardFor(e);
+        if(!legacy){dialog.close();openPalacePrompt(e);return}
+        note.textContent=legacy.note;
+        url=await loadVocabularyCardImage(legacy.file);
+      }else if(response.ok){
+        blob=await response.blob();
+      }else{
+        status.textContent=response.status===404?"Open the Mandarin preview through the local admin server to access private cards.":
+          response.status===409?"More than one vocabulary card matches. Review the links in Vocabulary Card Studio.":
+          response.status===422?"Add the word’s meaning and pinyin before checking for an existing card.":
+          "Could not check for a card. Verify the local server’s Supabase access and try again.";
+        return;
+      }
+    }
+    if(blob){
+      if(!/^image\/(png|jpeg|webp|gif|svg\+xml)$/i.test(blob.type))throw Error("The card lookup did not return an image.");
       if(!isCurrent())return;
       url=URL.createObjectURL(blob);
       image.addEventListener("load",()=>URL.revokeObjectURL(url),{once:true});
       image.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
-    }else{
-      status.textContent=response.status===404?"Open the Mandarin preview through the local admin server to access private cards.":
-        response.status===409?"More than one vocabulary card matches. Review the links in Vocabulary Card Studio.":
-        response.status===422?"Add the word’s meaning and pinyin before checking for an existing card.":
-        "Could not check for a card. Verify the local server’s Supabase access and try again.";
-      return;
     }
     if(!isCurrent()) return;
     image.onload=()=>{if(isCurrent()){image.classList.remove("hidden");status.textContent=""}};
     image.onerror=imageFailed;
     image.src=url;
-  }catch{imageFailed()}
+  }catch(error){
+    if(isCurrent())status.textContent=localCardServer?"The card image is unavailable. Check your connection and try again.":
+      error.name==="TimeoutError"||error instanceof TypeError?"Could not reach Supabase. Check your internet connection and try again.":error.message;
+  }
 }
 function renderPalaces(){
   $("#app").innerHTML='<p class="card">Memory Palaces use room images with vocabulary pins. Open a word in My Words or Lessons to see its Vocabulary Card.</p>';

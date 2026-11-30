@@ -1,9 +1,9 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const {JSDOM}=require('jsdom');const {IDBFactory}=require('fake-indexeddb');const fs=require('node:fs');const path=require('node:path');
 const vm=require('node:vm');
 const dir=path.join(__dirname,'..');const tick=()=>new Promise(r=>setTimeout(r,30));
-function app(storage,openCapture=true){
+function app(storage,openCapture=true,url="https://capture.test/"){
  const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g,'');
- const dom=new JSDOM(html,{url:'https://capture.test/',runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
+ const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
  const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));if(openCapture)run("select('capture')");
@@ -178,7 +178,7 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
 });
 
 test('verified legacy card images open as vocabulary cards without rewriting palace data',async()=>{
- const a=app(undefined,false);
+ const a=app(undefined,false,"http://localhost:8080/mandarin/");
  try{
   a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
   a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
@@ -197,7 +197,7 @@ test('verified legacy card images open as vocabulary cards without rewriting pal
 });
 
 test('a failed card lookup offers an error and a confirmed absence offers creation',async()=>{
- const a=app(undefined,false);
+ const a=app(undefined,false,"http://localhost:8080/mandarin/");
  try{
   a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
   a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
@@ -212,6 +212,45 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   assert.equal(a.$('palacePromptWord').textContent,'山');
  }finally{a.dom.window.close()}
 });
+test('hosted vocabulary cards look up approved shared Supabase images and report missing cards',async()=>{
+ const a=app(undefined,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  const requests=[];
+  a.w.fetch=async (url,options)=>{
+   requests.push({url:new URL(url),options});
+   if(url.includes('/rest/v1/')){
+    const character=requests.at(-1).url.searchParams.get('subject_text');
+    return {ok:true,json:async()=>character==='eq.学'?[{
+     subject_type:'character',pinyin:'xue2',sense:null,storage_bucket:'mandarin-assets',
+     vocabulary_card_path:'study_xue.png'
+    }]:[]};
+   }
+   return {ok:true,blob:async()=>new a.w.Blob(['card'],{type:'image/png'})};
+  };
+  await a.run('openVocabularyCard(entry("s48"))');
+  assert.equal(requests[0].url.pathname,'/rest/v1/vocabulary_cards');
+  assert.equal(requests[0].url.searchParams.get('is_shared'),'eq.true');
+  assert.equal(requests[0].url.searchParams.get('review_status'),'eq.approved');
+  assert.equal(requests[1].url.pathname,'/storage/v1/object/authenticated/mandarin-assets/study_xue.png');
+  assert.equal(requests[1].options.cache,'no-store');
+  a.$('memoryAidImg').dispatchEvent(new a.w.Event('load'));
+  assert.equal(a.$('memoryAidImg').classList.contains('hidden'),false);
+  await a.run('openVocabularyCard(entry("s10"))');
+  assert.match(a.$('memoryAidStatus').textContent,/No approved, shared.*山/);
+  assert.equal(requests.length,3);
+  assert.equal(a.$('memoryAidImg').classList.contains('hidden'),true);
+  a.$('memoryAidNote').querySelector('button').click();
+  assert.equal(a.$('palacePromptWord').textContent,'山');
+
+  Object.defineProperty(a.w.navigator,'onLine',{value:false});
+  await a.run('openVocabularyCard(entry("s48"))');
+  assert.match(a.$('memoryAidStatus').textContent,/Connect to Wi-Fi/);
+  assert.equal(requests.length,3);
+ }finally{a.dom.window.close()}
+});
+
 test('manual correction → confirmation → existing entry → save → reload preserves source and prevents duplicates',async()=>{
  const a=app();manual(a,'她今天非常高兴。');assert.equal(a.$('capSave').disabled,true);a.run('captureSetSelection(0,1)');assert.equal(a.$('capExisting').selectedOptions[0].textContent.includes('她'),true);a.$('capTranslation').value='She is very happy today.';a.$('capNote').value='Book page 3';a.$('capSave').click();await tick();a.$('capSave').click();await tick();
  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));assert.equal(saved.entries.filter(e=>e.simplified==='她').length,1);assert.equal(saved.examples.filter(e=>e.surface==='她今天非常高兴。').length,1);assert.equal(saved.examples.find(e=>e.surface==='她今天非常高兴。').note,'Book page 3');assert.equal(saved.entries.find(e=>e.simplified==='她').meaning,'she; her');
