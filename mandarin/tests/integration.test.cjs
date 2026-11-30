@@ -206,7 +206,8 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
    '餃子 饺子 [jiao3 zi5] /dumpling/',
    '個人 个人 [ge4 ren2] /individual/personal/',
    '各人 各人 [ge4 ren2] /each person/',
-   '沒有 没有 [mei2 you3] /haven’t/doesn’t exist/to not have/'
+   '沒有 没有 [mei2 you3] /haven’t/doesn’t exist/to not have/',
+   '哪兒 哪儿 [na3 r5] /where?/wherever/anywhere/'
   ].join('\n');
   let searchFinished;
   a.w.Worker=class {
@@ -255,11 +256,21 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
   assert.match(a.$('addWordChoices').textContent,/没有méiyǒu · haven’t/);
   a.$('addWordSubmit').click();
 
+  await search('nǎ er');
+  assert.match(a.$('addWordChoices').textContent,/哪儿nǎr · where/);
+  a.$('addWordSubmit').click();
+
+  a.$('addWord').click();
+  a.$('addWordQuery').value='nǎr';
+  a.$('addWordQuery').dispatchEvent(new a.w.Event('input'));
+  assert.match(a.$('addWordChoices').textContent,/哪儿nǎr · where/);
+  a.$('addWordCancel').click();
+
   const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
   assert.deepEqual(saved.entries.map(({simplified,pinyin})=>[simplified,pinyin]),[
-   ['下课','xiàkè'],['下班','xiàbān'],['饺子','jiǎozi'],['个人','gèrén'],['没有','méiyǒu']
+   ['下课','xiàkè'],['下班','xiàbān'],['饺子','jiǎozi'],['个人','gèrén'],['没有','méiyǒu'],['哪儿','nǎr']
   ]);
-  assert.equal(saved.lessons[0].items.length,5);
+  assert.equal(saved.lessons[0].items.length,6);
   const noHave=saved.entries.find(item=>item.simplified==='没有');
   assert.equal(noHave.srsEligible,false);
   assert.equal(noHave.dictionaryReview,'pending');

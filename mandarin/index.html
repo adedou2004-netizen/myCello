@@ -145,7 +145,7 @@ dialog::backdrop{background:#0008}
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="./capture-core.js?v=lesson-words1"></script>
-<script src="./admin/core.js"></script>
+<script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
@@ -495,8 +495,13 @@ function openAddWordDialog(){
   updateAddWordMatches();
   $("#addWordDialog").showModal();
 }
+function lessonSearchPinyin(pinyin){
+  const normalized=CaptureCore.normalize(pinyin);
+  // Some reading tools spell the syllable-final r as a separate, unmarked er.
+  return AdminCore.pinyinKey(normalized.replace(/([\s'’-]+)er5?$/iu,"$1r5"));
+}
 function wordSearchReading(pinyin){
-  return AdminCore.pinyinKey(pinyin)||CaptureCore.normalize(pinyin).toLowerCase();
+  return lessonSearchPinyin(pinyin)||CaptureCore.normalize(pinyin).toLowerCase();
 }
 function hasExplicitTones(query){
   return /[1-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/iu.test(query.normalize("NFC"))&&Boolean(AdminCore.pinyinKey(query));
@@ -511,11 +516,16 @@ function findLessonWords(query){
   const savedReadings=new Set(db.entries.map(lessonWordKey));
   const savedIds=new Set(db.entries.map(word=>word.id));
   const words=[...db.entries,...lessonLookupEntries.filter(word=>!savedIds.has(word.id)&&!savedReadings.has(lessonWordKey(word)))];
-  return AdminCore.search(words.map(word=>({
+  const rawMatches=new Set(AdminCore.search(words.map(word=>({
     word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning
-  })),query)
-    .filter(({word})=>!explicitTone||wordSearchReading(word.pinyin).startsWith(reading))
-    .map(({word})=>{
+  })),query).map(({word})=>word.id));
+  const isPinyin=Boolean(lessonSearchPinyin(query));
+  return words.filter(word=>{
+    const pinyin=wordSearchReading(word.pinyin);
+    const exactReading=isPinyin&&reading===(explicitTone?pinyin:pinyin.replace(/[1-5]/g,""));
+    return exactReading||(rawMatches.has(word.id)&&(!explicitTone||pinyin.startsWith(reading)));
+  })
+    .map(word=>{
       const pinyin=wordSearchReading(word.pinyin);
       const glosses=String(word.meaning||"").toLowerCase().split(/[,;/]/).map(gloss=>gloss.trim());
       const exact=query===word.simplified||query===word.traditional||glosses.includes(meaning)||
@@ -554,7 +564,7 @@ function searchFullLessonDictionary(query,request){
         showFullDictionaryResults({request:addWordRequest,unavailable:true});
       };
     }
-    addWordWorker.postMessage({query,request,pinyinKey:AdminCore.pinyinKey(query),explicitTone:hasExplicitTones(query)});
+    addWordWorker.postMessage({query,request,pinyinKey:lessonSearchPinyin(query),explicitTone:hasExplicitTones(query)});
   }catch{
     showFullDictionaryResults({request,unavailable:true});
   }

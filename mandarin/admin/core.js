@@ -32,7 +32,8 @@
           const part = chunk.slice(at, end);
           if (/[1-5]./.test(part)) continue;
           const base = fold(part);
-          if (!syllables.has(base)) continue;
+          const rhoticSuffix=base==="r"&&end===chunk.length&&(at>0||results.length>0)&&!/[1-4]$/.test(part);
+          if (!syllables.has(base) && !rhoticSuffix) continue;
           const tones = [...part]
             .filter((c) => marks.includes(c))
             .map((c) => (marks.indexOf(c) % 4) + 1);
