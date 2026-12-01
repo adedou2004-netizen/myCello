@@ -141,7 +141,7 @@ function words() {
   wordPage = Math.min(wordPage, count - 1);
   const visible = list.slice(wordPage * size, (wordPage + 1) * size);
   $("content").innerHTML =
-    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="reconcileCards">Reconcile Vocabulary Cards</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
+    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="reconcileCards">Reconcile Vocabulary Cards</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr data-entry-row="${esc(e.id)}" style="cursor:pointer" class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
   pager("wordPager", wordPage, count, i => { wordPage = i; words(); });
   $("search").oninput = (e) => {
     const position = e.target.selectionStart;
@@ -159,6 +159,7 @@ function words() {
         words();
       }),
   );
+  document.querySelectorAll("[data-entry-row]").forEach(row => { row.onclick = event => { if(event.target.closest("input,button")) return; selected=row.dataset.entryRow; words(); }; });
   document.querySelectorAll("[data-word]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -169,6 +170,7 @@ function words() {
   document.querySelectorAll("[data-check]").forEach(
     (b) =>
       (b.onchange = () => {
+        selected = b.dataset.check;
         b.checked
           ? checked.add(b.dataset.check)
           : checked.delete(b.dataset.check);
@@ -320,7 +322,7 @@ function details() {
   };
   const linked = selected ? cardsFor(selected).slice().sort((a,b) => Number(b.review_status === "approved") - Number(a.review_status === "approved")) : [];
   $("details").innerHTML =
-    `<div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><h2>${selected ? "Word Details" : "Add Word"}</h2><div class="detail-tabs"><button id="showFields" type="button">Word details</button><button id="showCard" type="button" ${selected ? "" : "disabled"}>Vocabulary cards (${linked.length})</button><button id="openStudio" type="button" ${selected ? "" : "disabled"}>Create / Edit Card</button></div><form id="wordForm"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French (optional)<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label><label>Type<select name="entry_type">${["character", "expression", "radical", "sentence"].map((t) => `<option ${e.entry_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>HSK (optional)<input name="hsk_level" type="number" min="1" value="${esc(e.hsk_level)}"></label><label>Notes<textarea name="admin_notes">${esc(e.admin_notes)}</textarea></label><button class="primary">Save Word</button></form><section id="linkedCards" hidden><div id="linkedChoice"></div><img id="linkedImage" class="linked-image" alt="Attached vocabulary card" hidden><p id="linkedStatus" role="status"></p><button id="approveLinked" hidden>Approve card</button></section>`;
+    `<div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><h2>${selected ? "Word Details" : "Add Word"}</h2><div class="row"><button id="openStudio" type="button" ${selected ? "" : "disabled"}>Create / Edit Card</button></div><form id="wordForm"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French (optional)<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label><label>Type<select name="entry_type">${["character", "expression", "radical", "sentence"].map((t) => `<option ${e.entry_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>HSK (optional)<input name="hsk_level" type="number" min="1" value="${esc(e.hsk_level)}"></label><label>Notes<textarea name="admin_notes">${esc(e.admin_notes)}</textarea></label><button class="primary">Save Word Locally</button></form><section id="linkedCards" style="margin-top:16px;border-top:1px solid #ddd;padding-top:12px"><h2>Vocabulary card</h2><div class="row"><button id="chooseExisting" type="button" ${selected ? "" : "disabled"}>Choose existing card</button></div><div id="linkedChoice"></div><img id="linkedImage" class="linked-image" alt="Attached vocabulary card" hidden><p id="linkedStatus" role="status"></p><button id="approveLinked" class="primary" hidden>Save &amp; Approve in Supabase</button></section>`;
   let previewRequest = 0;
   async function showLinked(index) {
     const request = ++previewRequest;
@@ -360,7 +362,7 @@ function details() {
       await image.decode();
       if (!current()) return;
       image.hidden = false;
-      $("approveLinked").hidden = card.review_status !== "pending";
+      $("approveLinked").hidden = !card.storage_bucket || !card.vocabulary_card_path || card.review_status === "rejected";
       recordResult("available", "Image available");
     } catch {
       recordResult("unavailable", "Image could not be loaded.");
@@ -370,11 +372,49 @@ function details() {
   }
   $("linkedChoice").innerHTML = linked.length ? `<select id="linkedSelect" aria-label="Attached vocabulary cards">${linked.map((card,i) => `<option value="${i}">${esc(card.review_status + " · " + (card.vocabulary_card_path || "Local card"))}</option>`).join("")}</select>` : "";
   if ($("linkedSelect")) $("linkedSelect").onchange = event => showLinked(+event.target.value);
-  function detailTab(cards) { $("wordForm").hidden = cards; $("linkedCards").hidden = !cards; $("showFields").classList.toggle("active", !cards); $("showCard").classList.toggle("active", cards); if(cards) showLinked($("linkedSelect") ? +$("linkedSelect").value : 0); }
-  $("approveLinked").onclick = act(async () => { const card=linked[+$("linkedSelect").value]; const n=structuredClone(data); n.cards.find(c=>c.id===card.id).review_status="approved"; await commit(n); words(); });
-  $("showFields").onclick = () => detailTab(false);
-  $("showCard").onclick = () => detailTab(true);
-  detailTab(!!linked.length);
+
+  async function approvePath(path, bucket) {
+    const form=$("wordForm");
+    if(!form.reportValidity())return;
+    const values=Object.fromEntries(new FormData(form));
+    A.numbered(values.pinyin);
+    const entryId=selected;
+    const response=await fetch("/api/approve-vocabulary-card",{method:"POST",headers:{"Content-Type":"application/json","If-Match":tag},body:JSON.stringify({entryId,path,bucket,values})});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    data=A.validate(result.data); tag=result.etag; inventory=A.cardInventory(data.objects);
+    selected=entryId; words(); message("Vocabulary entry and card saved · approved in Supabase.");
+  }
+  $("approveLinked").onclick=act(async()=>{
+    const card=linked[+$("linkedSelect").value];
+    if(card)await approvePath(card.vocabulary_card_path,card.storage_bucket);
+  });
+  $("chooseExisting").onclick=act(async()=>{
+    const response=await fetch("/api/vocabulary-card-gallery");
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    const dialog=document.createElement("dialog");
+    dialog.style.cssText="width:min(1050px,92vw);max-height:85vh;overflow:auto;padding:20px";
+    dialog.innerHTML='<h2>Choose vocabulary card</h2><p>For '+esc(e.hanzi+" · "+e.pinyin+" · "+e.meaning_en)+'</p><p>Choose an image, then explicitly approve it. Approval shares the card with the learning app.</p><div class="row"><input data-search placeholder="Search filenames or pinyin" aria-label="Search cards"><button data-close>Close</button></div><p data-count></p><div data-gallery style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px"></div>';
+    const input=dialog.querySelector("[data-search]"), gallery=dialog.querySelector("[data-gallery]");
+    const suggested=new Set(result.objects.filter(o=>A.cardFilenameMatches(o.name,e)).map(o=>o.name));
+    const sorted=result.objects.slice().sort((a,b)=>Number(suggested.has(b.name))-Number(suggested.has(a.name))||a.name.localeCompare(b.name));
+    function draw(){
+      const q=input.value.trim().toLowerCase(), shown=sorted.filter(o=>!q||o.name.toLowerCase().includes(q));
+      dialog.querySelector("[data-count]").textContent=shown.length+" images · suggested matches first";
+      gallery.replaceChildren();
+      for(const o of shown){
+        const button=document.createElement("button");button.type="button";button.style.cssText="white-space:normal;display:flex;flex-direction:column;gap:6px;align-items:center;overflow-wrap:anywhere;padding:8px";
+        const img=document.createElement("img");img.loading="lazy";img.alt=o.name;img.style.cssText="width:100%;height:150px;object-fit:contain";img.src="/api/vocabulary-card-preview?path="+encodeURIComponent(o.name);
+        const label=document.createElement("span");label.textContent=(suggested.has(o.name)?"Suggested · ":"")+o.name;button.append(img,label);
+        button.onclick=()=>{dialog.close();const image=$("linkedImage");image.src=img.src;image.hidden=false;$("linkedStatus").textContent="Selected: "+o.name+" · not yet saved";const approve=$("approveLinked");approve.hidden=false;approve.onclick=act(()=>approvePath(o.name,o.bucket_id));};
+        gallery.append(button);
+      }
+    }
+    input.oninput=draw;dialog.querySelector("[data-close]").onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    document.body.append(dialog);draw();dialog.showModal();input.focus();
+  });
+  showLinked(0);
   $("wordForm").onsubmit = async (event) => {
     event.preventDefault();
     try {

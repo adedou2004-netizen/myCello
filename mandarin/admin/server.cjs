@@ -227,6 +227,67 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
         try {return await sendStorageCard(res, fetchStorage, card.storage_bucket, card.vocabulary_card_path || "")}
         catch(error){if(error.status===404)return fail(502,"The matched card could not be loaded.");throw error}
       }
+
+      if (url.pathname === "/api/vocabulary-card-gallery" && req.method === "GET") {
+        const objects=await listCardObjects(fetchStorage,Core.CARD_BUCKET);
+        res.setHeader("Content-Type","application/json");
+        return res.end(JSON.stringify({objects}));
+      }
+      if (url.pathname === "/api/vocabulary-card-preview" && req.method === "GET") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return fail(403,"Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy","same-origin");
+        return await sendStorageCard(res,fetchStorage,Core.CARD_BUCKET,url.searchParams.get("path")||"");
+      }
+      if (url.pathname === "/api/approve-vocabulary-card" && req.method === "POST") {
+        let size=0; const chunks=[];
+        for await(const chunk of req){size+=chunk.length;if(size>65536)return fail(413,"Request too large.");chunks.push(chunk);}
+        const body=JSON.parse(Buffer.concat(chunks).toString());
+        const operation=queue.then(async()=>{
+          const raw=await fs.readFile(file,"utf8");
+          if(etag(raw)!==req.headers["if-match"])throw Object.assign(Error("Local data changed. Reload before saving."),{status:409});
+          const snapshot=Core.validate(JSON.parse(raw));
+          const entry=snapshot.entries.find(e=>e.id===body.entryId);
+          if(!entry||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entry.id))throw Error("Save an existing Supabase vocabulary entry first.");
+          const bucket=body.bucket, objectPath=body.path;
+          if(!CARD_BUCKETS.includes(bucket)||typeof objectPath!=="string"||!Core.imageType(objectPath)||objectPath.split("/").some(p=>!p||p==="."||p===".."||p.includes("\\")||p.includes(":")))throw Error("Invalid storage image path.");
+          const files=await listCardObjects(fetchStorage,bucket);
+          if(!files.some(o=>o.name===objectPath))throw Error("Image not found in Supabase storage.");
+          const values=body.values||{};
+          const fields={hanzi:Core.norm(values.hanzi),pinyin:Core.norm(values.pinyin),meaning_en:Core.norm(values.meaning_en),entry_type:values.entry_type,hsk_level:values.hsk_level?Number(values.hsk_level):null,admin_notes:Core.norm(values.admin_notes)};
+          if(!fields.hanzi||!fields.meaning_en||!["character","expression","radical","sentence"].includes(fields.entry_type)|| (fields.hsk_level!==null&&(!Number.isInteger(fields.hsk_level)||fields.hsk_level<1)))throw Error("Invalid vocabulary fields.");
+          Core.numbered(fields.pinyin);
+          const existing=await dictionaryRows(fetchStorage,"man_entries",{select:"*",id:"eq."+entry.id});
+          if(existing.length!==1)throw Error("This vocabulary entry does not exist in Supabase.");
+          if(fields.hanzi!==existing[0].hanzi||Core.pinyinKey(fields.pinyin)!==Core.pinyinKey(existing[0].pinyin))throw Error("Changing the Chinese or reading of an existing shared entry requires separate review.");
+          const owners=await dictionaryRows(fetchStorage,"vocabulary_cards",{select:"*",storage_bucket:"eq."+bucket,vocabulary_card_path:"eq."+objectPath});
+          if(owners.length>1||owners.some(c=>(c.entry_id&&c.entry_id!==entry.id)||c.subject_text!==fields.hanzi|| (c.pinyin&&Core.pinyinKey(c.pinyin)!==Core.pinyinKey(fields.pinyin))||c.review_status==="rejected"))throw Error("This image has a conflicting or rejected card association. Resolve it without overwriting the existing record.");
+          const old=owners[0];
+          const approved=await dictionaryRows(fetchStorage,"vocabulary_cards",{select:"*",entry_id:"eq."+entry.id,review_status:"eq.approved",is_shared:"eq.true"});
+          if(approved.some(c=>c.id!==old?.id))throw Error("This word already has a different approved shared card. Existing approved materials were preserved.");
+          async function mutate(table,method,filters,payload){
+            const endpoint=new URL(table,REST);endpoint.search=new URLSearchParams(filters).toString();
+            const response=await fetchStorage(endpoint.href,{method,headers:{"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(15000)});
+            if(!response.ok)throw Error("Supabase "+table+" save failed (HTTP "+response.status+").");
+            const rows=await response.json();if(!Array.isArray(rows)||rows.length!==1)throw Error("Supabase save did not return exactly one row.");
+            return rows[0];
+          }
+          const payload={entry_id:entry.id,subject_text:fields.hanzi,pinyin:fields.pinyin,storage_bucket:bucket,vocabulary_card_path:objectPath,review_status:"approved",is_shared:true};
+          const card=old?await mutate("vocabulary_cards","PATCH",{id:"eq."+old.id},payload):await mutate("vocabulary_cards","POST",{},{...payload,id:crypto.randomUUID(),subject_type:fields.entry_type,sense:fields.meaning_en});
+          try {
+            const changed=Object.entries(fields).some(([k,v])=>v!==existing[0][k]);
+            if(changed)await mutate("man_entries","PATCH",{id:"eq."+entry.id},{...fields,verification_status:"needs_review"});
+            Object.assign(entry,fields,{meaning_fr:Core.norm(values.meaning_fr)});
+            if(changed)entry.verification_status="needs_review";
+            const local=snapshot.cards.find(c=>c.id===card.id)||snapshot.cards.find(c=>c.storage_bucket===bucket&&c.vocabulary_card_path===objectPath);
+            if(local)Object.assign(local,card);else snapshot.cards.push(card);
+            snapshot.objects=snapshot.objects.filter(o=>o.bucket_id!==bucket).concat(files);
+            const nextTag=await write(snapshot,etag(raw));
+            return {data:snapshot,etag:nextTag};
+          }catch(error){throw Error("Card was approved in Supabase, but remaining entry/local save failed: "+error.message+". Reload and retry.");}
+        });
+        queue=operation.catch(()=>{});
+        const result=await operation;res.setHeader("Content-Type","application/json");return res.end(JSON.stringify(result));
+      }
       if (url.pathname === "/api/sync-cards" && req.method === "POST") {
         const [current, legacy] = await Promise.all(CARD_BUCKETS.map((bucket) => listCardObjects(fetchStorage, bucket)));
         const operation = queue.then(async () => {
