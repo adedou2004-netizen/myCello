@@ -28,7 +28,7 @@ test('startup shows the real review landing for overdue words and leaves navigat
 
 test('Review uses practice hints and navigation while grading the displayed due word',()=>{
  const entries=[
-  {id:'one',simplified:'一',pinyin:'yī'},
+  {id:'one',simplified:'上',pinyin:'shàng',meaning:'up',pronunciationHint:'chang (tone falls)'},
   {id:'two',simplified:'二',pinyin:'èr'},
   {id:'three',simplified:'三',pinyin:'sān'}
  ];
@@ -36,20 +36,33 @@ test('Review uses practice hints and navigation while grading the displayed due 
  const button=name=>a.$('app').querySelector(`[data-act="${name}"]`);
  try{
   a.$('startReview').click();
-  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('cardReading').hidden,true);
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),a.$('cardReading'));
   assert.deepEqual(Array.from(a.$('app').querySelectorAll('.tools button'),button=>button.textContent),[
    'English','Pinyin','Vocabulary Card','Hear','Record','Examples'
   ]);
   button('pinyin').click();
-  assert.equal(a.$('cardPinyin').hidden,false);
+  assert.equal(a.$('cardReading').hidden,false);
+  assert.equal(a.$('cardPinyin').textContent,'shàng');
+  assert.equal(a.$('cardSoundHint').textContent,'chang (tone falls)');
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),null);
+  assert.equal(button('pinyin').getAttribute('aria-expanded'),'true');
+  button('pinyin').click();
+  assert.equal(a.$('cardReading').hidden,true);
+  assert.equal(button('pinyin').getAttribute('aria-expanded'),'false');
   a.$('reviewNext').click();
-  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('cardReading').hidden,true);
   assert.equal(a.run('study'),'two');
+  button('pinyin').click();
+  assert.equal(a.$('cardSoundHint').textContent,'er');
   a.$('reviewPrevious').click();
   assert.equal(a.run('study'),'one');
   a.$('reviewPinyinPractice').click();
-  assert.equal(a.$('cardPinyin').textContent,'yī');
+  assert.equal(a.$('cardPinyin').textContent,'shàng');
   assert.equal(a.$('cardCharacter').hidden,true);
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),a.$('cardCharacter'));
+  button('character').click();
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),null);
   a.w.Math.random=()=>0;
   a.$('shuffleReview').click();
   assert.equal(a.run('study'),'two');
@@ -193,19 +206,19 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
   a.w.document.querySelector('[data-lesson="L1"]').click();
   a.$('startPractice').click();
   assert.equal(a.$('app').querySelector('.glyph').textContent,'一');
-  assert.equal(a.$('cardPinyin').hidden,true);
-  assert.equal(a.$('cardSoundHint').hidden,true);
+  assert.equal(a.$('cardReading').hidden,true);
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),a.$('cardReading'));
   assert.deepEqual(Array.from(a.$('app').querySelectorAll('.tools button'),button=>button.textContent),[
    'English','Pinyin','Vocabulary Card','Hear','Record','Examples'
   ]);
   action('pinyin').click();
-  assert.equal(a.$('cardPinyin').hidden,false);
+  assert.equal(a.$('cardReading').hidden,false);
   assert.equal(a.$('cardPinyin').textContent,'yī');
   a.$('lessonNext').click();
-  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('cardReading').hidden,true);
   a.$('lessonPinyinPractice').click();
   assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
-  assert.equal(a.$('cardPinyin').hidden,false);
+  assert.equal(a.$('cardReading'),null);
   assert.equal(a.$('cardPinyin').textContent,'èr');
   assert.equal(a.$('cardCharacter').hidden,true);
   action('character').click();
@@ -217,7 +230,7 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
   assert.equal(a.$('cardCharacter').hidden,true);
   assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
   a.$('lessonPinyinPractice').click();
-  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.$('cardReading').hidden,true);
   assert.equal(a.$('cardCharacter'),null);
  }finally{a.dom.window.close()}
 });
@@ -558,9 +571,9 @@ test('an edited pronunciation hint overrides the built-in hint in lesson practic
   a.$('dictSave').click();
   a.run("openLesson('L1')");
   a.$('startPractice').click();
-  assert.equal(a.$('cardSoundHint').hidden,true);
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),a.$('cardReading'));
   a.$('app').querySelector('[data-act="pinyin"]').click();
-  assert.equal(a.$('cardSoundHint').hidden,false);
+  assert.equal(a.$('cardSoundHint').closest('[hidden]'),null);
   assert.equal(a.$('cardSoundHint').textContent,'ee (high and steady)');
   assert.equal(a.$('cardPinyin').textContent,'yī');
  }finally{a.dom.window.close()}

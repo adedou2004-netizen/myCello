@@ -22,6 +22,7 @@ main{padding:12px 14px}
 .trad{text-align:center;color:var(--muted);font-size:16px;margin-top:2px}
 .py{text-align:center;font-size:32px;font-weight:800;margin-top:4px}
 .fr{text-align:center;color:var(--blue);font-weight:800;margin-top:2px;font-size:15px}
+.pronunciation-hint{color:#075985;overflow-wrap:anywhere}
 .mean{text-align:center;font-size:20px;font-weight:800;margin:8px 0;color:#58A700}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row.center{justify-content:center}
 button,input,select,textarea{font:inherit}
@@ -334,14 +335,16 @@ function card(e, actions, practiceMode=null){
   const glyph=`<div class="glyph" lang="zh-Hans">${escapeHTML(e.simplified)}</div>`;
   const hanzi=practiceMode?`<div class="practice-glyph" style="--glyph-length:${Math.max(1,[...e.simplified].length)}">${glyph}</div>${trad}`:glyph+trad;
   const reading=e.pinyin||(practiceMode==="pinyin"?"Pinyin unavailable":"");
-  const pinyin=`<div class="py" lang="zh-Latn" id="cardPinyin" ${practiceMode==="character"?"hidden":""}>${escapeHTML(reading)}</div>`;
-  const character=practiceMode==="pinyin"?`<div id="cardCharacter" hidden>${hanzi}</div>`:hanzi;
+  const pinyin=`<div class="py" lang="zh-Latn" id="cardPinyin">${escapeHTML(reading)}</div>`;
   const pronunciationHint=displaySound(e);
-  const sound=pronunciationHint?`<div class="fr" id="cardSoundHint" ${practiceMode?"hidden":""}>${escapeHTML(pronunciationHint)}</div>`:"";
-  const hint=practiceMode==="character"?'<button type="button" data-act="pinyin" aria-controls="cardPinyin" aria-expanded="false">Pinyin</button>':
+  const sound=pronunciationHint?`<div class="fr pronunciation-hint">Pronunciation hint · <span id="cardSoundHint">${escapeHTML(pronunciationHint)}</span></div>`:"";
+  const prompt=practiceMode==="pinyin"
+    ? `${pinyin}<div id="cardCharacter" hidden>${hanzi}${sound}</div>`
+    : `${hanzi}<div id="cardReading" ${practiceMode==="character"?"hidden":""}>${pinyin}${sound}</div>`;
+  const hint=practiceMode==="character"?'<button type="button" data-act="pinyin" aria-controls="cardReading" aria-expanded="false">Pinyin</button>':
     practiceMode==="pinyin"?'<button type="button" data-act="character" aria-controls="cardCharacter" aria-expanded="false">Character</button>':"";
   const examples=`<button data-act="examples">Examples${ex.length?" "+ex.length:""}</button>`;
-  return `<div class="card">${practiceMode==="pinyin"?pinyin+character:character+pinyin}${sound}
+  return `<div class="card">${prompt}
     <div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div>
     <div class="tools"><button data-act="english">English</button>${hint}<button data-act="vocabularyCard">Vocabulary Card</button>
     ${practiceMode?"":examples}<button data-act="hear">Hear</button><button data-act="compare">Record</button>${practiceMode?examples:""}</div>
@@ -999,8 +1002,6 @@ function bindCard(e){
     if(act==="pinyin"||act==="character"){
       const answer=document.getElementById(b.getAttribute("aria-controls"));
       answer.hidden=!answer.hidden;
-      const sound=$("#cardSoundHint");
-      if(sound)sound.hidden=answer.hidden;
       b.setAttribute("aria-expanded",String(!answer.hidden));
     }
     if(act==="examples"||act==="vocabularyCard") showHint(act,e);
