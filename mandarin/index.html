@@ -173,6 +173,7 @@ dialog::backdrop{background:#0008}
   <h2 id="palacePinTitle">Choose a word for this pin</h2>
   <label for="palaceWordSearch">Search Chinese, pinyin, or English</label>
   <input id="palaceWordSearch" type="search" autocapitalize="none" autocomplete="off" spellcheck="false">
+  <p id="palaceWordCount" class="muted" role="status"></p>
   <div id="palaceWordResults" class="palace-word-results"></div>
   <button id="palacePinCancel" type="button">Cancel</button>
 </dialog>
@@ -1330,7 +1331,7 @@ else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Capture → Backup and recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
 <script src="./capture.js?v=lesson-words1"></script>
-<script src="./palaces.js?v=pinmove1"></script>
+<script src="./palaces.js?v=pincount1"></script>
 </body>
 </html>
 

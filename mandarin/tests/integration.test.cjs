@@ -689,8 +689,14 @@ test('Palaces create a photo-backed room, link the chosen reading, and persist m
   assert.equal(a.$('palacePhoto').alt,'Living Room');
 
   a.$('palaceAdd').click();
+  const available=a.$('palaceWordResults').querySelectorAll('button').length;
+  assert.ok(available>30);
+  assert.equal(a.$('palaceWordCount').textContent,`${available} words available`);
   a.$('palaceWordSearch').value='hang2';
   a.$('palaceWordSearch').dispatchEvent(new a.w.Event('input'));
+  const matched=a.$('palaceWordResults').querySelectorAll('button').length;
+  assert.ok(matched>0&&matched<available);
+  assert.equal(a.$('palaceWordCount').textContent,`${matched} ${matched===1?'match':'matches'} · ${available} words available`);
   assert.match(a.$('palaceWordResults').textContent,/háng/);
   assert.doesNotMatch(a.$('palaceWordResults').textContent,/xíng/);
   a.$('palaceWordResults').querySelector('button').click();

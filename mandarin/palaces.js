@@ -343,11 +343,15 @@ function openPalacePinDialog(){
   const dialog = $("#palacePinDialog"), search = $("#palaceWordSearch"), results = $("#palaceWordResults");
   const words = [...db.entries,...courseEntries.filter(word => !db.entries.some(item => item.id === word.id))];
   const searchable = words.map(word => ({word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning}));
+  const available = `${words.length} ${words.length===1 ? "word" : "words"} available`;
   function updateResults(){
     const query = search.value.trim();
     const key = query && AdminCore.pinyinKey(query);
     const matching = new Set(AdminCore.search(searchable,query));
-    results.replaceChildren(...searchable.filter(item => matching.has(item) || (key && AdminCore.pinyinKey(item.pinyin) === key)).slice(0,30).map(({word}) => {
+    const matches = searchable.filter(item => matching.has(item) || (key && AdminCore.pinyinKey(item.pinyin) === key));
+    const count = matches.length;
+    $("#palaceWordCount").textContent = query ? `${count} ${count===1 ? "match" : "matches"} · ${available}` : available;
+    results.replaceChildren(...matches.map(({word}) => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = [word.simplified,word.pinyin,word.meaning].filter(Boolean).join(" · ");
@@ -358,6 +362,7 @@ function openPalacePinDialog(){
       };
       return button;
     }));
+    results.scrollTop = 0;
     if(!results.childElementCount) results.textContent = "No matching words.";
   }
   search.value = "";
