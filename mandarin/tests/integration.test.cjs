@@ -536,7 +536,9 @@ test('correcting Chinese text updates lesson practice while preserving its saved
   a.w.document.querySelector('nav [data-tab="lessons"]').click();
   a.w.document.querySelector('[data-lesson="easy"]').click();
   a.$('startPractice').click();
-  assert.equal(a.$('app').querySelector('.glyph').textContent,'星期五下午');
+  const glyph=a.$('app').querySelector('.glyph');
+  assert.equal(glyph.textContent,'星期五下午');
+  assert.equal(glyph.parentElement.style.getPropertyValue('--glyph-length'),'5');
  }finally{a.dom.window.close()}
 });
 
