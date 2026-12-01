@@ -785,20 +785,29 @@ function openDictionaryEntry(id){
   const e=entry(id);if(!e)return;
   $("#title").textContent="Dictionary review";
   $("#subtitle").textContent="Check your saved word and its source.";
-  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button>`+card(e,'')+`<div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictFrench">French meaning (optional)</label><input id="dictFrench" value="${escapeHTML(e.meaning_fr||'')}"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
+  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictFrench">French meaning (optional)</label><input id="dictFrench" value="${escapeHTML(e.meaning_fr||'')}"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
   bindCard(e);
   $("#dictBack").onclick=()=>{study=null;select('library')};
   function commitReview(reviewed){
     try{
       const next=JSON.parse(JSON.stringify(db)),target=next.entries.find(x=>x.id===id);
       if(!target)throw Error('This word no longer exists.');
+      const simplified=CaptureCore.normalize($("#dictHanzi").value);
+      if(!CaptureCore.han(simplified))throw Error('Enter the Chinese word or phrase.');
       const py=$("#dictPinyin").value.trim(),meaning=$("#dictMeaning").value.trim(),fr=$("#dictFrench").value.trim();
       if(reviewed&&(!py||!meaning))throw Error('Add pinyin and an English meaning before marking reviewed.');
-      const changed=target.pinyin!==py||target.meaning!==meaning||target.meaning_fr!==fr;
-      Object.assign(target,{pinyin:py,meaning,meaning_fr:fr});
+      const changed=target.simplified!==simplified||target.pinyin!==py||target.meaning!==meaning||target.meaning_fr!==fr;
+      if(target.simplified!==simplified&&target.type!=="sentence"){
+        if(/^\p{Script=Han}$/u.test(simplified))target.type="character";
+        else if(target.type==="character")target.type="expression";
+      }
+      Object.assign(target,{simplified,pinyin:py,meaning,meaning_fr:fr});
       if(reviewed)target.dictionaryReview='reviewed';
       else if(changed)target.dictionaryReview='pending';
       captureCommit(next);
+      $("#dictHanzi").value=target.simplified;
+      $("#dictPreview").innerHTML=card(target,'');
+      bindCard(target);
       $("#dictStatus").textContent='Saved on this device. '+(CaptureCore.needsDictionaryReview(db,target)?'Still in Needs review.':'Marked reviewed.');
     }catch(error){$("#dictStatus").textContent='Not saved: '+error.message;}
   }

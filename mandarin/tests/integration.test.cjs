@@ -507,6 +507,39 @@ test('dictionary review recovers legacy captures and incomplete entries and refu
  assert.equal(a.w.document.querySelectorAll('[data-open]').length,2);
  a.run("openDictionaryEntry('missing')");a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));assert.match(a.$('dictStatus').textContent,/Not saved/);assert.notEqual(a.run("entry('missing').dictionaryReview"),'reviewed');a.dom.window.close();
 });
+test('correcting Chinese text updates lesson practice while preserving its saved record and source',()=>{
+ const state={
+  entries:[{id:'phrase',simplified:'星期五下午 Source: https://example.com',pinyin:'',meaning:'',type:'expression',srsEligible:true}],
+  lessons:[{id:'easy',title:'My Easy Lesson',items:['phrase']}],
+  reviews:{phrase:{next:123,strength:4,interval:5,streak:7}},
+  lessonPractice:{phrase:{passes:3}},
+  examples:[{entryId:'phrase',surface:'星期五下午',source:'https://example.com'}],
+  palace:{}
+ };
+ const a=app(state,false);
+ try{
+  a.w.document.querySelector('nav [data-tab="library"]').click();
+  a.w.document.querySelector('[data-open="phrase"]').click();
+  assert.match(a.$('dictHanzi').value,/Source:/);
+  a.$('dictHanzi').value='Source: https://example.com';
+  a.$('dictSave').click();
+  assert.match(a.$('dictStatus').textContent,/Enter the Chinese/);
+  a.$('dictHanzi').value='星期五下午';
+  a.$('dictPinyin').value='xīngqīwǔ xiàwǔ';
+  a.$('dictMeaning').value='Friday afternoon';
+  a.$('dictSave').click();
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.equal(saved.entries[0].id,'phrase');
+  assert.equal(saved.entries[0].simplified,'星期五下午');
+  assert.equal(a.$('dictPreview').querySelector('.glyph').textContent,'星期五下午');
+  for(const key of ['lessons','reviews','lessonPractice','examples'])assert.deepEqual(saved[key],state[key]);
+  a.w.document.querySelector('nav [data-tab="lessons"]').click();
+  a.w.document.querySelector('[data-lesson="easy"]').click();
+  a.$('startPractice').click();
+  assert.equal(a.$('app').querySelector('.glyph').textContent,'星期五下午');
+ }finally{a.dom.window.close()}
+});
+
 test('failed dictionary review save preserves stored and in-memory entry',()=>{
  const a=app();a.run("openDictionaryEntry('s0')");const before=a.run('JSON.stringify(db)');const stored=a.w.localStorage.getItem('mandarinAppV2');
  a.$('dictMeaning').value='changed';a.w.Storage.prototype.setItem=function(){throw Error('Storage full');};a.$('dictSave').click();assert.match(a.$('dictStatus').textContent,/Not saved/);assert.equal(a.run('JSON.stringify(db)'),before);assert.equal(a.w.localStorage.getItem('mandarinAppV2'),stored);a.dom.window.close();
