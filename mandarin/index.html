@@ -147,7 +147,7 @@ dialog::backdrop{background:#0008}
 <dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="./capture-core.js?v=lesson-words1"></script>
+<script src="./capture-core.js?v=stable-pronunciation1"></script>
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
 <script>
@@ -227,15 +227,8 @@ function save(){
   if(localStorage.getItem(KEY)!==storageBaseline) throw Error("Dictionary changed in another tab. Reload before saving.");
   const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;persistLearning();
 }
-function french(py){
-  const m={ā:"a",á:"a",ǎ:"a",à:"a",ē:"e",é:"e",ě:"e",è:"e",ī:"i",í:"i",ǐ:"i",ì:"i",ō:"o",ó:"o",ǒ:"o",ò:"o",ū:"u",ú:"u",ǔ:"u",ù:"u",ǖ:"ü",ǘ:"ü",ǚ:"ü",ǜ:"ü"};
-  let s=[...String(py||"").toLowerCase()].map(c=>m[c]||c).join("").replace(/[^a-zü ]/g,"");
-  const exact={yi:"ii",wu:"ou",yu:"u",ge:"géè",shi:"shii",zhi:"djeu",chi:"tcheu",ri:"jeu",zi:"dzeu",ci:"tseu",si:"seu",hui:"houéï",xue:"su-é",xihuan:"çi-ONE",xiao:"ciaa"};
-  return s.split(/\s+/).filter(Boolean).map(w=>exact[w]||w.replace(/^zh/,"dj").replace(/^ch/,"tch").replace(/^sh/,"ch").replace(/^j/,"dts").replace(/^q/,"tchi").replace(/^x/,"s").replace(/^r/,"j")).join(" ");
-}
 function displaySound(e){
-  const preferred={"一":"ii","十":"shii","小":"ciaa","水":"chouii","院":"yienne","口":"KHOWL","木":"mou","土":"tOOOO","见":"tsien","说":"chouo","走":"dzoo"};
-  return e.pronunciationHint||preferred[e.simplified]||e.sound||french(e.pinyin);
+  return e.pronunciationHint||CaptureCore.defaultPronunciationHint(e);
 }
 function entry(id){
   const saved=db.entries.find(e=>e.id===id);
@@ -829,7 +822,7 @@ function openDictionaryEntry(id){
   const e=entry(id);if(!e)return;
   $("#title").textContent="Dictionary review";
   $("#subtitle").textContent="Check your saved word and its source.";
-  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Pronunciation hint</label><input id="dictPronunciationHint" value="${escapeHTML(displaySound(e))}" autocomplete="off" spellcheck="false"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
+  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" lang="zh-Latn" autocapitalize="none" autocomplete="off" spellcheck="false" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Pronunciation hint</label><input id="dictPronunciationHint" value="${escapeHTML(displaySound(e))}" autocomplete="off" spellcheck="false"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
   bindCard(e);
   $("#dictBack").onclick=()=>{study=null;select('library')};
   function commitReview(reviewed){
@@ -838,23 +831,28 @@ function openDictionaryEntry(id){
       if(!target)throw Error('This word no longer exists.');
       const simplified=CaptureCore.normalize($("#dictHanzi").value);
       if(!CaptureCore.han(simplified))throw Error('Enter the Chinese word or phrase.');
-      const py=$("#dictPinyin").value.trim(),meaning=$("#dictMeaning").value.trim();
+      const py=CaptureCore.normalize($("#dictPinyin").value),meaning=$("#dictMeaning").value.trim();
       const enteredHint=$("#dictPronunciationHint").value.trim();
       const savedHint=target.pronunciationHint||"";
       const pronunciationHint=enteredHint===displaySound(target)?savedHint:enteredHint;
       if(reviewed&&(!py||!meaning))throw Error('Add pinyin and an English meaning before marking reviewed.');
-      const changed=target.simplified!==simplified||target.pinyin!==py||target.meaning!==meaning||savedHint!==pronunciationHint;
+      const readingChanged=target.simplified!==simplified||target.pinyin!==py;
+      const changed=readingChanged||target.meaning!==meaning||savedHint!==pronunciationHint;
+      const previousDefault=CaptureCore.defaultPronunciationHint(target);
       if(target.simplified!==simplified&&target.type!=="sentence"){
         if(/^\p{Script=Han}$/u.test(simplified))target.type="character";
         else if(target.type==="character")target.type="expression";
       }
       Object.assign(target,{simplified,pinyin:py,meaning});
+      // Keep the existing default for older entries when their reading is edited.
+      if(readingChanged&&!target.sound)target.sound=previousDefault||CaptureCore.defaultPronunciationHint(target);
       if(pronunciationHint)target.pronunciationHint=pronunciationHint;
       else delete target.pronunciationHint;
       if(reviewed)target.dictionaryReview='reviewed';
       else if(changed)target.dictionaryReview='pending';
       captureCommit(next);
       $("#dictHanzi").value=target.simplified;
+      $("#dictPinyin").value=target.pinyin;
       $("#dictPronunciationHint").value=displaySound(target);
       $("#dictPreview").innerHTML=card(target,'');
       bindCard(target);

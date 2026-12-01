@@ -54,6 +54,16 @@
     if(!query) return [];
     return database.entries.filter(e=>normalize(e.simplified)===query||normalize(e.traditional)===query);
   }
+  function french(py){
+    const m={ā:"a",á:"a",ǎ:"a",à:"a",ē:"e",é:"e",ě:"e",è:"e",ī:"i",í:"i",ǐ:"i",ì:"i",ō:"o",ó:"o",ǒ:"o",ò:"o",ū:"u",ú:"u",ǔ:"u",ù:"u",ǖ:"ü",ǘ:"ü",ǚ:"ü",ǜ:"ü"};
+    let s=[...normalize(py).toLowerCase()].map(c=>m[c]||c).join("").replace(/[^a-zü ]/g,"");
+    const exact={yi:"ii",wu:"ou",yu:"u",ge:"géè",shi:"shii",zhi:"djeu",chi:"tcheu",ri:"jeu",zi:"dzeu",ci:"tseu",si:"seu",hui:"houéï",xue:"su-é",xihuan:"çi-ONE",xiao:"ciaa"};
+    return s.split(/\s+/).filter(Boolean).map(w=>exact[w]||w.replace(/^zh/,"dj").replace(/^ch/,"tch").replace(/^sh/,"ch").replace(/^j/,"dts").replace(/^q/,"tchi").replace(/^x/,"s").replace(/^r/,"j")).join(" ");
+  }
+  function defaultPronunciationHint(e){
+    const preferred={"一":"ii","十":"shii","小":"ciaa","水":"chouii","院":"yienne","口":"KHOWL","木":"mou","土":"tOOOO","见":"tsien","说":"chouo","走":"dzoo"};
+    return e.sound||preferred[e.simplified]||french(e.pinyin);
+  }
   function saveVocabulary(database,input,id){
     if(!input.verified) throw Error('Confirm the corrected text first.');
     const text=normalize(input.text),surface=normalize(input.surface),kind=input.kind;
@@ -74,6 +84,7 @@
     for(const [key,value] of [['pinyin',input.pinyin],['meaning',input.meaning],['meaning_fr',input.meaningFr]]){
       if(!normalize(target[key])&&normalize(value))target[key]=normalize(value);
     }
+    target.sound ||= defaultPronunciationHint(target);
     if(!existed||input.origin!=='lesson') target.dictionaryReview='pending';
     const lesson=next.lessons.find(l=>l.id===input.lessonId);
     if(input.lessonId&&!lesson) throw Error('That lesson no longer exists. Choose another.');
@@ -98,7 +109,7 @@
     if(entry.dictionaryReview)return entry.dictionaryReview!=='reviewed';
     return database.examples.some(x=>x.entryId===entry.id&&['photo','manual'].includes(x.sourceType));
   }
-  const api={normalize,han,chars,clamp,cropPixels,point,moveCrop,textScale,Session,validateDB,findEntries,saveVocabulary,practice,needsDictionaryReview};
+  const api={normalize,han,chars,clamp,cropPixels,point,moveCrop,textScale,Session,validateDB,findEntries,defaultPronunciationHint,saveVocabulary,practice,needsDictionaryReview};
   if(typeof module!=='undefined'&&module.exports) module.exports=api; else root.CaptureCore=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 

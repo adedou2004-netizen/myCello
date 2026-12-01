@@ -357,6 +357,7 @@ test('Add Word searches both dictionaries by pinyin and English and links the ch
   assert.match(search('Gao1 xing4')[0],/高兴gāoxìng · happy/);
   assert.match(search('Happy')[0],/高兴gāoxìng · happy/);
   a.$('addWordSubmit').click();
+  assert.equal(a.run("byText('高兴').sound"),'gaoxing');
 
   a.$('addWord').click();
   assert.match(search('tomorrow')[0],/明天míngtiān · tomorrow/);
@@ -551,7 +552,7 @@ test('existing pinyin and meaning remain protected while missing French can be c
 test('capture saves personal entry, opens exact word, and persists dictionary review independently of SRS',async()=>{
  const a=app();manual(a,'九月');a.run('captureSetSelection(0,2)');a.$('capPinyin').value='jiǔyuè';a.$('capMeaning').value='September';a.$('capMeaningFr').value='septembre';a.$('capSave').click();await tick();
  assert.match(a.$('capStatus').textContent,/Saved on this device/);
- const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));const e=saved.entries.find(x=>x.simplified==='九月');assert.equal(e.dictionaryReview,'pending');
+ const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));const e=saved.entries.find(x=>x.simplified==='九月');assert.equal(e.dictionaryReview,'pending');assert.equal(e.sound,'dtsiuyue');
  a.w.document.querySelector('#capSaved button').click();assert.equal(a.$('dictPinyin').value,'jiǔyuè');assert.match(a.$('app').textContent,/九月/);assert.equal(a.run('currentEntry().id'),e.id);
  assert.equal(a.$('dictPronunciationHint').value,a.run('displaySound(currentEntry())'));
  a.$('dictPronunciationHint').value='djiou-yué';a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
@@ -577,6 +578,37 @@ test('an edited pronunciation hint overrides the built-in hint in lesson practic
   assert.equal(a.$('cardSoundHint').textContent,'ee (high and steady)');
   assert.equal(a.$('cardPinyin').textContent,'yī');
  }finally{a.dom.window.close()}
+});
+
+test('pinyin corrections preserve the original pronunciation hint and personal edits after reload',()=>{
+ const state={entries:[{id:'word',simplified:'行',pinyin:'xíng',meaning:'line'}],lessons:[],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ let b;
+ try{
+  a.run("openDictionaryEntry('word')");
+  assert.equal(a.$('dictPronunciationHint').value,'sing');
+  a.$('dictPinyin').value='háng';
+  a.$('dictSave').click();
+  assert.equal(a.$('cardPinyin').textContent,'háng');
+  assert.equal(a.$('cardSoundHint').textContent,'sing');
+  assert.equal(a.run("entry('word').sound"),'sing');
+
+  a.$('dictPronunciationHint').value='HAng';
+  a.$('dictSave').click();
+  assert.equal(a.$('cardPinyin').textContent,'háng');
+  a.$('dictPinyin').value='háng háng';
+  a.$('dictSave').click();
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.equal(saved.entries.length,1);
+  b=app(saved,false);
+  b.run("openDictionaryEntry('word')");
+  assert.equal(b.$('dictPinyin').value,'háng háng');
+  assert.equal(b.$('dictPronunciationHint').value,'HAng');
+  b.$('dictPronunciationHint').value='';
+  b.$('dictSave').click();
+  assert.equal(b.$('dictPronunciationHint').value,'sing');
+  assert.equal(b.$('dictPinyin').value,'háng háng');
+ }finally{a.dom.window.close();b?.dom.window.close()}
 });
 
 test('dictionary review recovers legacy captures and incomplete entries and refuses incomplete approval',()=>{
