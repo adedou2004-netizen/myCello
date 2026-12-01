@@ -173,7 +173,7 @@ for(let n=0;n<courseEntries.length;n+=10){
   const number=n/10+1, end=Math.min(courseEntries.length,n+10);
   courseLessons.push({id:"L"+number,title:"Lesson "+number+" · Characters "+(n+1)+"–"+end,kind:"course",source:"Mandarin 200",items:courseEntries.slice(n,end).map(e=>e.id)});
 }
-let tab=null, study=null, reviewOrder=[], reviewStarted=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
+let tab=null, study=null, reviewOrder=[], reviewStarted=false, reviewAt=0, reviewAnswered=0, reviewPinyinPractice=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
 let lessonTab="personal", activeLesson=null;
 let storageLoadError=null,storageBaseline=null;
 let db=load();
@@ -280,8 +280,10 @@ function shuffleOrder(order,previous){
 }
 function shuffleReview(){
   syncReviewOrder();
-  shuffleOrder(reviewOrder,reviewOrder[0]);
+  shuffleOrder(reviewOrder,reviewOrder[reviewAt]??reviewOrder[0]);
+  reviewAt=0;
   renderToday();
+  $("#shuffleReview").focus();
 }
 function monthDueCounts(year,month){
   const out={};
@@ -354,22 +356,60 @@ function showHint(kind,e){
   if(kind==="vocabularyCard") openVocabularyCard(e);
 }
 function currentEntry(){return study?entry(study):null}
+function practiceToolbar(back,shuffleId,pinyinId,length,pinyinPractice){
+  return `<div class="row lesson-controls">${back}<div class="row">
+    <button id="${shuffleId}" type="button" ${length<2?"disabled":""}>Shuffle</button>
+    <button id="${pinyinId}" type="button" class="${pinyinPractice?"on":""}" aria-pressed="${pinyinPractice}">Pinyin practice</button>
+    </div></div>`;
+}
+function practiceNavigation(prefix,index,length){
+  return `<div class="lesson-controls row">
+    <button id="${prefix}Previous" type="button" ${index===0?"disabled":""}>Previous</button>
+    <span>${index+1} of ${length}</span>
+    <button id="${prefix}Next" type="button" ${index===length-1?"disabled":""}>Next</button>
+    </div>`;
+}
 function renderToday(){
   const due=syncReviewOrder();
   if(!reviewStarted){
     study=null;
     $("#app").innerHTML=`<section class="card review-calendar" aria-label="Review calendar"><div id="dueCalendar" class="calendar"></div></section><div class="card review-summary"><strong>${due.length}</strong> due today</div><button id="startReview" class="primary review-start" type="button" ${due.length?"":"disabled"}>Start Review</button>`;
-    $("#startReview").onclick=()=>{reviewStarted=true;renderToday()};
+    $("#startReview").onclick=()=>{
+      reviewStarted=true;
+      reviewAt=0;
+      reviewAnswered=0;
+      reviewPinyinPractice=false;
+      renderToday();
+    };
     renderDueCalendar();
     return;
   }
-  study=reviewOrder[0]||null;
+  const remaining=reviewOrder.length;
+  reviewAt=remaining?reviewAt%remaining:0;
+  study=reviewOrder[reviewAt]||null;
   const e=study?entry(study):null;
-  $("#app").innerHTML=`<div class="row lesson-controls"><button id="reviewBack" type="button">← Review calendar</button><button id="shuffleReview" type="button" ${due.length<2?"disabled":""}>Shuffle</button></div>`+
-    (e?card(e,`<div class="answer"><button data-act="again">Again</button><button class="primary" data-act="good">Knew it</button></div><p class="muted">${reviewOrder.length} left</p>`):`<div class="card">You’re caught up for now.</div>`);
+  const toolbar=practiceToolbar('<button id="reviewBack" type="button">← Review calendar</button>',
+    "shuffleReview","reviewPinyinPractice",remaining,reviewPinyinPractice);
+  const total=reviewAnswered+remaining;
+  const progress=`<section class="card lesson-detail"><div class="lesson-progress">
+    <progress value="${reviewAnswered}" max="${total||1}" aria-label="Review progress"></progress>
+    <span>${reviewAnswered} of ${total} reviewed</span></div></section>`;
+  const actions=e?`<div class="answer"><button data-act="again">Again</button><button class="primary" data-act="good">Knew it · Next</button></div>
+    ${practiceNavigation("review",reviewAt,remaining)}`:"";
+  $("#app").innerHTML=toolbar+progress+(e?card(e,actions,reviewPinyinPractice?"pinyin":"character"):'<div class="card">You’re caught up for now.</div>');
   $("#reviewBack").onclick=()=>{reviewStarted=false;renderToday()};
   $("#shuffleReview").onclick=shuffleReview;
-  if(e) bindCard(e);
+  $("#reviewPinyinPractice").disabled=!e;
+  $("#reviewPinyinPractice").onclick=()=>{
+    reviewPinyinPractice=!reviewPinyinPractice;
+    renderToday();
+    $("#reviewPinyinPractice").focus();
+  };
+  if(e){
+    $("#reviewPrevious").onclick=()=>{reviewAt--;renderToday()};
+    $("#reviewNext").onclick=()=>{reviewAt++;renderToday()};
+    bindCard(e);
+  }
 }
 function isIncludedLesson(lesson){
   return lesson.kind==="course"||lesson.kind==="included";
@@ -477,10 +517,7 @@ function openLesson(id){
 }
 function renderLessonScreen(content,practicing=false){
   const back='<button id="backLessons" type="button">← Back to Lessons</button>';
-  const actions=practicing?`<div class="row lesson-controls">${back}<div class="row">
-    <button id="shuffleLesson" type="button" ${lessonPracticeOrder.length<2?"disabled":""}>Shuffle</button>
-    <button id="lessonPinyinPractice" type="button" class="${lessonPinyinPractice?"on":""}" aria-pressed="${lessonPinyinPractice}">Pinyin practice</button>
-    </div></div>`:back;
+  const actions=practicing?practiceToolbar(back,"shuffleLesson","lessonPinyinPractice",lessonPracticeOrder.length,lessonPinyinPractice):back;
   $("#app").innerHTML=actions+`<section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
   $("#backLessons").onclick=()=>select("lessons",lessonTab);
   if(!practicing)return;
@@ -743,7 +780,7 @@ function showLesson(){
   const items=lessonPracticeOrder;
   const included=isIncludedLesson(activeLesson);
   const e=entry(items[lessonAt]);
-  renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div><div class="lesson-controls row"><button id="lessonPrevious" type="button" ${lessonAt===0?"disabled":""}>Previous</button><span>${lessonAt+1} of ${items.length}</span><button id="lessonNext" type="button" ${lessonAt===items.length-1?"disabled":""}>Next</button></div>${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`,lessonPinyinPractice?"pinyin":"character"):'<p class="card">Lesson finished.</p>',true);
+  renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div>${practiceNavigation("lesson",lessonAt,items.length)}${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`,lessonPinyinPractice?"pinyin":"character"):'<p class="card">Lesson finished.</p>',true);
   if(!e) return;
   $("#lessonPrevious").onclick=()=>{lessonAt--;showLesson()};
   $("#lessonNext").onclick=()=>{lessonAt++;showLesson()};
@@ -958,7 +995,12 @@ function bindCard(e){
       b.setAttribute("aria-expanded",String(!answer.hidden));
     }
     if(act==="examples"||act==="vocabularyCard") showHint(act,e);
-    if(act==="again"||act==="good"){grade(e.id,act==="good"); reviewOrder=reviewOrder.filter(id=>id!==e.id); study=null; renderToday()}
+    if(act==="again"||act==="good"){
+      grade(e.id,act==="good");
+      reviewOrder=reviewOrder.filter(id=>id!==e.id);
+      reviewAnswered++;
+      renderToday();
+    }
     if(act==="lessonAgain"||act==="next") updateLessonWord(e,act==="next");
   });
 }

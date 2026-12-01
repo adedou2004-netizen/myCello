@@ -26,6 +26,51 @@ test('startup shows the real review landing for overdue words and leaves navigat
  }finally{a.dom.window.close()}
 });
 
+test('Review uses practice hints and navigation while grading the displayed due word',()=>{
+ const entries=[
+  {id:'one',simplified:'一',pinyin:'yī'},
+  {id:'two',simplified:'二',pinyin:'èr'},
+  {id:'three',simplified:'三',pinyin:'sān'}
+ ];
+ const a=app({entries,lessons:[],examples:[],palace:{},reviews:{}},false);
+ const button=name=>a.$('app').querySelector(`[data-act="${name}"]`);
+ try{
+  a.$('startReview').click();
+  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.deepEqual(Array.from(a.$('app').querySelectorAll('.tools button'),button=>button.textContent),[
+   'English','Pinyin','Vocabulary Card','Hear','Record','Examples'
+  ]);
+  button('pinyin').click();
+  assert.equal(a.$('cardPinyin').hidden,false);
+  a.$('reviewNext').click();
+  assert.equal(a.$('cardPinyin').hidden,true);
+  assert.equal(a.run('study'),'two');
+  a.$('reviewPrevious').click();
+  assert.equal(a.run('study'),'one');
+  a.$('reviewPinyinPractice').click();
+  assert.equal(a.$('cardPinyin').textContent,'yī');
+  assert.equal(a.$('cardCharacter').hidden,true);
+  a.w.Math.random=()=>0;
+  a.$('shuffleReview').click();
+  assert.equal(a.run('study'),'two');
+  assert.equal(a.$('cardCharacter').hidden,true);
+  a.$('reviewNext').click();
+  assert.equal(a.run('study'),'three');
+  button('good').click();
+  assert.ok(a.run('db.reviews.three.next>Date.now()'));
+  assert.equal(a.run('db.reviews.one'),undefined);
+  assert.match(a.$('app').querySelector('.lesson-progress').textContent,/1 of 3 reviewed/);
+  assert.equal(a.run('study'),'one');
+  assert.equal(a.$('cardCharacter').hidden,true);
+  button('again').click();
+  button('good').click();
+  assert.match(a.$('app').textContent,/caught up/);
+  assert.match(a.$('app').querySelector('.lesson-progress').textContent,/3 of 3 reviewed/);
+  a.$('reviewBack').click();
+  assert.ok(a.$('dueCalendar'));
+ }finally{a.dom.window.close()}
+});
+
 test('a preexisting personal library cannot hide or reorder the included course',()=>{
  const state={entries:[{id:'existing-one',simplified:'一',pinyin:'yī',srsEligible:false}],lessons:[{id:'personal',title:'Saved notes',kind:'book',items:['existing-one']}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);
