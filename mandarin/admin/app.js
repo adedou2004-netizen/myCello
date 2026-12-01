@@ -141,7 +141,7 @@ function words() {
   wordPage = Math.min(wordPage, count - 1);
   const visible = list.slice(wordPage * size, (wordPage + 1) * size);
   $("content").innerHTML =
-    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
+    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="reconcileCards">Reconcile Vocabulary Cards</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
   pager("wordPager", wordPage, count, i => { wordPage = i; words(); });
   $("search").oninput = (e) => {
     const position = e.target.selectionStart;
@@ -193,6 +193,42 @@ function words() {
       data = A.validate(result.data); inventory = A.cardInventory(data.objects); tag = result.etag; words();
       message(`${result.objects} images found · ${result.changed} links updated · ${result.report.filter(r=>r.status!=="linked").length} items need review.`);
     } finally { if ($("syncCards")) $("syncCards").disabled = false; }
+  });
+
+  $("reconcileCards").onclick = act(async () => {
+    const report = A.reconcile(data);
+    const dialog = document.createElement("dialog");
+    dialog.style.cssText = "width:min(1100px,90vw);max-height:85vh;overflow:auto;padding:24px";
+    const rows = report.filter(r => r.status !== "linked");
+    dialog.innerHTML = `<h2>Reconcile vocabulary cards</h2><p>${report.length} inventory results · ${report.length-rows.length} linked · ${rows.length} need attention.</p><p>Review proposed associations before saving. Existing approval statuses are preserved; new records are drafts. Changes are saved locally.</p><div class="row"><button data-save class="primary">Save selected associations</button><button data-close>Close</button></div><table><thead><tr><th>File / status</th><th>Vocabulary entry</th><th>Apply</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td>${esc(r.bucket+"/"+r.path)}<br><small>${esc(r.status)}</small>${r.cardId && r.status!=="file missing"?`<br><a href="/api/card-image?id=${encodeURIComponent(r.cardId)}" target="_blank" rel="noopener">Preview image</a>`:""}</td><td>${r.status==="file missing"?"Locate missing file in storage":`<select data-entry="${i}"><option value="">Choose word…</option>${data.entries.map(e=>`<option value="${esc(e.id)}" ${e.id===r.entryId?"selected":""}>${esc(e.hanzi+" · "+A.displayPinyin(e.pinyin)+" · "+e.meaning_en)}</option>`).join("")}</select>`}</td><td>${r.status==="file missing"?"":`<input type="checkbox" data-apply="${i}" aria-label="Apply association" ${["match available","path mismatch"].includes(r.status)?"checked":""}>`}</td></tr>`).join("")}</tbody></table>`;
+    document.body.append(dialog);
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+    dialog.querySelector("[data-save]").onclick=act(async()=>{
+      const next=structuredClone(data);
+      let changed=0;
+      for(const check of dialog.querySelectorAll("[data-apply]:checked")){
+        const i=Number(check.dataset.apply), row=rows[i];
+        const entry=next.entries.find(e=>e.id===dialog.querySelector('[data-entry="'+i+'"]').value);
+        if(!entry) throw Error("Select a vocabulary entry for "+row.path);
+        const owners=next.cards.filter(c=>c.storage_bucket===row.bucket&&c.vocabulary_card_path===row.path);
+        const card=next.cards.find(c=>c.id===row.cardId)|| (owners.length===1?owners[0]:null);
+        if(owners.length>1 || (owners.length && card!==owners[0])) throw Error("Conflicting card records: "+row.path);
+        if(card){
+          if(card.entry_id && card.entry_id!==entry.id) throw Error("Existing association cannot be reassigned here: "+row.path);
+          if(card.subject_text && card.subject_text!==entry.hanzi) throw Error("Character conflicts with existing card: "+row.path);
+          card.entry_id=entry.id;
+          card.storage_bucket=row.bucket;
+          card.vocabulary_card_path=row.path;
+        } else {
+          next.cards.push({id:crypto.randomUUID(),entry_id:entry.id,subject_text:entry.hanzi,pinyin:entry.pinyin,sense:row.sense||entry.meaning_en,storage_bucket:row.bucket,vocabulary_card_path:row.path,review_status:"pending",is_shared:false});
+        }
+        changed++;
+      }
+      await commit(next);
+      dialog.close(); words(); message(changed+" local card associations saved. Approval statuses preserved.");
+    });
+    dialog.showModal();
   });
   $("bulkReview").onclick = act(async () => {
     if (!checked.size) throw Error("Select words first.");
