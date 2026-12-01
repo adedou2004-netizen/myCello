@@ -159,29 +159,139 @@ function putPalacePhoto(id,name,image){
   showPalace(id);
 }
 
+const palaceStorage = SUPABASE_URL + "/storage/v1";
+const palaceGalleryPath = "/api/learner-palace-gallery";
+const palaceTemplateName = /^templates\/[^/\\:\x00]+\.(?:webp|png|jpe?g)$/i;
+
+async function listPalacePhotos(){
+  if(localCardServer){
+    const response = await fetch(palaceGalleryPath,{signal:AbortSignal.timeout(22000)});
+    if(!response.ok) throw Error("Could not open the local Supabase gallery.");
+    return response.json();
+  }
+  const photos = [];
+  for(let offset=0;;offset+=100){
+    const response = await fetch(palaceStorage+"/object/list/memory_palaces",{
+      method:"POST",
+      headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({prefix:"templates",limit:100,offset,sortBy:{column:"name",order:"asc"}}),
+      signal:AbortSignal.timeout(15000)
+    });
+    if(!response.ok) throw Error("Could not open the Supabase template gallery.");
+    const page = await response.json();
+    if(!Array.isArray(page)) throw Error("Supabase did not return a photo list.");
+    photos.push(...page.filter(item=>item.id).map(item=>"templates/"+item.name).filter(name=>palaceTemplateName.test(name)));
+    if(page.length<100) return photos;
+  }
+}
+
+function palaceSignedURL(value){
+  let url;
+  try{url = new URL(value.trim())}catch{}
+  if(!url || url.origin!==SUPABASE_URL || url.username || url.password ||
+    !url.pathname.startsWith("/storage/v1/object/sign/memory_palaces/") || !url.searchParams.get("token")){
+    throw Error("Paste a signed link for a photo in the memory_palaces bucket.");
+  }
+  return url.href;
+}
+
+async function fetchPalacePhoto(value,signed=false){
+  let url;
+  if(signed) url = palaceSignedURL(value);
+  else if(localCardServer) url = palaceGalleryPath+"?"+new URLSearchParams({image:value});
+  else {
+    if(!palaceTemplateName.test(value)) throw Error("Choose a photo from the Supabase gallery.");
+    url = palaceStorage+"/object/authenticated/memory_palaces/"+value.split("/").map(encodeURIComponent).join("/");
+  }
+  const response = await fetch(url,{
+    headers:!signed&&!localCardServer ? {apikey:SUPABASE_KEY} : {},
+    signal:AbortSignal.timeout(22000),
+    redirect:"error",
+    referrerPolicy:"no-referrer"
+  });
+  if(!response.ok) throw Error(signed ? "That photo link could not be opened. Check whether it has expired." : "Could not load that Supabase photo.");
+  return preparePalacePhoto(await response.blob());
+}
+
 function openPalacePhotoDialog(room){
   const dialog = $("#palacePhotoDialog"), form = $("#palacePhotoForm");
+  const source = $("#palacePhotoSource"), choices = $("#palaceGalleryPhoto");
+  const status = $("#palaceGalleryStatus"), preview = $("#palaceGalleryPreview");
   form.reset();
   $("#palacePhotoError").textContent = "";
   $("#palacePhotoTitle").textContent = room ? "Set palace photo" : "New memory palace";
   $("#palaceName").value = room?.name || "";
-  $("#palacePhotoSubmit").disabled = false;
+  $("#palacePhotoSubmit").disabled = source.disabled = choices.disabled = false;
   const job = palaceImport = {};
+  const current = () => palaceImport===job && dialog.open && tab==="palaces";
+  const galleryOpen = () => current() && source.value==="gallery";
+  let inventory, selection;
+  function updatePhotoPreview(){
+    preview.classList.add("hidden");
+    preview.removeAttribute("src");
+    if(!choices.value){selection=null;return}
+    const photo = selection = {name:choices.value,image:fetchPalacePhoto(choices.value)};
+    status.textContent = "Loading preview…";
+    photo.image.then(image=>{
+      if(!galleryOpen() || selection!==photo) return;
+      preview.src = image;
+      preview.alt = choices.selectedOptions[0].textContent;
+      preview.classList.remove("hidden");
+      status.textContent = "";
+    },error=>{
+      if(!galleryOpen() || selection!==photo) return;
+      selection = null;
+      status.textContent = error.message;
+    });
+  }
+  async function updatePhotoSource(){
+    $("#palacePhotoError").textContent = "";
+    $("#palaceDevicePhoto").classList.toggle("hidden",source.value!=="device");
+    $("#palaceGallery").classList.toggle("hidden",source.value!=="gallery");
+    $("#palaceSignedPhoto").classList.toggle("hidden",source.value!=="signed");
+    $("#palaceFile").disabled = source.value!=="device";
+    $("#palaceSignedURL").disabled = source.value!=="signed";
+    if(source.value!=="gallery") return;
+    choices.replaceChildren(new Option("Choose a photo",""));
+    preview.classList.add("hidden");
+    status.textContent = "Loading Supabase photos…";
+    try{
+      const photos = await (inventory ||= listPalacePhotos());
+      if(!galleryOpen()) return;
+      choices.replaceChildren(new Option("Choose a photo",""),...photos.map(path=>{
+        const label = path.split("/").at(-1).replace(/\.[^.]+$/,"").replace(/[_-]+/g," ");
+        return new Option(label[0]?.toUpperCase()+label.slice(1),path);
+      }));
+      status.textContent = photos.length ? "" : "No shared templates yet. Add standard photos to memory_palaces/templates in Supabase.";
+    }catch(error){
+      inventory = null;
+      if(galleryOpen()) status.textContent = error.message;
+    }
+  }
+  source.onchange = updatePhotoSource;
+  choices.onchange = updatePhotoPreview;
+  void updatePhotoSource();
   form.onsubmit = async event => {
     event.preventDefault();
     const name = $("#palaceName").value.trim();
-    $("#palacePhotoSubmit").disabled = true;
+    $("#palacePhotoSubmit").disabled = source.disabled = choices.disabled = true;
     try{
       if(!name) throw Error("Enter a name for this palace.");
-      const image = await preparePalacePhoto($("#palaceFile").files[0]);
-      if(palaceImport !== job || !dialog.open || tab !== "palaces") return;
+      let image;
+      if(source.value==="gallery"){
+        if(!choices.value) throw Error("Choose a Supabase photo.");
+        image = await (selection?.name===choices.value ? selection.image : fetchPalacePhoto(choices.value));
+      }else if(source.value==="signed"){
+        image = await fetchPalacePhoto($("#palaceSignedURL").value,true);
+      }else image = await preparePalacePhoto($("#palaceFile").files[0]);
+      if(!current()) return;
       dialog.close();
       putPalacePhoto(room?.id || captureId(),name,image);
       $("#palaceAdd").focus();
     }catch(error){
-      if(palaceImport !== job) return;
+      if(!current()) return;
       $("#palacePhotoError").textContent = error.message;
-      $("#palacePhotoSubmit").disabled = false;
+      $("#palacePhotoSubmit").disabled = source.disabled = choices.disabled = false;
     }
   };
   dialog.showModal();
@@ -311,4 +421,5 @@ function showPalaceCard(pin){
 }
 
 $("#palacePhotoCancel").onclick = () => {palaceImport = null;$("#palacePhotoDialog").close()};
+$("#palacePhotoDialog").addEventListener("close",()=>{$("#palaceSignedURL").value=""});
 $("#palacePinCancel").onclick = () => $("#palacePinDialog").close();

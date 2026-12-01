@@ -757,3 +757,71 @@ test('local Palaces loads the private Home image through the admin server endpoi
   assert.equal(JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].id,'home');
  }finally{a.dom.window.close()}
 });
+
+test('hosted Palaces lists shared Supabase templates, previews the selected photo, and saves it',async()=>{
+ const a=app(undefined,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  a.w.HTMLImageElement.prototype.decode=async()=>{};
+  const calls=[];
+  a.w.fetch=async (url,options)=>{
+   calls.push(url);
+   if(options.method==='POST'){
+    assert.equal(JSON.parse(options.body).prefix,'templates');
+    return {ok:true,json:async()=>[{id:'bedroom',name:'bedroom.webp'},{name:'nested'}]};
+   }
+   assert.match(url,/\/memory_palaces\/templates\/bedroom\.webp$/);
+   return {ok:true,blob:async()=>new a.w.Blob(['photo'],{type:'image/webp'})};
+  };
+  a.w.document.querySelector('[data-tab="palaces"]').click();
+  a.$('palaceNew').click();
+  const source=a.$('palacePhotoSource');
+  source.value='gallery';
+  source.dispatchEvent(new a.w.Event('change'));
+  await tick();
+  const choices=a.$('palaceGalleryPhoto');
+  assert.deepEqual([...choices.options].map(option=>option.value),['','templates/bedroom.webp']);
+  choices.value='templates/bedroom.webp';
+  choices.dispatchEvent(new a.w.Event('change'));
+  await tick();
+  assert.equal(a.$('palaceGalleryPreview').classList.contains('hidden'),false);
+  a.$('palaceName').value='Bedroom';
+  a.$('palacePhotoForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  await tick();
+  assert.equal(a.$('palacePhoto').alt,'Bedroom');
+  a.$('palaceSave').click();
+  assert.equal(JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].name,'Bedroom');
+  assert.equal(calls.length,2);
+  assert.throws(()=>a.run('palaceSignedURL("https://example.com/storage/v1/object/sign/memory_palaces/home.webp?token=x")'),/Paste a signed link/);
+  assert.match(a.run('palaceSignedURL(SUPABASE_URL+"/storage/v1/object/sign/memory_palaces/home.webp?token=abc")'),/home\.webp\?token=abc$/);
+ }finally{a.dom.window.close()}
+});
+
+test('hosted Home can import a private Supabase signed URL without persisting the URL',async()=>{
+ const a=app(undefined,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  a.w.HTMLImageElement.prototype.decode=async()=>{};
+  a.w.fetch=async (url,options)=>{
+   assert.match(url,/\/object\/sign\/memory_palaces\/home\.webp\?token=private-test$/);
+   assert.equal(options.referrerPolicy,'no-referrer');
+   return {ok:true,blob:async()=>new a.w.Blob(['photo'],{type:'image/webp'})};
+  };
+  a.w.document.querySelector('[data-tab="palaces"]').click();
+  a.$('palaceChoose').click();
+  const source=a.$('palacePhotoSource');
+  source.value='signed';
+  source.dispatchEvent(new a.w.Event('change'));
+  assert.equal(a.$('palaceFile').disabled,true);
+  a.$('palaceSignedURL').value=a.run('SUPABASE_URL')+'/storage/v1/object/sign/memory_palaces/home.webp?token=private-test';
+  a.$('palacePhotoForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  await tick();
+  assert.equal(a.$('palacePhoto').alt,'Home');
+  a.$('palaceSave').click();
+  const saved=a.w.localStorage.getItem('mandarinAppV2');
+  assert.doesNotMatch(saved,/private-test/);
+  assert.match(JSON.parse(saved).memoryPalaces[0].image,/^data:image\/webp;base64,/);
+ }finally{a.dom.window.close()}
+});

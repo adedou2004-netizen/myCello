@@ -50,13 +50,13 @@ async function storageRequest(fetchStorage, route, options = {}) {
     throw Object.assign(Error("Supabase Storage request failed (HTTP " + response.status + "). Check local credentials and permissions."), { status: 502 });
   return response;
 }
-async function listCardObjects(fetchStorage, bucket) {
+async function listCardObjects(fetchStorage, bucket, prefix = "") {
   const objects = [];
   for (let offset = 0; ; offset += 100) {
     const response = await storageRequest(fetchStorage, "/object/list/" + bucket, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prefix: "", limit: 100, offset, sortBy: { column: "name", order: "asc" } }),
+      body: JSON.stringify({ prefix, limit: 100, offset, sortBy: { column: "name", order: "asc" } }),
     });
     const batch = await response.json();
     if (!Array.isArray(batch)) throw Error("Invalid storage inventory.");
@@ -182,6 +182,28 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url, `http://${host}`);
+      if (url.pathname === "/api/learner-palace-gallery" && req.method === "GET") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        const image = url.searchParams.get("image");
+        if (image !== null) {
+          const parts = image.split("/");
+          const type = Core.imageType(image);
+          if (!type || !/^(?:templates\/)?[^/\\:\x00]+\.(?:webp|png|jpe?g)$/i.test(image))
+            return fail(400, "Invalid palace photo path.");
+          return await sendStorageImage(res, fetchStorage, "memory_palaces", parts, type);
+        }
+        const [privatePhotos, templates] = await Promise.all([
+          listCardObjects(fetchStorage, "memory_palaces"),
+          listCardObjects(fetchStorage, "memory_palaces", "templates")
+        ]);
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify([
+          ...privatePhotos.map(photo=>photo.name),
+          ...templates.map(photo=>"templates/"+photo.name)
+        ]));
+      }
       if (url.pathname === "/api/learner-palace-home" && req.method === "GET") {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
           return fail(403, "Same-origin access required.");

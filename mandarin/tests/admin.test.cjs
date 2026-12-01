@@ -565,3 +565,22 @@ test("local Home endpoint reads exactly the private palace photo and rejects cro
     assert.deepEqual(requests,[{url:"https://dbqrenlvinqheyjppxby.supabase.co/storage/v1/object/authenticated/memory_palaces/home.webp",method:undefined}]);
   }finally{await new Promise(resolve => server.close(resolve))}
 });
+
+test("local palace gallery lists private photos and templates, and proxies only valid image paths", async () => {
+  const server=createAdminServer(undefined,async (url,options)=>{
+    if(options.method==="POST"){
+      const prefix=JSON.parse(options.body).prefix;
+      return Response.json([{id:"photo",name:prefix?"bedroom.webp":"home.webp"},{name:"templates"}]);
+    }
+    assert.match(url,/\/memory_palaces\/home\.webp$/);
+    return new Response("home photo",{headers:{"content-type":"image/webp"}});
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  try{
+    const url="http://127.0.0.1:"+server.address().port+"/api/learner-palace-gallery";
+    assert.deepEqual(await (await fetch(url)).json(),["home.webp","templates/bedroom.webp"]);
+    assert.equal((await fetch(url+"?image=other%2Fhome.webp")).status,400);
+    assert.equal((await fetch(url,{headers:{"sec-fetch-site":"cross-site"}})).status,403);
+    assert.equal(await (await fetch(url+"?image=home.webp")).text(),"home photo");
+  }finally{await new Promise(resolve=>server.close(resolve))}
+});

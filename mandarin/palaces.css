@@ -30,3 +30,5 @@
 .palace-word-results{display:grid;gap:6px;max-height:45vh;overflow:auto;margin:10px 0}
 .palace-word-results button{text-align:left}
 #palacePinDialog{padding:clamp(16px,5vw,26px)}
+#palacePhotoForm select{margin-bottom:10px}
+#palaceGalleryPreview{display:block;width:100%;max-height:180px;object-fit:contain;border-radius:12px;background:#f4f4fa;margin:8px 0}

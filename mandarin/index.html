@@ -7,7 +7,7 @@
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css">
 <link rel="stylesheet" href="./lessons.css?v=lesson-forms1">
-<link rel="stylesheet" href="./palaces.css">
+<link rel="stylesheet" href="./palaces.css?v=gallery1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
 *{box-sizing:border-box}html,body{margin:0;height:100%}
@@ -148,7 +148,23 @@ dialog::backdrop{background:#0008}
   <form id="palacePhotoForm">
     <h2 id="palacePhotoTitle">New memory palace</h2>
     <label for="palaceName">Palace name</label><input id="palaceName" maxlength="80" required>
-    <label for="palaceFile">Photo</label><input id="palaceFile" type="file" accept="image/jpeg,image/png,image/webp" required>
+    <label for="palacePhotoSource">Photo source</label>
+    <select id="palacePhotoSource">
+      <option value="device">This device</option>
+      <option value="gallery">Supabase gallery</option>
+      <option value="signed">Private Supabase link</option>
+    </select>
+    <div id="palaceDevicePhoto"><label for="palaceFile">Photo</label><input id="palaceFile" type="file" accept="image/jpeg,image/png,image/webp"></div>
+    <div id="palaceGallery" class="hidden">
+      <label for="palaceGalleryPhoto">Choose a Supabase photo</label>
+      <select id="palaceGalleryPhoto"></select>
+      <p id="palaceGalleryStatus" class="muted" role="status"></p>
+      <img id="palaceGalleryPreview" class="hidden" alt="">
+    </div>
+    <div id="palaceSignedPhoto" class="hidden">
+      <label for="palaceSignedURL">Signed URL from Supabase Storage</label>
+      <input id="palaceSignedURL" type="url" autocomplete="off" spellcheck="false">
+    </div>
     <p id="palacePhotoError" role="alert"></p>
     <div class="row"><button id="palacePhotoCancel" type="button">Cancel</button><button id="palacePhotoSubmit" class="primary" type="submit">Use photo</button></div>
   </form>
@@ -1314,7 +1330,7 @@ else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Capture → Backup and recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
 <script src="./capture.js?v=lesson-words1"></script>
-<script src="./palaces.js"></script>
+<script src="./palaces.js?v=gallery1"></script>
 </body>
 </html>
 
