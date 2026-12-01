@@ -122,16 +122,19 @@ async function sendStorageCard(res, fetchStorage, bucket, objectPath) {
   const type = Core.imageType(objectPath);
   if (!CARD_BUCKETS.includes(bucket) || !type || parts.some(p=>!p||p==="."||p===".."||/[\\:\x00]/.test(p)))
     throw Object.assign(Error("The card has an unsupported storage path."), {status:502});
+  return sendStorageImage(res, fetchStorage, bucket, parts, type);
+}
+async function sendStorageImage(res, fetchStorage, bucket, parts, type) {
   const route = "/object/authenticated/" + bucket + "/" + parts.map(encodeURIComponent).join("/");
   const remote = await storageRequest(fetchStorage, route);
   const remoteType = remote.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (!remote.body || (remoteType && remoteType !== type && remoteType !== "application/octet-stream"))
-    throw Object.assign(Error("Storage did not return the expected card image."), {status:502});
+    throw Object.assign(Error("Storage did not return the expected image."), {status:502});
   const chunks = [];
   let size = 0;
   for await (const chunk of remote.body) {
     size += chunk.length;
-    if (size > MAX_IMAGE_SIZE) throw Object.assign(Error("Card image too large."), {status:413});
+    if (size > MAX_IMAGE_SIZE) throw Object.assign(Error("Image too large."), {status:413});
     chunks.push(chunk);
   }
   if (!size) throw Object.assign(Error("Storage returned an empty card image."), {status:502});
@@ -179,6 +182,12 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url, `http://${host}`);
+      if (url.pathname === "/api/learner-palace-home" && req.method === "GET") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        return await sendStorageImage(res, fetchStorage, "memory_palaces", ["home.webp"], "image/webp");
+      }
       if (url.pathname === "/api/learner-card" && req.method === "GET") {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
           return fail(403, "Same-origin access required.");

@@ -1,0 +1,314 @@
+// Personal palaces travel with the existing learning backup.
+const homePalace = {id:"home",name:"Home",image:"",pins:[]};
+const palaceImageType = /^image\/(png|jpeg|webp)$/i;
+let palaceDrafts = null, palaceBase = null, palaceRoomId = "home";
+let palacePinId = null, palacePlacement = null;
+let palaceImport = null;
+
+function savedPalaces(){
+  return Array.isArray(db.memoryPalaces) ? db.memoryPalaces : [];
+}
+
+function palaceRooms(){
+  const rooms = palaceDrafts || savedPalaces();
+  return rooms.some(room => room.id === homePalace.id) ? rooms : [homePalace, ...rooms];
+}
+
+function editPalaceRooms(){
+  if(!palaceDrafts){
+    palaceBase = JSON.stringify(savedPalaces());
+    palaceDrafts = JSON.parse(JSON.stringify(palaceRooms()));
+  }
+  return palaceDrafts;
+}
+
+function showPalace(id){
+  palaceRoomId = id;
+  palacePinId = null;
+  palacePlacement = null;
+  renderPalaces();
+}
+
+function renderPalaces(message = ""){
+  const rooms = palaceRooms();
+  const room = rooms.find(item => item.id === palaceRoomId) || rooms[0];
+  palaceRoomId = room.id;
+  const image = /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(room.image) ? room.image : "";
+  const pin = room.pins.find(item => item.id === palacePinId);
+  $("#app").innerHTML = `<div class="palace-toolbar">
+    <select id="palacePicker" aria-label="Memory palace">${rooms.map(item => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)}</option>`).join("")}</select>
+    <button id="palaceNew" type="button">＋ New</button>
+  </div>
+  ${image ? `<div id="palaceScene" class="palace-scene" aria-label="Palace photo" tabindex="-1">
+    <img id="palacePhoto" src="${image}" alt="${escapeHTML(room.name)}">
+    ${room.pins.map(item => {
+      const word = entry(item.wordId);
+      const text = word?.simplified || "？";
+      return `<button type="button" class="palace-pin" data-pin="${escapeHTML(item.id)}" aria-pressed="${item === pin}" aria-label="${escapeHTML([text,word?.pinyin].filter(Boolean).join(" "))}" style="--x:${palaceCoordinate(item.x)*100}%;--y:${palaceCoordinate(item.y)*100}%"><span lang="zh-Hans">${escapeHTML(text)}</span></button>`;
+    }).join("")}
+  </div>` : `<div class="card palace-empty">
+    <p>${localCardServer && room.id === "home" ? "Load the Home photo from Supabase or choose a photo from this device." : "Choose a photo for this palace."}</p>
+    <button id="palaceChoose" type="button">Choose photo</button>
+    ${localCardServer && room.id === "home" ? '<button id="palaceLoadHome" type="button">Load Home from Supabase</button>' : ""}
+  </div>`}
+  <div id="palaceCard"></div>
+  <div class="palace-actions">
+    <button id="palaceAdd" type="button" ${image ? "" : "disabled"}>⊕ Add</button>
+    <button id="palaceMove" type="button" ${pin ? "" : "disabled"}>✥ Move</button>
+    <button id="palaceRemove" type="button" ${pin ? "" : "disabled"}>Remove</button>
+  </div>
+  <button id="palaceSave" class="palace-save" type="button" ${palaceDrafts ? "" : "disabled"}>Save Palace</button>
+  <p id="palaceStatus" class="muted" role="status">${escapeHTML(message || (palaceDrafts ? "Unsaved changes" : ""))}</p>`;
+  $("#palacePicker").value = room.id;
+  $("#palacePicker").onchange = event => {showPalace(event.target.value);$("#palacePicker").focus()};
+  $("#palaceNew").onclick = () => openPalacePhotoDialog();
+  $("#palaceAdd").onclick = () => openPalacePinDialog();
+  $("#palaceMove").onclick = () => startPalacePlacement({pinId:palacePinId}, "Drag the pin or tap its new spot. With a keyboard, use the arrow keys and press Enter.");
+  $("#palaceRemove").onclick = () => {
+    const target = editPalaceRooms().find(item => item.id === room.id);
+    target.pins = target.pins.filter(item => item.id !== palacePinId);
+    palacePinId = null;
+    palacePlacement = null;
+    renderPalaces("Pin removed. Save Palace to keep the change.");
+    $("#palaceAdd").focus();
+  };
+  $("#palaceSave").onclick = savePalaceRooms;
+  if(image){
+    const scene = $("#palaceScene");
+    const placeAtPointer = event => {
+      const rect = scene.getBoundingClientRect();
+      if(rect.width && rect.height) placePalacePin((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
+    };
+    scene.onpointerdown = event => {
+      const button = event.target.closest("[data-pin]");
+      if(!button || button.dataset.pin !== palacePlacement?.pinId || !event.isPrimary || event.button !== 0) return;
+      scene.setPointerCapture(event.pointerId);
+      scene.onpointerup = up => {
+        scene.onpointerup = null;
+        if(palacePlacement && up.pointerId === event.pointerId) placeAtPointer(up);
+      };
+    };
+    scene.onpointercancel = () => {scene.onpointerup = null};
+    $("#palacePhoto").onerror = () => {
+      $("#palaceStatus").textContent = "This photo could not be opened.";
+      $("#palaceAdd").disabled = true;
+    };
+    scene.onclick = event => {
+      const button = event.target.closest("[data-pin]");
+      if(palacePlacement){
+        placeAtPointer(event);
+      }else if(button){
+        palacePinId = button.dataset.pin;
+        scene.querySelectorAll("[data-pin]").forEach(item => item.setAttribute("aria-pressed",String(item === button)));
+        $("#palaceMove").disabled = $("#palaceRemove").disabled = false;
+        showPalaceCard(room.pins.find(item => item.id === palacePinId));
+      }
+    };
+    scene.onkeydown = handlePalacePlacementKeys;
+  }else{
+    $("#palaceChoose").onclick = () => openPalacePhotoDialog(room);
+    if($("#palaceLoadHome")) $("#palaceLoadHome").onclick = loadHomePalace;
+  }
+}
+
+function palaceCoordinate(value){
+  return Number.isFinite(value) ? Math.min(1,Math.max(0,value)) : .5;
+}
+
+function savePalaceRooms(){
+  if(!palaceDrafts) return;
+  try{
+    if(palaceBase !== JSON.stringify(savedPalaces())) throw Error("The saved palaces changed. Reload before editing them again.");
+    captureCommit({...db,memoryPalaces:palaceDrafts.filter(room => room.image)});
+    palaceDrafts = palaceBase = null;
+    renderPalaces("Palace saved on this device.");
+  }catch(error){
+    $("#palaceStatus").textContent = "Palace not saved. " + (error.name === "QuotaExceededError" ? "This device’s storage is full." : error.message);
+  }
+}
+
+function palaceDataURL(blob){
+  return new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error("Could not read this photo."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function preparePalacePhoto(blob){
+  if(!blob?.size || !palaceImageType.test(blob.type)) throw Error("Choose a JPEG, PNG, or WebP photo.");
+  const url = await palaceDataURL(blob);
+  const image = new Image();
+  image.src = url;
+  await image.decode().catch(() => {throw Error("This photo could not be opened.")});
+  if(blob.size <= 420000) return url;
+  const size = Math.min(1,1200 / Math.max(image.naturalWidth,image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1,Math.round(image.naturalWidth*size));
+  canvas.height = Math.max(1,Math.round(image.naturalHeight*size));
+  canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL("image/jpeg",.78);
+}
+
+function putPalacePhoto(id,name,image){
+  const rooms = editPalaceRooms();
+  const room = rooms.find(item => item.id === id);
+  if(room) Object.assign(room,{name,image});
+  else rooms.push({id,name,image,pins:[]});
+  showPalace(id);
+}
+
+function openPalacePhotoDialog(room){
+  const dialog = $("#palacePhotoDialog"), form = $("#palacePhotoForm");
+  form.reset();
+  $("#palacePhotoError").textContent = "";
+  $("#palacePhotoTitle").textContent = room ? "Set palace photo" : "New memory palace";
+  $("#palaceName").value = room?.name || "";
+  $("#palacePhotoSubmit").disabled = false;
+  const job = palaceImport = {};
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const name = $("#palaceName").value.trim();
+    $("#palacePhotoSubmit").disabled = true;
+    try{
+      if(!name) throw Error("Enter a name for this palace.");
+      const image = await preparePalacePhoto($("#palaceFile").files[0]);
+      if(palaceImport !== job || !dialog.open || tab !== "palaces") return;
+      dialog.close();
+      putPalacePhoto(room?.id || captureId(),name,image);
+      $("#palaceAdd").focus();
+    }catch(error){
+      if(palaceImport !== job) return;
+      $("#palacePhotoError").textContent = error.message;
+      $("#palacePhotoSubmit").disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
+async function loadHomePalace(){
+  const button = $("#palaceLoadHome"), status = $("#palaceStatus");
+  button.disabled = true;
+  status.textContent = "Loading Home…";
+  try{
+    const response = await fetch("/api/learner-palace-home",{signal:AbortSignal.timeout(22000)});
+    if(!response.ok) throw Error("Could not load Home from the local Supabase connection. You can choose the photo instead.");
+    const image = await preparePalacePhoto(await response.blob());
+    if(button.isConnected) putPalacePhoto(homePalace.id,homePalace.name,image);
+  }catch(error){
+    if(!button.isConnected) return;
+    status.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
+function openPalacePinDialog(){
+  const dialog = $("#palacePinDialog"), search = $("#palaceWordSearch"), results = $("#palaceWordResults");
+  const words = [...db.entries,...courseEntries.filter(word => !db.entries.some(item => item.id === word.id))];
+  const searchable = words.map(word => ({word,hanzi:word.simplified,traditional_hanzi:word.traditional,pinyin:word.pinyin,meaning_en:word.meaning}));
+  function updateResults(){
+    const query = search.value.trim();
+    const key = query && AdminCore.pinyinKey(query);
+    const matching = new Set(AdminCore.search(searchable,query));
+    results.replaceChildren(...searchable.filter(item => matching.has(item) || (key && AdminCore.pinyinKey(item.pinyin) === key)).slice(0,30).map(({word}) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = [word.simplified,word.pinyin,word.meaning].filter(Boolean).join(" · ");
+      button.onclick = () => {
+        dialog.close();
+        const wordId = entry(word.id) ? word.id : "course:" + word.id.slice(1);
+        startPalacePlacement({wordId}, "Tap a spot on the photo or use the arrow keys, then press Enter.");
+      };
+      return button;
+    }));
+    if(!results.childElementCount) results.textContent = "No matching words.";
+  }
+  search.value = "";
+  search.oninput = updateResults;
+  updateResults();
+  dialog.showModal();
+  search.focus();
+}
+
+function startPalacePlacement(details,message){
+  const scene = $("#palaceScene");
+  const room = palaceRooms().find(item => item.id === palaceRoomId);
+  const pin = room.pins.find(item => item.id === details.pinId);
+  palacePlacement = {...details,x:pin?.x ?? .5,y:pin?.y ?? .5};
+  $("#palaceStatus").textContent = message;
+  $("#palaceCard").replaceChildren();
+  scene.querySelector(".palace-position")?.remove();
+  const marker = document.createElement("span");
+  marker.className = "palace-position";
+  marker.setAttribute("aria-hidden","true");
+  scene.append(marker);
+  positionPalaceMarker();
+  scene.focus();
+}
+
+function positionPalaceMarker(){
+  const marker = $("#palaceScene .palace-position");
+  marker.style.setProperty("--x",palaceCoordinate(palacePlacement.x)*100+"%");
+  marker.style.setProperty("--y",palaceCoordinate(palacePlacement.y)*100+"%");
+}
+
+function handlePalacePlacementKeys(event){
+  if(!palacePlacement || event.target !== event.currentTarget) return;
+  const move = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
+  if(move){
+    event.preventDefault();
+    palacePlacement.x = palaceCoordinate(palacePlacement.x + move[0]*.025);
+    palacePlacement.y = palaceCoordinate(palacePlacement.y + move[1]*.025);
+    positionPalaceMarker();
+  }else if(event.key === "Enter"){
+    event.preventDefault();
+    placePalacePin(palacePlacement.x,palacePlacement.y);
+  }else if(event.key === "Escape"){
+    palacePlacement = null;
+    renderPalaces();
+    $("#palaceAdd").focus();
+  }
+}
+
+function placePalacePin(x,y){
+  const room = editPalaceRooms().find(item => item.id === palaceRoomId);
+  const moving = room.pins.find(item => item.id === palacePlacement.pinId);
+  const position = {x:palaceCoordinate(x),y:palaceCoordinate(y)};
+  if(moving) Object.assign(moving,position);
+  else room.pins.push({id:captureId(),wordId:palacePlacement.wordId,...position});
+  palacePinId = moving?.id || room.pins.at(-1).id;
+  palacePlacement = null;
+  renderPalaces("Save Palace to keep the pin position.");
+  [...$("#palaceScene").querySelectorAll("[data-pin]")].find(button => button.dataset.pin === palacePinId)?.focus();
+}
+
+function showPalaceCard(pin){
+  const host = $("#palaceCard"), word = entry(pin.wordId);
+  if(!word){
+    host.textContent = "This word is no longer in your dictionary.";
+    return;
+  }
+  const example = examplesFor(word.id)[0];
+  host.innerHTML = `<section class="palace-card" aria-label="Vocabulary card">
+    <div class="palace-card-heading"><strong>Vocabulary card</strong><button type="button" aria-label="Close vocabulary card">×</button></div>
+    <div class="palace-word"><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong>
+    <div><b lang="zh-Latn">${escapeHTML(word.pinyin || "")}</b><p>${escapeHTML([word.meaning,word.meaning_fr].filter(Boolean).join(" · "))}</p></div></div>
+    <img class="palace-card-image hidden" alt="">
+    <p class="palace-card-note"></p><p class="palace-card-status muted" role="status"></p>
+    ${example ? `<div class="palace-example"><strong>Example</strong><br><span lang="zh-Hans">${escapeHTML(example.surface)}</span><br>${escapeHTML(example.pinyin || "")}<br>${escapeHTML(example.meaning || "")}</div>` : ""}
+  </section>`;
+  const panel = host.firstElementChild;
+  panel.querySelector("button").onclick = () => {
+    host.replaceChildren();
+    const button = $("#palaceScene [aria-pressed='true']");
+    button?.setAttribute("aria-pressed","false");
+    palacePinId = null;
+    $("#palaceMove").disabled = $("#palaceRemove").disabled = true;
+    button?.focus();
+  };
+  void openVocabularyCard(word,panel);
+}
+
+$("#palacePhotoCancel").onclick = () => {palaceImport = null;$("#palacePhotoDialog").close()};
+$("#palacePinCancel").onclick = () => $("#palacePinDialog").close();

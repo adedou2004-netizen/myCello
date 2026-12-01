@@ -6,7 +6,7 @@ function app(storage,openCapture=true,url="https://capture.test/"){
  const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
- const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));if(openCapture)run("select('capture')");
+ const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
  return {dom,w,$:id=>w.document.getElementById(id),run};
 }
 const manual=(a,text)=>{a.$('capManual').click();a.$('capText').value=text;a.$('capText').dispatchEvent(new a.w.Event('input'));a.$('capConfirm').click();};
@@ -666,4 +666,94 @@ test('review editing preserves lesson links, examples and existing SRS history; 
 test('dictionary review detects other-tab saves and navigation keeps lesson grading on lesson word',()=>{
  const a=app();a.run("openDictionaryEntry('s0')");a.w.localStorage.setItem('mandarinAppV2','{"newTab":true}');a.$('dictMeaning').value='changed';a.$('dictSave').click();assert.match(a.$('dictStatus').textContent,/another tab/);assert.equal(a.run("entry('s0').meaning"),'one');
  a.run("select('lessons');openLesson('L2')");a.$('startPractice').click();a.w.localStorage.removeItem('mandarinAppV2');a.run('storageBaseline=null');const id=a.run('activeLesson.items[0]');a.w.document.querySelector('[data-act="next"]').click();assert.equal(a.run(`db.lessonPractice['${id}'].passes`),1);assert.equal(a.run('db.lessonPractice.s0'),undefined);a.dom.window.close();
+});
+
+test('Palaces create a photo-backed room, link the chosen reading, and persist moved pins and removal',async()=>{
+ const state={entries:[{id:'walk',simplified:'行',pinyin:'xíng',meaning:'walk'},{id:'line',simplified:'行',pinyin:'háng',meaning:'line'}],lessons:[],examples:[],palace:{},reviews:{}};
+ const a=app(state,false);
+ let b;
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  a.w.HTMLImageElement.prototype.decode=async()=>{};
+  a.w.document.querySelector('[data-tab="palaces"]').click();
+  assert.equal(a.$('palacePicker').value,'home');
+  assert.equal(a.$('palaceLoadHome'),null);
+  a.$('palaceNew').click();
+  a.$('palaceName').value='Living Room';
+  Object.defineProperty(a.$('palaceFile'),'files',{value:[new a.w.File(['photo'],'room.webp',{type:'image/webp'})]});
+  a.$('palacePhotoForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  await tick();
+  const roomId=a.$('palacePicker').value;
+  assert.notEqual(roomId,'home');
+  assert.equal(a.$('palacePhoto').alt,'Living Room');
+
+  a.$('palaceAdd').click();
+  a.$('palaceWordSearch').value='hang2';
+  a.$('palaceWordSearch').dispatchEvent(new a.w.Event('input'));
+  assert.match(a.$('palaceWordResults').textContent,/háng/);
+  assert.doesNotMatch(a.$('palaceWordResults').textContent,/xíng/);
+  a.$('palaceWordResults').querySelector('button').click();
+  a.$('palaceScene').getBoundingClientRect=()=>({left:10,top:20,width:200,height:100});
+  a.$('palaceScene').dispatchEvent(new a.w.MouseEvent('click',{bubbles:true,clientX:60,clientY:80}));
+  assert.equal(a.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'25%');
+  a.$('palaceSave').click();
+  const first=JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].pins[0];
+  assert.deepEqual([first.wordId,first.x,first.y],['line',.25,.6]);
+
+  a.w.fetch=async url=>{
+   assert.match(url,/subject_text=eq\./);
+   return {ok:true,json:async()=>[{subject_type:'character',pinyin:'hang2',sense:'line',storage_bucket:null,vocabulary_card_path:a.run('AdminCore.BUNDLED_CARD')}]};
+  };
+  a.$('palaceScene').querySelector('[data-pin]').click();
+  assert.match(a.$('palaceCard').textContent,/háng/);
+  await tick();
+  assert.equal(a.$('memoryAidDlg').open,false);
+  const cardImage=a.$('palaceCard').querySelector('img');
+  assert.equal(cardImage.getAttribute('src'),'./memory-palace/hui.svg');
+  cardImage.dispatchEvent(new a.w.Event('load'));
+  assert.equal(cardImage.classList.contains('hidden'),false);
+  a.$('palaceMove').click();
+  a.$('palaceScene').dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'ArrowRight'}));
+  a.$('palaceScene').dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Enter'}));
+  a.$('palaceSave').click();
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.deepEqual(saved.memoryPalaces[0].pins[0],{...first,x:.275});
+  assert.deepEqual(saved.reviews,state.reviews);
+
+  b=app(saved,false);
+  b.w.document.querySelector('[data-tab="palaces"]').click();
+  b.$('palacePicker').value=roomId;
+  b.$('palacePicker').dispatchEvent(new b.w.Event('change'));
+  const pin=b.$('palaceScene').querySelector('[data-pin]');
+  assert.ok(Math.abs(parseFloat(pin.style.getPropertyValue('--x'))-27.5)<1e-9);
+  pin.click();
+  b.$('palaceMove').click();
+  const scene=b.$('palaceScene');
+  scene.getBoundingClientRect=()=>({left:0,top:0,width:100,height:200});
+  scene.setPointerCapture=id=>assert.equal(id,1);
+  scene.onpointerdown({target:pin,pointerId:1,isPrimary:true,button:0});
+  scene.onpointerup({pointerId:1,clientX:70,clientY:110});
+  assert.equal(b.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'70%');
+  b.$('palaceRemove').click();
+  b.$('palaceSave').click();
+  assert.deepEqual(JSON.parse(b.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].pins,[]);
+ }finally{a.dom.window.close();b?.dom.window.close()}
+});
+
+test('local Palaces loads the private Home image through the admin server endpoint',async()=>{
+ const a=app(undefined,false,'http://localhost:8080/mandarin/');
+ try{
+  a.w.HTMLImageElement.prototype.decode=async()=>{};
+  a.w.fetch=async path=>{
+   assert.equal(path,'/api/learner-palace-home');
+   return {ok:true,blob:async()=>new a.w.Blob(['house'],{type:'image/webp'})};
+  };
+  a.w.document.querySelector('[data-tab="palaces"]').click();
+  a.$('palaceLoadHome').click();
+  await tick();
+  assert.equal(a.$('palacePhoto').alt,'Home');
+  a.$('palaceSave').click();
+  assert.equal(JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].id,'home');
+ }finally{a.dom.window.close()}
 });

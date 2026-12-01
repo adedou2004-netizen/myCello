@@ -544,3 +544,24 @@ test("matching preserves tones even when search ignores them", () => {
   s.objects = [{ bucket_id: "man_vocabularyCard", name: "rest_xiu4.png" }];
   assert.equal(A.reconcile(s)[0].status, "needs review");
 });
+
+test("local Home endpoint reads exactly the private palace photo and rejects cross-site requests", async () => {
+  const requests = [];
+  const server = createAdminServer(undefined, async (url, options) => {
+    requests.push({url, method:options.method});
+    return new Response("home photo", {headers:{"content-type":"image/webp"}});
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  try{
+    const url = "http://127.0.0.1:" + server.address().port + "/api/learner-palace-home";
+    const rejected = await fetch(url,{headers:{origin:"https://example.com"}});
+    assert.equal(rejected.status,403);
+    assert.equal(requests.length,0);
+    const response = await fetch(url+"?path=other.webp");
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("content-type"),"image/webp");
+    assert.equal(response.headers.get("cross-origin-resource-policy"),"same-origin");
+    assert.equal(await response.text(),"home photo");
+    assert.deepEqual(requests,[{url:"https://dbqrenlvinqheyjppxby.supabase.co/storage/v1/object/authenticated/memory_palaces/home.webp",method:undefined}]);
+  }finally{await new Promise(resolve => server.close(resolve))}
+});
