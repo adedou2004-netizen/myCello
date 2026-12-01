@@ -630,6 +630,7 @@ test('correcting Chinese text updates lesson practice while preserving its saved
   a.w.document.querySelector('nav [data-tab="library"]').click();
   a.w.document.querySelector('[data-open="phrase"]').click();
   assert.match(a.$('dictHanzi').value,/Source:/);
+  assert.ok(a.$('dictPreview').querySelector('.card-glyph > .glyph'));
   a.$('dictHanzi').value='Source: https://example.com';
   a.$('dictSave').click();
   assert.match(a.$('dictStatus').textContent,/Enter the Chinese/);
@@ -640,12 +641,14 @@ test('correcting Chinese text updates lesson practice while preserving its saved
   const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
   assert.equal(saved.entries[0].id,'phrase');
   assert.equal(saved.entries[0].simplified,'星期五下午');
-  assert.equal(a.$('dictPreview').querySelector('.glyph').textContent,'星期五下午');
+  const preview=a.$('dictPreview').querySelector('.card-glyph > .glyph');
+  assert.equal(preview.textContent,'星期五下午');
+  assert.equal(preview.parentElement.style.getPropertyValue('--glyph-length'),'5');
   for(const key of ['lessons','reviews','lessonPractice','examples'])assert.deepEqual(saved[key],state[key]);
   a.w.document.querySelector('nav [data-tab="lessons"]').click();
   a.w.document.querySelector('[data-lesson="easy"]').click();
   a.$('startPractice').click();
-  const glyph=a.$('app').querySelector('.glyph');
+  const glyph=a.$('app').querySelector('.card-glyph > .glyph');
   assert.equal(glyph.textContent,'星期五下午');
   assert.equal(glyph.parentElement.style.getPropertyValue('--glyph-length'),'5');
  }finally{a.dom.window.close()}

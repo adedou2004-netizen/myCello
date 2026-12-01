@@ -17,8 +17,8 @@ h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em;text-align:cent
 main{padding:12px 14px}
 .card{background:#fff;border:2px solid #E5E5E5;border-radius:18px;padding:16px;margin:0 0 12px;box-shadow:0 2px 0 #E5E5E5}
 .glyph{font-size:clamp(96px,32vw,140px);line-height:1;text-align:center;font-family:"Noto Serif SC","Songti SC",serif;font-weight:600}
-.practice-glyph{container-type:inline-size}
-.practice-glyph .glyph{font-size:min(clamp(96px,32vw,140px),calc(95cqw / var(--glyph-length)));white-space:nowrap}
+.card-glyph{container-type:inline-size}
+.card-glyph .glyph{font-size:min(clamp(96px,32vw,140px),calc(95cqw / var(--glyph-length)));white-space:nowrap}
 .trad{text-align:center;color:var(--muted);font-size:16px;margin-top:2px}
 .py{text-align:center;font-size:32px;font-weight:800;margin-top:4px}
 .fr{text-align:center;color:var(--blue);font-weight:800;margin-top:2px;font-size:15px}
@@ -325,8 +325,7 @@ async function speak(text){
 function card(e, actions, practiceMode=null){
   const trad=e.traditional&&e.traditional!==e.simplified?`<div class="trad">Traditional ${escapeHTML(e.traditional)}</div>`:"";
   const ex=examplesFor(e.id);
-  const glyph=`<div class="glyph" lang="zh-Hans">${escapeHTML(e.simplified)}</div>`;
-  const hanzi=practiceMode?`<div class="practice-glyph" style="--glyph-length:${Math.max(1,[...e.simplified].length)}">${glyph}</div>${trad}`:glyph+trad;
+  const hanzi=`<div class="card-glyph" style="--glyph-length:${Math.max(1,[...e.simplified].length)}"><div class="glyph" lang="zh-Hans">${escapeHTML(e.simplified)}</div></div>${trad}`;
   const reading=e.pinyin||(practiceMode==="pinyin"?"Pinyin unavailable":"");
   const pinyin=`<div class="py" lang="zh-Latn" id="cardPinyin">${escapeHTML(reading)}</div>`;
   const pronunciationHint=displaySound(e);
