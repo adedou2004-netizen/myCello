@@ -194,7 +194,7 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
   a.$('startPractice').click();
   assert.equal(a.$('app').querySelector('.glyph').textContent,'一');
   assert.equal(a.$('cardPinyin').hidden,true);
-  assert.equal(a.$('app').querySelector('.fr'),null);
+  assert.equal(a.$('cardSoundHint').hidden,true);
   assert.deepEqual(Array.from(a.$('app').querySelectorAll('.tools button'),button=>button.textContent),[
    'English','Pinyin','Vocabulary Card','Hear','Record','Examples'
   ]);
@@ -536,17 +536,36 @@ test('existing pinyin and meaning remain protected while missing French can be c
 
 
 test('capture saves personal entry, opens exact word, and persists dictionary review independently of SRS',async()=>{
- const a=app();manual(a,'九月');a.run('captureSetSelection(0,2)');a.$('capPinyin').value='jiǔyuè';a.$('capMeaning').value='September';a.$('capSave').click();await tick();
+ const a=app();manual(a,'九月');a.run('captureSetSelection(0,2)');a.$('capPinyin').value='jiǔyuè';a.$('capMeaning').value='September';a.$('capMeaningFr').value='septembre';a.$('capSave').click();await tick();
  assert.match(a.$('capStatus').textContent,/Saved on this device/);
  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));const e=saved.entries.find(x=>x.simplified==='九月');assert.equal(e.dictionaryReview,'pending');
  a.w.document.querySelector('#capSaved button').click();assert.equal(a.$('dictPinyin').value,'jiǔyuè');assert.match(a.$('app').textContent,/九月/);assert.equal(a.run('currentEntry().id'),e.id);
- a.$('dictFrench').value='septembre';a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+ assert.equal(a.$('dictPronunciationHint').value,a.run('displaySound(currentEntry())'));
+ a.$('dictPronunciationHint').value='djiou-yué';a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
  assert.match(a.$('dictStatus').textContent,/Marked reviewed/);
  const after=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));assert.equal(after.entries.find(x=>x.id===e.id).meaning_fr,'septembre');assert.equal(after.entries.find(x=>x.id===e.id).srsEligible,false);assert.deepEqual(after.reviews,saved.reviews);
  const b=app(after);b.run("dictionaryFilter='pending';select('library')");assert.equal([...b.w.document.querySelectorAll('[data-open]')].some(x=>x.dataset.open===e.id),false);
- b.run(`openDictionaryEntry('${e.id}')`);assert.equal(b.$('dictMeaning').value,'September');assert.equal(b.$('dictFrench').value,'septembre');
+ b.run(`openDictionaryEntry('${e.id}')`);assert.equal(b.$('dictMeaning').value,'September');assert.equal(b.$('dictPronunciationHint').value,'djiou-yué');assert.equal(b.$('cardSoundHint').textContent,'djiou-yué');
+ b.$('dictPronunciationHint').value='';b.$('dictSave').click();assert.equal(b.run('currentEntry().pronunciationHint'),undefined);assert.notEqual(b.$('dictPronunciationHint').value,'djiou-yué');
  a.dom.window.close();b.dom.window.close();
 });
+test('an edited pronunciation hint overrides the built-in hint in lesson practice',()=>{
+ const a=app(undefined,false);
+ try{
+  a.run("openDictionaryEntry('s0')");
+  assert.equal(a.$('dictPronunciationHint').value,'ii');
+  a.$('dictPronunciationHint').value='ee (high and steady)';
+  a.$('dictSave').click();
+  a.run("openLesson('L1')");
+  a.$('startPractice').click();
+  assert.equal(a.$('cardSoundHint').hidden,true);
+  a.$('app').querySelector('[data-act="pinyin"]').click();
+  assert.equal(a.$('cardSoundHint').hidden,false);
+  assert.equal(a.$('cardSoundHint').textContent,'ee (high and steady)');
+  assert.equal(a.$('cardPinyin').textContent,'yī');
+ }finally{a.dom.window.close()}
+});
+
 test('dictionary review recovers legacy captures and incomplete entries and refuses incomplete approval',()=>{
  const a=app();a.run("db.entries.push({id:'legacy',simplified:'九月',pinyin:'jiǔyuè',meaning:'September',srsEligible:false},{id:'missing',simplified:'工作',pinyin:'',meaning:''});db.examples.push({entryId:'legacy',surface:'九月',sourceType:'manual'});dictionaryFilter='pending';select('library')");
  assert.equal(a.w.document.querySelectorAll('[data-open]').length,2);
