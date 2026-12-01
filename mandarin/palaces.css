@@ -13,8 +13,9 @@
 .palace-pin[aria-pressed="true"]{border-color:#0876bc;box-shadow:0 0 0 2px #fff;z-index:1}
 .palace-position{width:24px;height:24px;border:3px solid white;outline:2px solid #0876bc;border-radius:50%;z-index:2;pointer-events:none}
 .palace-actions button{flex:1;padding-inline:4px}
+.palace-actions button[aria-pressed="true"]{background:#dceaff;border-color:#0876bc;color:#103b67}
 .palace-actions button:disabled,.palace-save:disabled{opacity:.55}
-.palace-save{width:100%;background:#2e3489;color:white;border-color:#2e3489;box-shadow:none}
+.palace-save{width:100%;margin-bottom:14px;background:#2e3489;color:white;border-color:#2e3489;box-shadow:none}
 .palace-card{overflow:hidden;margin-bottom:12px;background:white;border:1px solid #d7d7e8;border-radius:14px;color:#171747}
 .palace-card-heading{display:flex;align-items:center;justify-content:space-between;padding-left:12px;background:#ededfc}
 .palace-card-heading button{box-shadow:none;border:0;background:transparent;padding:4px 12px;font-size:22px;min-width:44px}
