@@ -702,7 +702,7 @@ test('Palaces create a photo-backed room, link the chosen reading, and persist m
   a.$('palaceWordResults').querySelector('button').click();
   a.$('palaceScene').getBoundingClientRect=()=>({left:10,top:20,width:200,height:100});
   a.$('palaceScene').dispatchEvent(new a.w.MouseEvent('click',{bubbles:true,clientX:60,clientY:80}));
-  assert.equal(a.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'25%');
+  assert.equal(a.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'25cqw');
   a.$('palaceSave').click();
   const first=JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].pins[0];
   assert.deepEqual([first.wordId,first.x,first.y],['line',.25,.6]);
@@ -760,10 +760,10 @@ test('Palaces create a photo-backed room, link the chosen reading, and persist m
   b.$('palaceMove').click();
   scene.onpointerdown(pointer);
   scene.onpointermove({pointerId:1,clientX:70,clientY:110});
-  assert.equal(scene.querySelector('.palace-position').style.getPropertyValue('--x'),'70%');
+  assert.equal(scene.querySelector('.palace-position').style.getPropertyValue('--x'),'70cqw');
   scene.onpointerup({pointerId:1,clientX:70,clientY:110});
   assert.equal(b.$('palaceScene'),scene);
-  assert.equal(b.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'70%');
+  assert.equal(b.$('palaceScene').querySelector('[data-pin]').style.getPropertyValue('--x'),'70cqw');
   b.$('palaceRemove').click();
   b.$('palaceSave').click();
   assert.deepEqual(JSON.parse(b.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].pins,[]);

@@ -48,7 +48,7 @@ function renderPalaces(message = ""){
   <button id="palaceSave" class="palace-save" type="button" ${palaceDrafts ? "" : "disabled"}>Save Palace</button>
   ${image ? `<div id="palaceScene" class="palace-scene" aria-label="Palace photo" tabindex="-1">
     <img id="palacePhoto" src="${image}" alt="${escapeHTML(room.name)}">
-    ${room.pins.map(item => palacePinButton(item)).join("")}
+    <div class="palace-overlay">${room.pins.map(item => palacePinButton(item)).join("")}</div>
   </div>` : `<div class="card palace-empty">
     <p>${localCardServer && room.id === "home" ? "Load the Home photo from Supabase or choose a photo from this device." : "Choose a photo for this palace."}</p>
     <button id="palaceChoose" type="button">Choose photo</button>
@@ -375,7 +375,7 @@ function openPalacePinDialog(){
 function palacePinButton(item){
   const word = entry(item.wordId);
   const text = word?.simplified || "？";
-  return `<button type="button" class="palace-pin" data-pin="${escapeHTML(item.id)}" aria-pressed="${item.id===palacePinId}" aria-label="${escapeHTML([text,word?.pinyin].filter(Boolean).join(" "))}" style="--x:${palaceCoordinate(item.x)*100}%;--y:${palaceCoordinate(item.y)*100}%"><span lang="zh-Hans">${escapeHTML(text)}</span></button>`;
+  return `<button type="button" class="palace-pin" data-pin="${escapeHTML(item.id)}" aria-pressed="${item.id===palacePinId}" aria-label="${escapeHTML([text,word?.pinyin].filter(Boolean).join(" "))}" style="--x:${palaceCoordinate(item.x)*100}cqw;--y:${palaceCoordinate(item.y)*100}cqh"><span lang="zh-Hans">${escapeHTML(text)}</span></button>`;
 }
 
 function startPalacePlacement(details,message){
@@ -389,7 +389,7 @@ function startPalacePlacement(details,message){
   const marker = document.createElement("span");
   marker.className = "palace-position";
   marker.setAttribute("aria-hidden","true");
-  scene.append(marker);
+  scene.querySelector(".palace-overlay").append(marker);
   showPalacePosition(palacePlacement);
   scene.focus({preventScroll:true});
 }
@@ -408,8 +408,8 @@ function cancelPalacePlacement(){
 }
 
 function setPalacePosition(element,{x,y}){
-  element.style.setProperty("--x",palaceCoordinate(x)*100+"%");
-  element.style.setProperty("--y",palaceCoordinate(y)*100+"%");
+  element.style.setProperty("--x",palaceCoordinate(x)*100+"cqw");
+  element.style.setProperty("--y",palaceCoordinate(y)*100+"cqh");
 }
 
 function showPalacePosition(point){
@@ -446,7 +446,7 @@ function placePalacePin(x,y){
     room.pins.push(pin);
     palacePinId = pin.id;
     scene.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed","false");
-    scene.insertAdjacentHTML("beforeend",palacePinButton(pin));
+    scene.querySelector(".palace-overlay").insertAdjacentHTML("beforeend",palacePinButton(pin));
     $("#palaceCard").replaceChildren();
   }
   finishPalacePlacement();
