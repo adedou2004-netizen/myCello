@@ -348,3 +348,22 @@ td button.word { font-size: 26px; }
  .studio-layout { grid-template-columns:minmax(0,1fr); }
  .studio-layout.review-step { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Vocabulary manager: keep fields and card side by side on desktop. */
+.word-detail-header { display:flex; align-items:center; gap:12px; margin-bottom:8px; flex:none; }
+.word-detail-header h2 { margin:0 0 4px; }
+.word-card-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; flex:1; min-height:0; overflow:auto; }
+#details .word-card-columns form { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.word-card-columns h3 { margin:0 0 6px; font-size:16px; }
+#details .word-card-columns label { margin:3px 0; }
+#details .word-card-columns label input, #details .word-card-columns label select, #details .word-card-columns label textarea { display:block; margin-top:3px; }
+#details .word-card-columns #linkedCards { border-left:1px solid #dce3f0; padding-left:12px; min-width:0; }
+.card-preview-frame { display:grid; place-items:center; background:#f6f9ff; border:1px solid #d3def1; border-radius:10px; min-height:160px; height:clamp(160px,34dvh,440px); overflow:hidden; }
+.card-preview-frame .linked-image { width:100%; height:100%; max-height:100%; object-fit:contain; }
+.card-placeholder { text-align:center; padding:12px; color:#68748e; }
+.card-detail-controls { display:grid; gap:6px; }
+.word-detail-actions { display:flex; flex-wrap:wrap; gap:8px; padding-top:10px; margin-top:8px; border-top:1px solid #dce3f0; flex:none; }
+.word-detail-actions button { flex:1; }
+@media (min-width: 1200px) { .split.vocabulary-layout { grid-template-columns:minmax(360px, 0.85fr) minmax(0,1.35fr); } }
+@media (max-width: 1199px) and (min-width:851px) { .split.vocabulary-layout { grid-template-columns:minmax(300px,0.8fr) minmax(0,1.2fr); } }
+@media (max-width: 650px) { .word-card-columns { grid-template-columns:1fr; overflow:visible; } #details .word-card-columns #linkedCards { border-left:0; padding-left:0; } }
