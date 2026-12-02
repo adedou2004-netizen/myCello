@@ -112,6 +112,19 @@ td button.word { padding: 3px 0; border: 0; font-size: 19px; color: #141763; bac
 .word-summary p span { color: #43547e; }
 .hanzi { font-size: 42px; line-height: 1.14; overflow-wrap: anywhere; font-weight: 700; }
 .reading { color: #172caa; font-size: 20px; }
+.word-reading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.hear-word { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-color: transparent; background: transparent; color: #172caa; }
+.hear-word svg { width: 19px; height: 19px; }
+.word-lesson-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.word-lesson-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.lesson-catalog-tools { align-items: end; }
+.lesson-catalog-tools button { margin-bottom: 6px; }
+.lesson-table { overflow-x: auto; }
+.lesson-cover { display: block; max-width: 104px; max-height: 74px; object-fit: contain; border-radius: 8px; }
+#lessonEditor .lesson-cover { max-width: 180px; max-height: 120px; margin: 0 0 8px; }
+.lesson-editor-fields { display: grid; gap: 0 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.lesson-picker-results { max-height: 300px; overflow: auto; }
+#lessonEditor form > .row { margin-top: 10px; }
 .word-fields { display: grid; grid-template-columns: 1fr .6fr 1.35fr; gap: 7px; }
 .word-fields label, .translation-fields label, #hintForm > label { font-size: 13px; font-weight: bold; }
 .word-fields label > *, .translation-fields label > * { font-weight: normal; }

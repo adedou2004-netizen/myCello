@@ -6,7 +6,13 @@ function app(storage,openCapture=true,url="https://capture.test/"){
  const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
- const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
+ const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'shared-lessons.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
+ run(`const testUUID=(group,index)=>'00000000-0000-4000-8000-'+group+String(index).padStart(11,'0');
+ const testCatalog={lessons:courseLessons.map((lesson,index)=>({
+  id:testUUID('1',index+1),title:lesson.title,sort_order:index+1,published_at:'2026-01-01T00:00:00Z',
+  members:lesson.items.map((id,i)=>{const e=courseEntries[Number(id.slice(1))];const wordId=testUUID('2',Number(id.slice(1)));return {entry_id:wordId,position:i+1,word:{id:wordId,hanzi:e.simplified,pinyin:e.pinyin,meaning_en:e.meaning,entry_type:e.type}};})
+ }))};
+ setSharedCatalog(testCatalog); sharedFetchedAt=Date.now();`);
  return {dom,w,$:id=>w.document.getElementById(id),run};
 }
 const manual=(a,text)=>{a.$('capManual').click();a.$('capText').value=text;a.$('capText').dispatchEvent(new a.w.Event('input'));a.$('capConfirm').click();};
@@ -84,6 +90,74 @@ test('Review uses practice hints and navigation while grading the displayed due 
  }finally{a.dom.window.close()}
 });
 
+test('shared lesson audio resolves full and relative public bucket paths and rejects other storage',()=>{
+ const {audioUrl}=require('../shared-lessons.js');
+ const base='https://project.supabase.co', prefix=base+'/storage/v1/object/public/man_audio/';
+ assert.equal(audioUrl('dictionary/voice clip.ogg',base),prefix+'dictionary/voice%20clip.ogg');
+ assert.equal(audioUrl(prefix+'dictionary/voice%20clip.ogg',base),prefix+'dictionary/voice%20clip.ogg');
+ for(const path of ['https://example.com/voice.ogg',prefix+'file%2Fclip.ogg',prefix+'clip.ogg?query=yes',
+  base+'/storage/v1/object/authenticated/man_audio/voice.ogg','../other/voice.ogg',null]) assert.equal(audioUrl(path,base),null);
+});
+
+test('shared catalog sync preserves old backup progress and resumes after membership edits',async()=>{
+ const state={entries:[{id:'s0',simplified:'一',pinyin:'yī',meaning:'one',type:'character',source:'course',srsEligible:true,pronunciationHint:'custom'}],
+  lessons:[{id:'mine',kind:'book',title:'Private',items:['s0']}],examples:[{entryId:'s0',surface:'一个',meaning:'one item'}],
+  palace:{kept:['s0']},reviews:{s0:{next:9999999999999,strength:3,streak:4,fsrs:{due:'keep'}}},
+  lessonPractice:{s0:{passes:2,failures:1}}};
+ const a=app(state,false);
+ const runtime=()=>JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+ const catalog=JSON.parse(a.run('JSON.stringify({lessons:testCatalog.lessons.slice(0,1)})'));
+ const first=catalog.lessons[0], firstIds=first.members.map(row=>row.entry_id);
+ try{
+  a.w.fetch=async()=>({ok:true,json:async()=>catalog});
+  a.run("select('lessons','included')");
+  await a.run('refreshSharedLessons(true)');
+  assert.deepEqual(runtime(),state);
+  assert.equal(a.w.document.querySelector('[data-lesson]').dataset.lesson,first.id);
+  a.w.document.querySelector('[data-lesson]').click();
+  a.$('startPractice').click();
+  a.$('lessonPinyinPractice').click();
+  a.w.document.querySelector('[data-act="lessonAgain"]').click();
+  assert.deepEqual(runtime().reviews,state.reviews);
+  assert.deepEqual(runtime().lessons,state.lessons);
+  assert.deepEqual(runtime().examples,state.examples);
+  assert.deepEqual(runtime().palace,state.palace);
+  assert.equal(runtime().entries[0].pronunciationHint,'custom');
+  assert.equal(runtime().lessonPractice.s0.failures,2);
+  assert.equal(runtime().sharedLessonSessions[first.id].order.at(-1),firstIds[0]);
+  a.$('backLessons').click();
+  const cache=a.w.localStorage.getItem('mandarinPublishedLessonCatalogV1');
+  a.w.fetch=async()=>({ok:false});
+  await a.run('refreshSharedLessons(true)');
+  assert.equal(a.w.localStorage.getItem('mandarinPublishedLessonCatalogV1'),cache);
+  assert.match(a.$('app').textContent,/Showing the last loaded catalog/);
+  first.members=first.members.filter(row=>row.entry_id!==firstIds[1]);
+  first.members.push({...first.members[0],entry_id:'00000000-0000-4000-8000-300000000001',position:11,
+   word:{id:'00000000-0000-4000-8000-300000000001',hanzi:'手机',pinyin:'shǒujī',meaning_en:'mobile phone',entry_type:'expression'}});
+  a.w.fetch=async()=>({ok:true,json:async()=>catalog});
+  await a.run('refreshSharedLessons(true)');
+  a.w.document.querySelector('[data-lesson]').click();
+  a.$('startPractice').click();
+  assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
+  const session=runtime().sharedLessonSessions[first.id];
+  assert(!session.order.includes(firstIds[1]));
+  assert(session.order.includes(first.members.at(-1).entry_id));
+  assert.equal(runtime().lessonPractice[first.members.at(-1).entry_id],undefined);
+  const checkpoint=runtime();
+  a.$('backLessons').click();
+  a.w.fetch=async()=>({ok:true,json:async()=>({lessons:[]})});
+  await a.run('refreshSharedLessons(true)');
+  assert.match(a.$('app').textContent,/No published included lessons/);
+  assert.doesNotMatch(a.$('app').textContent,/Could not refresh/);
+  a.run("select('capture')");
+  for(const database of [state,checkpoint]){
+   const file=JSON.stringify({format:'myCello-backup',version:1,database});
+   await a.run(`captureImport({text:async()=>${JSON.stringify(file)}})`);
+   assert.deepEqual(runtime(),database);
+  }
+ }finally{a.dom.window.close()}
+});
+
 test('a preexisting personal library cannot hide or reorder the included course',()=>{
  const state={entries:[{id:'existing-one',simplified:'一',pinyin:'yī',srsEligible:false}],lessons:[{id:'personal',title:'Saved notes',kind:'book',items:['existing-one']}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);
@@ -130,12 +204,12 @@ test('Lessons always opens the landing from Quiz and practice, while Back keeps 
   a.$('backLessons').click();
   assertLanding();
   a.$('includedLessons').click();
-  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.w.document.querySelector('[data-lesson="00000000-0000-4000-8000-100000000001"]').click();
   a.$('startPractice').click();
   assert.equal(a.$('app').querySelector('.glyph').textContent,'一');
   a.$('backLessons').click();
   assert.equal(a.$('includedLessons').getAttribute('aria-pressed'),'true');
-  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.w.document.querySelector('[data-lesson="00000000-0000-4000-8000-100000000001"]').click();
   a.$('startPractice').click();
   go('lessons');
   assertLanding();
@@ -242,7 +316,7 @@ test('lesson Shuffle changes practice order without reordering saved words or gr
   assert.equal(a.$('shuffleLesson').disabled,true);
   a.$('backLessons').click();
   a.$('includedLessons').click();
-  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.w.document.querySelector('[data-lesson="00000000-0000-4000-8000-100000000001"]').click();
   a.$('startPractice').click();
   assert.equal(word(),'一');
   a.$('shuffleLesson').click();
@@ -256,7 +330,7 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
  const action=name=>a.$('app').querySelector(`[data-act="${name}"]`);
  try{
   a.$('includedLessons').click();
-  a.w.document.querySelector('[data-lesson="L1"]').click();
+  a.w.document.querySelector('[data-lesson="00000000-0000-4000-8000-100000000001"]').click();
   a.$('startPractice').click();
   assert.equal(a.$('app').querySelector('.glyph').textContent,'一');
   assert.equal(a.$('cardReading').hidden,true);
@@ -718,7 +792,7 @@ test('review editing preserves lesson links, examples and existing SRS history; 
 });
 test('dictionary review detects other-tab saves and navigation keeps lesson grading on lesson word',()=>{
  const a=app();a.run("openDictionaryEntry('s0')");a.w.localStorage.setItem('mandarinAppV2','{"newTab":true}');a.$('dictMeaning').value='changed';a.$('dictSave').click();assert.match(a.$('dictStatus').textContent,/another tab/);assert.equal(a.run("entry('s0').meaning"),'one');
- a.run("select('lessons');openLesson('L2')");a.$('startPractice').click();a.w.localStorage.removeItem('mandarinAppV2');a.run('storageBaseline=null');const id=a.run('activeLesson.items[0]');a.w.document.querySelector('[data-act="next"]').click();assert.equal(a.run(`db.lessonPractice['${id}'].passes`),1);assert.equal(a.run('db.lessonPractice.s0'),undefined);a.dom.window.close();
+ a.w.localStorage.removeItem('mandarinAppV2');a.run("storageBaseline=null;select('lessons');openLesson('L2')");a.$('startPractice').click();const id=a.run('entry(activeLesson.items[0]).id');a.w.document.querySelector('[data-act="next"]').click();assert.equal(a.run(`db.lessonPractice['${id}'].passes`),1);assert.equal(a.run('db.lessonPractice.s0'),undefined);a.dom.window.close();
 });
 
 test('Palaces create a photo-backed room, link the chosen reading, and persist moved pins and removal',async()=>{

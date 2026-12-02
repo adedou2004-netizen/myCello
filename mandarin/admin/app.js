@@ -23,6 +23,7 @@ let data,
   dashboardView = "catalog",
   detailView = "details",
   selectedCard = null,
+  dictionaryRefreshing = false,
   bulkOpen = false,
   query = "",
   checked = new Set(),
@@ -102,6 +103,38 @@ function hasInventoryImage(id) {
       (result === "available" || (result === undefined && A.cardImageAvailable(card, inventory)));
   });
 }
+function hasUnsavedWordChanges() {
+  const controls = document.querySelectorAll("#wordForm input, #wordForm select, #wordForm textarea, #hint");
+  return [...controls].some(control => {
+    const saved = control.tagName === "SELECT"
+      ? ([...control.options].find(option => option.defaultSelected) || control.options[0])?.value
+      : control.defaultValue;
+    return control.value !== (saved ?? "");
+  });
+}
+async function refreshSharedDictionary() {
+  if (dictionaryRefreshing) return;
+  if (hasUnsavedWordChanges()) throw Error("Save the open word or hint before refreshing. Your edits are still open.");
+  const startingTag = tag;
+  dictionaryRefreshing = true;
+  $("syncDictionary").disabled = true;
+  try {
+    const response = await fetch("/api/sync-dictionary", { method: "POST", headers: { "If-Match": startingTag } });
+    const result = await response.json();
+    if (response.status === 404 && result.error === "Not found.")
+      throw Error("This admin server is out of date. Open the updated connected admin server.");
+    if (!response.ok) throw Error(result.error);
+    if (tag !== startingTag) throw Error("Another save completed while refreshing. Reload to see the latest saved data.");
+    data = A.validate(result.data);
+    inventory = A.cardInventory(data.objects);
+    tag = result.etag;
+    if (page === "words" && !hasUnsavedWordChanges()) words();
+    message(`${result.sharedCount} shared words · ${result.added} added · ${result.updated} refreshed · ${result.retained} words with local edits kept.`);
+  } finally {
+    dictionaryRefreshing = false;
+    if ($("syncDictionary")) $("syncDictionary").disabled = false;
+  }
+}
 function setPage(p) {
   if (!data) return;
   page = p;
@@ -113,6 +146,7 @@ function render() {
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   $("heading").textContent = {
     words: "Local Administration",
+    lessons: "Included Lessons",
     transfer: "Import / Export",
     settings: "Settings",
   }[page];
@@ -120,7 +154,7 @@ function render() {
     page === "words"
       ? "Manage vocabulary, pronunciation profiles, and card review in one place."
       : "";
-  ({ words: words, transfer: transfer, settings: settings })[
+  ({ words: words, lessons: IncludedLessons.render, transfer: transfer, settings: settings })[
     page
   ]();
 }
@@ -191,6 +225,12 @@ function words() {
     </section><section class="panel" id="details"></section><section class="panel" id="linkedCards"></section>
     </div>`;
   $("vocabActions").ontoggle = event => { bulkOpen = event.target.open; };
+  const syncDictionary = document.createElement("button");
+  syncDictionary.id = "syncDictionary";
+  syncDictionary.textContent = "Refresh shared dictionary";
+  syncDictionary.disabled = dictionaryRefreshing;
+  syncDictionary.onclick = act(refreshSharedDictionary);
+  $("addWord").after(" ", syncDictionary);
   pager("wordPager", wordPage, count, i => { wordPage = i; words(); });
   $("search").oninput = (e) => {
     const position = e.target.selectionStart;
@@ -409,14 +449,19 @@ function details(list) {
   const linked = selected ? (dashboardView === "catalog"
     ? cardsFor(selected).sort((a, b) => Number(pending(b)) - Number(pending(a)))
     : reviewCards().filter(card => card.entry_id === selected)) : [];
-  const tabs = { details: "Details", components: "Components", examples: "Examples", audio: "Audio" };
+  const tabs = { details: "Details", components: "Components", examples: "Examples", lessons: "Lessons" };
   const components = data.components.filter(component => component.entry_id === selected);
-  const play = '<button type="button" data-play>Hear Mandarin</button>';
   $("details").innerHTML =
     `<h2>${selected ? "Word Details" : "Add Word"}</h2>
     ${selected ? `<nav class="detail-tabs" aria-label="Word information">${Object.entries(tabs).map(([id, label]) => `<button data-detail="${id}" aria-pressed="${detailView === id}">${label}</button>`).join("")}</nav>
     <div class="word-summary">${e.illustration && /^data:image\/(png|jpeg|webp);base64,/.test(e.illustration) ? `<img src="${esc(e.illustration)}" alt="">` : ""}
-      <div><div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><strong class="reading">${esc(A.displayPinyin(e.pinyin))}</strong><p>${esc(e.meaning_en)}${e.meaning_fr ? ` <span>· ${esc(e.meaning_fr)}</span>` : ""}</p></div>
+      <div><div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div>
+        <div class="word-reading"><strong class="reading" lang="zh-Latn">${esc(A.displayPinyin(e.pinyin))}</strong>
+          <button type="button" class="hear-word" data-play aria-label="Hear Mandarin" title="Hear Mandarin">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          </button>
+        </div><p>${esc(e.meaning_en)}${e.meaning_fr ? ` <span>· ${esc(e.meaning_fr)}</span>` : ""}</p>
+      </div>
       ${e.verification_status === "verified" ? '<span class="status verified">Verified</span>' : ""}
     </div>` : ""}
     <form id="wordForm" ${detailView !== "details" ? "hidden" : ""}>
@@ -433,7 +478,8 @@ function details(list) {
       return `<p><strong lang="zh-Hans">${esc(word.hanzi)}</strong> · ${esc(A.displayPinyin(word.pinyin))} · ${esc(word.meaning_en)}<br>${esc([component.role, component.explanation_en].filter(Boolean).join(" · "))}</p>`;
     }).join("") || "<p>No components recorded.</p>"}</section>` : ""}
     ${detailView === "examples" ? `<section><h3>Example sentence</h3>${e.example?.hanzi ? `<p lang="zh-Hans">${esc(e.example.hanzi)}</p><p>${esc(A.displayPinyin(e.example.pinyin))}</p><p>${esc(e.example.meaning)}</p>` : "<p>No example recorded.</p>"}</section>` : ""}
-    ${detailView === "audio" ? `<section><h3>Mandarin audio</h3><p>Play this word using your device’s Mandarin voice.</p>${play}</section>` : ""}`;
+    ${detailView === "lessons" ? '<section id="wordLessons" aria-label="Included lesson memberships"></section>' : ""}`;
+  if ($("wordLessons")) IncludedLessons.forWord($("wordLessons"), e.id);
   $("details").querySelectorAll("[data-detail]").forEach(button => {
     button.onclick = () => { detailView = button.dataset.detail; details(list); $("details").querySelector('[aria-pressed="true"]').focus(); };
   });

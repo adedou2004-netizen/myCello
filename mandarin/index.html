@@ -184,6 +184,7 @@ dialog::backdrop{background:#0008}
 <script src="./capture-core.js?v=lesson-again1"></script>
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
+<script src="./shared-lessons.js?v=shared-catalog2"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
 const SUPABASE_KEY="sb_publishable__twdY8fk0pZo7dU-BNDwWg_0-JQ1BjJ";
@@ -210,6 +211,9 @@ for(let n=0;n<courseEntries.length;n+=10){
 }
 let tab=null, study=null, reviewOrder=[], reviewStarted=false, reviewAt=0, reviewAnswered=0, reviewPinyinPractice=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
 let lessonTab="personal", activeLesson=null;
+const sharedPreview=["127.0.0.1","localhost"].includes(location.hostname)&&new URLSearchParams(location.search).get("sharedPreview")==="1";
+const sharedCacheKey="mandarinPublishedLessonCatalogV1";
+let sharedCatalog=null, sharedWords=new Map(), sharedMapping=null, sharedAliases={}, sharedFetch=null, sharedFetchedAt=0, sharedError="";
 let storageLoadError=null,storageBaseline=null;
 let db=load();
 const learningStore=typeof ProgressStore!=='undefined'?ProgressStore.create(indexedDB):null;
@@ -265,6 +269,22 @@ function displaySound(e){
   return e.pronunciationHint||CaptureCore.defaultPronunciationHint(e);
 }
 function entry(id){
+  const shared=sharedWords.get(id);
+  if(shared){
+    const legacyIds=sharedMapping?.bySharedWord.get(id)||[];
+    const known=db.entries.filter(row=>row.entry_id===id||row.id===id);
+    if(legacyIds.length===1){
+      const legacy=legacyIds[0], courseId="course:"+legacy.slice(1);
+      known.push(...db.entries.filter(row=>!known.includes(row)&&(row.id===legacy||row.id===courseId)&&(!row.entry_id||row.entry_id===id)));
+    }
+    if(!known.length){
+      const key=SharedLessons.identity(shared,AdminCore.pinyinKey);
+      const exact=key?db.entries.filter(row=>!row.entry_id&&SharedLessons.identity(row,AdminCore.pinyinKey)===key):[];
+      if(exact.length===1) known.push(exact[0]);
+    }
+    const previous=known.find(row=>db.reviews[row.id]||db.lessonPractice?.[row.id]||row.srsEligible===true)||known[0];
+    return previous?{...previous,...shared,id:previous.id,srsEligible:previous.srsEligible,source:previous.source||shared.source}:shared;
+  }
   const saved=db.entries.find(e=>e.id===id);
   if(saved) return saved;
   if(id?.startsWith("course:")){
@@ -444,31 +464,61 @@ function renderToday(){
 function isIncludedLesson(lesson){
   return lesson.kind==="course"||lesson.kind==="included";
 }
-function includedLessons(){
-  const entriesById=new Map(db.entries.map(e=>[e.id,e]));
-  const byReading=new Map();
-  for(const e of db.entries){
-    const key=e.simplified+"|"+CaptureCore.normalize(e.pinyin);
-    const matches=byReading.get(key)||[];
-    matches.push(e.id);
-    byReading.set(key,matches);
-  }
-  const savedCourse=new Map(db.lessons.filter(isIncludedLesson).map(l=>[l.id,l]));
-  const bundled=courseLessons.map(lesson=>{
-    const saved=savedCourse.get(lesson.id);
-    const items=lesson.items.map(id=>{
-      const seed=courseEntries[Number(id.slice(1))];
-      const exact=entriesById.get(id);
-      if(exact?.simplified===seed.simplified) return id;
-      const matches=byReading.get(seed.simplified+"|"+seed.pinyin);
-      return matches?.length===1?matches[0]:"course:"+id.slice(1);
-    });
-    // Older versions let learners add their own words to bundled lessons.
-    const extra=saved?.items.filter(id=>!items.includes(id))||[];
-    savedCourse.delete(lesson.id);
-    return {...saved,...lesson,items:[...items,...extra]};
+function setSharedCatalog(payload, aliases={}){
+  const catalog=SharedLessons.parse(payload,sharedPreview);
+  const mapping=SharedLessons.mapping(courseEntries,courseLessons,catalog,AdminCore.pinyinKey,aliases);
+  sharedCatalog=catalog;
+  sharedMapping=mapping;
+  sharedAliases=Object.fromEntries(mapping.matches);
+  sharedWords=new Map(catalog.flatMap(lesson=>lesson.words.map(word=>[word.id,word])));
+}
+if(!sharedPreview){
+  try{
+    const cached=JSON.parse(localStorage.getItem(sharedCacheKey)||"null");
+    if(cached){setSharedCatalog(cached.payload,cached.aliases);sharedFetchedAt=cached.fetchedAt||0}
+  }catch{}
+}
+function refreshSharedLessons(force=false){
+  if(sharedFetch) return sharedFetch;
+  if(!force&&sharedCatalog&&Date.now()-sharedFetchedAt<5*60*1000) return Promise.resolve();
+  sharedError="";
+  const local=["127.0.0.1","localhost"].includes(location.hostname);
+  const url=local?"/api/learner-included-lessons"+(sharedPreview?"?preview=1":""):SUPABASE_URL+"/rest/v1/rpc/get_man_published_lesson_catalog";
+  sharedFetch=(async()=>{
+    try{
+      const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000),...(local?{}:{headers:{apikey:SUPABASE_KEY}})});
+      if(!response.ok) throw Error(response.status===403&&sharedPreview?"This server has not enabled the shared lesson preview.":"The shared lesson catalog could not be reached.");
+      const payload=await response.json();
+      setSharedCatalog(payload,sharedAliases);
+      sharedFetchedAt=Date.now();
+      if(!sharedPreview){
+        const publishedIds=new Set(sharedCatalog.map(lesson=>lesson.id));
+        const cachePayload={lessons:payload.lessons.filter(lesson=>publishedIds.has(lesson.id))};
+        try{localStorage.setItem(sharedCacheKey,JSON.stringify({payload:cachePayload,aliases:sharedAliases,fetchedAt:sharedFetchedAt}))}
+        catch{sharedError="The catalog loaded, but this browser could not save an offline copy."}
+      }
+    }catch(error){
+      sharedError=(error.message==="This server has not enabled the shared lesson preview."?error.message:"Could not refresh included lessons. Check the connection and try again.")+
+        (sharedCatalog?" Showing the last loaded catalog.":"");
+    }
+  })().finally(()=>{
+    sharedFetch=null;
+    if(tab==="lessons"&&lessonTab==="included") renderLessons();
   });
-  return [...bundled,...savedCourse.values()];
+  if(tab==="lessons"&&lessonTab==="included") renderLessons();
+  return sharedFetch;
+}
+function includedLessons(){
+  return sharedCatalog||[];
+}
+function lessonCover(lesson){
+  if(!lesson.cover) return "";
+  try{
+    const url=new URL(lesson.cover,location.href);
+    const local=url.origin===location.origin&&url.pathname==="/api/learner-included-lesson-cover";
+    const hosted=url.origin===SUPABASE_URL&&url.pathname.startsWith("/storage/v1/object/sign/man_lesson_covers/");
+    return local||hosted?`<img class="included-lesson-cover" src="${escapeHTML(url.href)}" alt="" loading="lazy">`:"";
+  }catch{return ""}
 }
 function lessonProgress(lesson){
   const total=lesson.items.length;
@@ -480,12 +530,14 @@ function renderLessons(){
   const mine=lessonTab==="personal";
   const lessons=mine?personal:includedLessons();
   $("#app").innerHTML=`<div class="lesson-tabs" role="group" aria-label="Lesson collection"><button id="myLessons" type="button" aria-pressed="${mine}">${screenIcon("myLessons")} My Lessons (${personal.length})</button><button id="includedLessons" type="button" aria-pressed="${!mine}">${screenIcon("includedLessons")} Included Lessons</button></div>`+
-    (mine?'<button class="primary new-lesson" id="newLesson" type="button">＋ New Lesson</button>':'')+
-    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button"><strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?`<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(l.title)}">⋯</summary><button data-del="${escapeHTML(l.id)}" type="button">Delete</button></details>`:""}</article>`).join(""):'<p class="card">Your saved lessons will appear here.</p>')+
+    (mine?'<button class="primary new-lesson" id="newLesson" type="button">＋ New Lesson</button>':
+      `<div class="row"><button id="refreshIncludedCatalog" type="button" ${sharedFetch?"disabled":""}>Refresh included lessons</button></div><p class="lesson-note" role="status">${escapeHTML(sharedFetch?"Refreshing included lessons…":sharedError|| (sharedPreview?"Local preview includes unpublished lessons.":""))}</p>`)+
+    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button">${mine?"":lessonCover(l)}<strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?`<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(l.title)}">⋯</summary><button data-del="${escapeHTML(l.id)}" type="button">Delete</button></details>`:""}</article>`).join(""):(mine?'<p class="card">Your saved lessons will appear here.</p>':sharedCatalog&&!sharedFetch?'<p class="card">No published included lessons are available.</p>':""))+
     (mine?'<p class="lesson-note">ⓘ A lesson needs at least 10 words to be practised. You can save a draft and add more later.</p>':'');
   $("#myLessons").onclick=()=>{lessonTab="personal";renderLessons();$("#myLessons").focus()};
-  $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();$("#includedLessons").focus()};
+  $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();void refreshSharedLessons();$("#includedLessons").focus()};
   if(mine) $("#newLesson").onclick=openNewLessonDialog;
+  else $("#refreshIncludedCatalog").onclick=()=>refreshSharedLessons(true);
   document.querySelectorAll("[data-lesson]").forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteLesson(b.dataset.del));
 }
@@ -537,7 +589,7 @@ function deleteLesson(id){
   }
 }
 function openLesson(id){
-  const l=db.lessons.find(x=>x.id===id&&!isIncludedLesson(x))||includedLessons().find(x=>x.id===id);
+  const l=db.lessons.find(x=>x.id===id&&!isIncludedLesson(x))||includedLessons().find(x=>x.id===(sharedMapping?.lessons.get(id)||id));
   if(!l) return;
   activeLesson=l;
   study=null; tab="lesson";
@@ -553,12 +605,14 @@ function renderLessonScreen(content,practicing=false){
   if(!practicing)return;
   $("#lessonPinyinPractice").onclick=()=>{
     lessonPinyinPractice=!lessonPinyinPractice;
+    checkpointSharedLesson();
     showLesson();
     $("#lessonPinyinPractice").focus();
   };
   $("#shuffleLesson").onclick=()=>{
     shuffleOrder(lessonPracticeOrder,lessonPracticeOrder[lessonAt]??lessonPracticeOrder[0]);
     lessonAt=0;
+    checkpointSharedLesson();
     showLesson();
     $("#shuffleLesson").focus();
   };
@@ -581,9 +635,12 @@ function renderLessonDetails(){
     note+`<div class="row lesson-actions">${practice}${edit}</div><section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(lessonPinyin(lesson,word)||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
   );
   if(canPractice) $("#startPractice").onclick=()=>{
-    lessonPracticeOrder=[...new Set(words.map(word=>word.id))];
-    lessonPinyinPractice=false;
-    lessonAt=0;
+    const ids=[...new Set(lesson.items.filter(id=>entry(id)))];
+    const session=included?SharedLessons.resume(db.sharedLessonSessions?.[lesson.id],ids):{order:ids,index:0,pinyin:false};
+    lessonPracticeOrder=session.order;
+    lessonPinyinPractice=session.pinyin;
+    lessonAt=session.index;
+    checkpointSharedLesson();
     $("#subtitle").textContent="Practice the words in this lesson";
     showLesson();
   };
@@ -812,18 +869,33 @@ function showLesson(){
   const e=entry(items[lessonAt]);
   renderLessonScreen(e?card({...e,pinyin:lessonPinyin(activeLesson,e)},`<div class="answer"><button data-act="lessonAgain">Again</button><button class="primary" data-act="next">Knew it · Next</button></div>${practiceNavigation("lesson",lessonAt,items.length)}${included?`<button id="saveLessonWord" type="button" ${isEnrolled(e)?"disabled":""}>${isEnrolled(e)?"Already in SRS":"Save to My Words"}</button>`:""}`,lessonPinyinPractice?"pinyin":"character"):'<p class="card">Lesson finished.</p>',true);
   if(!e) return;
-  $("#lessonPrevious").onclick=()=>{lessonAt--;showLesson()};
-  $("#lessonNext").onclick=()=>{lessonAt++;showLesson()};
+  $("#lessonPrevious").onclick=()=>{lessonAt--;checkpointSharedLesson();showLesson()};
+  $("#lessonNext").onclick=()=>{lessonAt++;checkpointSharedLesson();showLesson()};
   const saveWord=$("#saveLessonWord");
   if(saveWord) saveWord.onclick=()=>updateLessonWord(e,true,true);
   bindCard(e);
 }
-function updateLessonWord(word,good,saveToWords=false){
-  if(lessonPracticeOrder[lessonAt]!==word.id) return;
+function writeSharedLessonCheckpoint(){
+  if(!activeLesson?.words) return;
+  db.sharedLessonSessions??={};
+  if(lessonAt>=lessonPracticeOrder.length) delete db.sharedLessonSessions[activeLesson.id];
+  else db.sharedLessonSessions[activeLesson.id]={order:lessonPracticeOrder.slice(),index:lessonAt,pinyin:lessonPinyinPractice};
+}
+function checkpointSharedLesson(){
+  if(!activeLesson?.words) return;
   const previous=db;
+  db={...db,sharedLessonSessions:{...db.sharedLessonSessions}};
+  writeSharedLessonCheckpoint();
+  try{save()}catch(error){db=previous;alert(error.message)}
+}
+function updateLessonWord(word,good,saveToWords=false){
+  if(entry(lessonPracticeOrder[lessonAt])?.id!==word.id) return;
+  const previous=db;
+  const previousIndex=lessonAt, previousOrder=lessonPracticeOrder.slice();
   db=JSON.parse(JSON.stringify(db));
   let e=db.entries.find(candidate=>candidate.id===word.id);
   if(!e){e={...word,srsEligible:false};db.entries.push(e)}
+  if(word.entry_id&&!e.entry_id) e.entry_id=word.entry_id;
   if(saveToWords){
     e.srsEligible=true;
     db.reviews[e.id]??={strength:2.5,interval:1,streak:0,next:nextLocalDay()};
@@ -831,7 +903,6 @@ function updateLessonWord(word,good,saveToWords=false){
     if(!isEnrolled(e)) e.srsEligible=false;
     CaptureCore.practice(db,e.id,good);
   }
-  try{save()}catch(error){db=previous;alert(error.message);return}
   if(!saveToWords){
     if(!good&&lessonAt<lessonPracticeOrder.length-1){
       // Move the missed word behind the remaining words without adding a second copy.
@@ -841,6 +912,8 @@ function updateLessonWord(word,good,saveToWords=false){
       lessonAt++;
     }
   }
+  writeSharedLessonCheckpoint();
+  try{save()}catch(error){db=previous;lessonAt=previousIndex;lessonPracticeOrder=previousOrder;alert(error.message);return}
   showLesson();
 }
 function renderCapture(lessonId){captureRender(lessonId);}
@@ -1036,7 +1109,13 @@ function renderQuiz(){
 function bindCard(e){
   $("#app").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
     const act=b.dataset.act;
-    if(act==="hear") speak(e.simplified);
+    if(act==="hear") {
+      const audio=e.entry_id&&e.audio_path?SharedLessons.audioUrl(e.audio_path,SUPABASE_URL):null;
+      if(audio){
+        const recording=new Audio(audio);
+        recording.play().catch(()=>speak(e.simplified));
+      }else speak(e.simplified);
+    }
     if(act==="compare") location.href="./pronunciation/?word="+encodeURIComponent(e.simplified);
     if(act==="english"){const a=$("#englishAnswer"); a.classList.toggle("hidden"); b.textContent=a.classList.contains("hidden")?"Show English":"Hide English";}
     if(act==="pinyin"||act==="character"){
@@ -1301,7 +1380,7 @@ function select(which,collection="personal",captureLessonId=null){
   $("#title").textContent=titles[which][0]; $("#subtitle").textContent=titles[which][1];
   if(which!=="capture") stopPreview();
   if(which==="today") renderToday();
-  if(which==="lessons"){lessonTab=collection;renderLessons()}
+  if(which==="lessons"){lessonTab=collection;renderLessons();if(collection==="included")void refreshSharedLessons()}
   if(which==="capture") renderCapture(captureLessonId);
   if(which==="library") renderLibrary();
   if(which==="palaces") renderPalaces();

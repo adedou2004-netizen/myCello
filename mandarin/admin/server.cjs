@@ -5,6 +5,8 @@ const http = require("node:http"),
   crypto = require("node:crypto"),
   { parseEnv } = require("node:util");
 const Core = require("./core.js");
+const { lessonApi } = require("./lessons.cjs");
+const { fetchSharedDictionary, mergeSharedDictionary } = require("./dictionary-sync.cjs");
 const ROOT = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(__dirname, ".data");
 const CARD_BUCKETS = [Core.CARD_BUCKET, Core.LEGACY_CARD_BUCKET];
@@ -142,7 +144,7 @@ async function sendStorageImage(res, fetchStorage, bucket, parts, type) {
   res.setHeader("Content-Type", type);
   res.end(Buffer.concat(chunks, size));
 }
-function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch) {
+function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch, { lessonPreview = false } = {}) {
   const file = path.join(dataDir, "dictionary.json");
   let queue = Promise.resolve();
   const read = async () =>
@@ -183,6 +185,48 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url, `http://${host}`);
+      if (req.method === "GET" && ["/api/learner-included-lessons", "/api/learner-included-lesson-cover"].includes(url.pathname)) {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        req.allowLessonPreview = lessonPreview;
+        if (url.pathname === "/api/learner-included-lessons") {
+          const result = await lessonApi(req, url, REST, fetchStorage);
+          res.setHeader("Content-Type", "application/json");
+          return res.end(JSON.stringify(result));
+        }
+        const preview = url.searchParams.get("preview") === "1";
+        if (preview && !lessonPreview) return fail(403, "Shared lesson preview is disabled on this server.");
+        const id = url.searchParams.get("id") || "";
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return fail(400, "Invalid lesson ID.");
+        const [lesson] = await dictionaryRows(fetchStorage, "man_included_lessons", {
+          select: "lesson_cover_image_path", id: "eq." + id,
+          ...(preview ? {} : { published_at: "lte." + new Date().toISOString() }),
+        });
+        const cover = lesson?.lesson_cover_image_path || "";
+        const parts = cover.split("/"), type = Core.imageType(cover);
+        if (!type || parts.some(part => !part || part === "." || part === ".." || /[\\:\x00]/.test(part)))
+          return fail(404, "Lesson cover unavailable.");
+        return await sendStorageImage(res, fetchStorage, "man_lesson_covers", parts, type);
+      }
+      if (url.pathname === "/api/included-lesson-cover" && req.method === "GET") {
+        const objectPath = url.searchParams.get("path") || "";
+        const parts = objectPath.split("/");
+        const type = Core.imageType(objectPath);
+        if (!type || parts.some(part => !part || part === "." || part === ".." || /[\\:\x00]/.test(part)))
+          return fail(400, "Invalid lesson cover path.");
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        return await sendStorageImage(res, fetchStorage, "man_lesson_covers", parts, type);
+      }
+      if (/^\/api\/included-lesson(?:s|-memberships|-vocabulary)?$/.test(url.pathname)) {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        const result = await lessonApi(req, url, REST, fetchStorage);
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(result));
+      }
       if (url.pathname === "/api/learner-palace-gallery" && req.method === "GET") {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
           return fail(403, "Same-origin access required.");
@@ -288,6 +332,27 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
         });
         queue=operation.catch(()=>{});
         const result=await operation;res.setHeader("Content-Type","application/json");return res.end(JSON.stringify(result));
+      }
+      if (url.pathname === "/api/sync-dictionary" && req.method === "POST") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        const expected = req.headers["if-match"];
+        const initial = await fs.readFile(file, "utf8");
+        if (etag(initial) !== expected) return fail(409, "Data changed in another window. Reload before refreshing.");
+        const shared = await fetchSharedDictionary(fetchStorage, REST);
+        const operation = queue.then(async () => {
+          const { next, ...counts } = mergeSharedDictionary(Core.validate(JSON.parse(initial)), shared);
+          if (etag(await fs.readFile(file, "utf8")) !== expected)
+            throw Object.assign(Error("Data changed while refreshing. Reload before trying again."), { status: 409 });
+          await fs.writeFile(path.join(dataDir, "before-shared-refresh-" + expected + ".json"), initial,
+            { flag: "wx", mode: 0o600 }).catch(error => { if (error.code !== "EEXIST") throw error; });
+          const nextTag = await write(next, expected);
+          return { ...counts, data: next, etag: nextTag };
+        });
+        queue = operation.catch(() => {});
+        const result = await operation;
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(result));
       }
       if (url.pathname === "/api/sync-cards" && req.method === "POST") {
         const [current, legacy] = await Promise.all(CARD_BUCKETS.map((bucket) => listCardObjects(fetchStorage, bucket)));
@@ -449,6 +514,7 @@ async function startAdminServer({
   port = Number(env.MYCELLO_ADMIN_PORT || 8765),
   request = fetch,
   offline = false,
+  lessonPreview = false,
 } = {}) {
   let fetchStorage = async () => {
     throw Object.assign(Error("Supabase is unavailable in offline mode. Restart without --offline for storage access."), { code: "ADMIN_OFFLINE", status: 503 });
@@ -461,7 +527,7 @@ async function startAdminServer({
     fetchStorage = (url, options) => authenticatedStorageFetch(url, options, key, request);
     await verifyStorage(fetchStorage);
   }
-  const server = createAdminServer(dataDir, fetchStorage);
+  const server = createAdminServer(dataDir, fetchStorage, { lessonPreview });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
@@ -474,7 +540,7 @@ async function startAdminServer({
 
 if (require.main === module) {
   const offline = process.argv.includes("--offline");
-  startAdminServer({ offline }).then((server) => {
+  startAdminServer({ offline, lessonPreview: process.argv.includes("--preview-shared-lessons") }).then((server) => {
     const mode = offline ? "Offline mode." : "Supabase Storage verified.";
     console.log(`${mode} Administration: http://127.0.0.1:${server.address().port}/`);
   }).catch((error) => {

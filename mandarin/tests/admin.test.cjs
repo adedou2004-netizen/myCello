@@ -7,6 +7,8 @@ const A = require("../admin/core.js"),
   { createAdminServer, startAdminServer } = require("../admin/server.cjs");
 const { IDBFactory } = require("fake-indexeddb"),
   { create } = require("../progress-store.js");
+const { lessonApi } = require("../admin/lessons.cjs");
+const { fetchSharedDictionary, mergeSharedDictionary } = require("../admin/dictionary-sync.cjs");
 const fixture = () => ({
   format: "myCello-admin",
   version: 1,
@@ -33,6 +35,113 @@ const fixture = () => ({
     { bucket_id: "man_vocabularyCard", name: ".emptyFolderPlaceholder" },
     { bucket_id: "man_vocabularyCard", name: "mystery_xiang1.png" },
   ],
+});
+test("dictionary refresh paginates and preserves local edits, drafts, and pronunciation settings", async () => {
+  const snapshot = fixture();
+  const word = snapshot.entries[0];
+  word.admin_notes = "Local notes";
+  word.pronunciation_hint = "Custom hint";
+  snapshot.pronunciation_profile = "fr";
+  snapshot.cards.push({ id: "draft", entry_id: word.id, review_status: "pending" });
+  const shared = [
+    { id: word.id, hanzi: "苹果", pinyin: "píngguǒ", meaning_en: "apple", admin_notes: "Shared notes", hsk_level: 1 },
+    ...Array.from({ length: 100 }, (_, n) => ({ id: "shared-" + n, hanzi: "手机", meaning_en: "mobile phone" })),
+  ];
+  const offsets = [];
+  const fetched = await fetchSharedDictionary(async address => {
+    const offset = Number(new URL(address).searchParams.get("offset"));
+    offsets.push(offset);
+    return Response.json(shared.slice(offset, offset + 100));
+  }, "https://example.test/rest/v1/");
+  assert.deepEqual(offsets, [0, 100]);
+  const first = mergeSharedDictionary(snapshot, fetched);
+  assert.equal(first.added, 100);
+  assert.equal(first.retained, 1);
+  assert.equal(first.next.entries[0].admin_notes, "Local notes");
+  assert.equal(first.next.entries[0].pronunciation_hint, "Custom hint");
+  assert.equal(first.next.entries[0].hsk_level, 1);
+  assert.deepEqual(first.next.cards, snapshot.cards);
+  assert.equal(first.next.pronunciation_profile, "fr");
+  assert.equal(first.next.entries[1].id, "rest");
+  fetched[0] = { ...fetched[0], hsk_level: 2, admin_notes: "Updated shared notes" };
+  const second = mergeSharedDictionary(first.next, fetched);
+  assert.equal(second.added, 0);
+  assert.equal(second.next.entries[0].hsk_level, 2);
+  assert.equal(second.next.entries[0].admin_notes, "Local notes");
+});
+
+test("included lesson endpoints scope membership changes and send ordered saves as one RPC", async () => {
+  const lessonId = "00000000-0000-4000-8000-000000000001";
+  const first = "00000000-0000-4000-8000-000000000002";
+  const second = "00000000-0000-4000-8000-000000000003";
+  const lesson = { id: lessonId, title: "Lesson 5", source_label: null, sort_order: 5, published_at: null, lesson_cover_image_path: null };
+  const members = [{ entry_id: first, position: 1 }, { entry_id: second, position: 2 }];
+  const writes = [];
+  let conflict = false;
+  async function request(address, options) {
+    const url = new URL(address);
+    if (options.method === "POST") {
+      assert.equal(url.pathname, "/rest/v1/rpc/save_man_included_lesson");
+      writes.push(JSON.parse(options.body));
+      return conflict ? Response.json({ code: "40001" }, { status: 500 }) : Response.json({ id: lessonId });
+    }
+    if (url.pathname.endsWith("/man_included_lessons"))
+      return Response.json([{ ...lesson, man_included_lesson_words: [{ count: 2 }] }]);
+    if (url.pathname.endsWith("/man_included_lesson_words")) {
+      if (url.searchParams.has("entry_id")) {
+        assert.equal(url.searchParams.get("entry_id"), "eq." + first);
+        return Response.json([{ lesson_id: lessonId, position: 1, lesson }]);
+      }
+      assert.equal(url.searchParams.get("lesson_id"), "eq." + lessonId);
+      return Response.json(members);
+    }
+    assert.equal(url.pathname, "/rest/v1/man_entries");
+    return Response.json([{ id: first }]);
+  }
+  const api = (method, suffix, body) => lessonApi(
+    { method, async *[Symbol.asyncIterator]() { if (body) yield Buffer.from(JSON.stringify(body)); } },
+    new URL("/api/included-lesson" + suffix, "http://localhost"),
+    "https://example.test/rest/v1/", request,
+  );
+  assert.equal((await api("GET", "s"))[0].word_count, 2);
+  assert.deepEqual(await api("GET", "-memberships?entryId=" + first), {
+    shared: true, memberships: [{ lesson_id: lessonId, position: 1, lesson }],
+  });
+  const link = "-memberships?lessonId=" + lessonId + "&entryId=" + first;
+  await api("POST", link);
+  assert.equal(writes.length, 0);
+  await api("DELETE", link);
+  assert.deepEqual(writes[0].p_entry_ids, [second]);
+  assert.deepEqual(writes[0].p_original.members, members);
+  const body = { id: lessonId, title: lesson.title, sort_order: 5, published: false, entryIds: [second, first], original: { ...lesson, members } };
+  await api("PUT", "", body);
+  assert.deepEqual(writes[1].p_entry_ids, [second, first]);
+  await assert.rejects(api("PUT", "", { ...body, entryIds: [first, first] }), { status: 400 });
+  assert.equal(writes.length, 2);
+  conflict = true;
+  await assert.rejects(api("PUT", "", body), { status: 409 });
+});
+test("learner catalog requires explicit preview authority and filters normal reads by publication", async () => {
+  const queries = [];
+  const request = async address => {
+    const url = new URL(address);
+    queries.push(url.searchParams);
+    return Response.json([]);
+  };
+  const run = (preview, allowLessonPreview) => lessonApi(
+    { method: "GET", allowLessonPreview },
+    new URL("/api/learner-included-lessons" + (preview ? "?preview=1" : ""), "http://localhost"),
+    "https://example.test/rest/v1/", request,
+  );
+  await assert.rejects(run(true, false), { status: 403 });
+  assert.equal(queries.length, 0);
+  assert.deepEqual(await run(false, false), { lessons: [] });
+  assert(queries.some(params => params.get("published_at")?.startsWith("lte.")));
+  assert(queries.some(params => params.get("lesson.published_at")?.startsWith("lte.")));
+  assert(queries.every(params => !params.get("select").includes("admin_notes")));
+  queries.length = 0;
+  assert.deepEqual(await run(true, true), { lessons: [] });
+  assert(queries.every(params => !params.has("published_at") && !params.has("lesson.published_at")));
 });
 test("search matches marked, numbered, spaced and compact pinyin plus Hanzi and English", () => {
   for (const q of [
@@ -330,7 +439,7 @@ test("private card preview and inventory sync use both buckets without cloud wri
 
 test("configured startup validates both private buckets before listening and keeps the key server-side", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mycello-admin-config-"));
-  const key = "sb_secret_dummy_for_startup_test";
+  const key = "sb_secret_" + require("node:crypto").randomUUID();
   const config = path.join(dir, ".env.local");
   const secretError = new RegExp(key);
   const png = Buffer.from("89504e470d0a1a0a", "hex");
@@ -401,6 +510,7 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     vm = require("node:vm");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mycello-studio-")),
     s = fixture();
+  s.entries.push({ id: "mountain", hanzi: "山", pinyin: "shān", meaning_en: "mountain" });
   Object.assign(s.entries[0], {
     mnemonic: "Invented scene",
     filenameMeaning: "apple",
@@ -437,6 +547,7 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     const run = (c) => vm.runInContext(c, dom.getInternalVMContext());
     run(await fs.readFile(path.join(__dirname, "../admin/core.js"), "utf8"));
     run(await fs.readFile(path.join(__dirname, "../capture-core.js"), "utf8"));
+    run(await fs.readFile(path.join(__dirname, "../admin/lessons.js"), "utf8"));
     run(await fs.readFile(path.join(__dirname, "../admin/app.js"), "utf8"));
     const until = async (check) => {
       for (let i = 0; i < 100; i++) {
@@ -446,6 +557,35 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
       throw Error("UI update timed out");
     };
     await until(() => w.document.getElementById("search"));
+    const spoken = [], mandarinVoice = { lang: "zh-CN" };
+    w.SpeechSynthesisUtterance = class {
+      constructor(text) { this.text = text; }
+    };
+    w.speechSynthesis = {
+      getVoices: () => [{ lang: "en-US" }, mandarinVoice],
+      cancel() {},
+      speak: utterance => spoken.push(utterance),
+    };
+    const doc = w.document;
+    assert.deepEqual([...doc.querySelectorAll("[data-detail]")].map(button => button.textContent), [
+      "Details", "Components", "Examples", "Lessons",
+    ]);
+    for (const [word, hanzi] of [["apple", "苹果"], ["rest", "休"], ["mountain", "山"]]) {
+      doc.querySelector(`[data-word="${word}"]`).click();
+      for (const tab of ["details", "components", "examples", "lessons"]) {
+        doc.querySelector(`[data-detail="${tab}"]`).click();
+        const speaker = doc.querySelector(".reading + [data-play]");
+        assert.equal(speaker.getAttribute("aria-label"), "Hear Mandarin");
+        assert.equal(speaker.title, "Hear Mandarin");
+        const previousCalls = spoken.length;
+        speaker.click();
+        assert.equal(spoken.length, previousCalls + 1);
+        assert.equal(spoken.at(-1).text, hanzi);
+        assert.equal(spoken.at(-1).lang, "zh-CN");
+        assert.equal(spoken.at(-1).voice, mandarinVoice);
+      }
+    }
+    doc.querySelector('[data-word="apple"]').click();
     const q = w.document.getElementById("search");
     q.value = "ping2guo3";
     q.dispatchEvent(new w.Event("input"));

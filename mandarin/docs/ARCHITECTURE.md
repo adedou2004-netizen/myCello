@@ -20,6 +20,12 @@ The server verifies an authenticated image read from each private bucket before 
 
 Run `npm run admin -- --offline` to work with the installed dictionary and local card files without a Supabase connection. Use connected mode for remote image previews, synchronization, and publishing.
 
+Restart a running admin server after backend updates. An older server can load the current frontend from disk while still returning HTTP 404 for newly added API routes.
+
+Use **Refresh shared dictionary** in the Vocabulary Browser to import the current Supabase entries by UUID. The first refresh keeps differing local values. Later refreshes update fields that still match the previous shared version and keep local edits. Drafts, pronunciation settings and local-only words remain in the snapshot. Each refresh saves a pre-refresh copy in the private `.data` directory and checks for concurrent saves.
+
+See [Phase 2C shared lessons](SHARED_LESSONS.md) for the learner preview, catalog caching, legacy ID audit, and proposed hosted read contract.
+
 No build system, web framework, authentication service, dictionary API or paid model is needed. `MYCELLO_ADMIN_PORT` optionally changes the port. Keep a stable port/origin: browser learning data is scoped to the origin.
 
 | Data | Storage |

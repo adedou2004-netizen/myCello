@@ -267,3 +267,4 @@ button.primary.review-start:disabled { background: #e9edf2; color: #475569; bord
   box-shadow: var(--mandarin-shadow);
 }
 .lesson-form-actions button.primary:disabled { border-color: var(--mandarin-edge); background: #e9edf2; color: #475569; }
+.included-lesson-cover { display: block; width: 100%; max-height: 132px; object-fit: cover; border-radius: 8px; }
