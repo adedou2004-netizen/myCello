@@ -100,6 +100,7 @@
     const e=database.entries.find(x=>x.id===id); if(!e) return;
     // Legacy vocabulary keeps its established eligibility and review history.
     const old=database.lessonPractice?.[id]||{passes:0};
+    if(!good) old.failures=(old.failures||0)+1;
     old.passes=good?old.passes+1:0;
     database.lessonPractice=database.lessonPractice||{};database.lessonPractice[id]=old;
     if(e.srsEligible===false){e.practicePasses=old.passes;if(old.passes>=3){e.srsEligible=true;e.status='review';database.reviews[id]??={strength:2.5,interval:1,streak:3,next:Date.now()+86400000};}}

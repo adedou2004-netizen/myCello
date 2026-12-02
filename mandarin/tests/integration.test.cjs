@@ -142,6 +142,59 @@ test('Lessons always opens the landing from Quiz and practice, while Back keeps 
  }finally{a.dom.window.close()}
 });
 
+for(const pinyinMode of [false,true]) test(`lesson Again defers failed words in ${pinyinMode?'Pinyin':'Hanzi'} practice`,()=>{
+ const entries=[
+  {id:'one',simplified:'一',pinyin:'yī',meaning:'one',srsEligible:false,practicePasses:2},
+  {id:'two',simplified:'二',pinyin:'èr',meaning:'two',srsEligible:false},
+  {id:'three',simplified:'三',pinyin:'sān',meaning:'three',srsEligible:false}
+ ];
+ const lesson={id:'personal',title:'Saved lesson',kind:'book',items:['one','two','three','one']};
+ const state={entries,lessons:[lesson],examples:[{entryId:'one',surface:'一个',meaning:'one item'}],palace:{},reviews:{},lessonPractice:{one:{passes:2}}};
+ const a=app(state,false);
+ const action=name=>a.$('app').querySelector(`[data-act="${name}"]`);
+ const word=()=>a.$('app').querySelector('.glyph')?.textContent;
+ const reveal=pinyinMode?'character':'pinyin';
+ const answer=pinyinMode?'cardCharacter':'cardReading';
+ const saved=()=>JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+ try{
+  a.w.document.querySelector('[data-lesson="personal"]').click();
+  a.$('startPractice').click();
+  if(pinyinMode) a.$('lessonPinyinPractice').click();
+  action('english').click();
+  action(reveal).click();
+  action('examples').click();
+  assert.equal(a.$(answer).hidden,false);
+  assert.match(a.$('hint').textContent,/one item/);
+  action('lessonAgain').click();
+  assert.equal(word(),'二');
+  assert.equal(a.$(answer).hidden,true);
+  assert.equal(action(reveal).getAttribute('aria-expanded'),'false');
+  assert.equal(a.$('englishAnswer').classList.contains('hidden'),true);
+  assert.equal(a.$('hint').textContent,'');
+  assert.deepEqual(saved().lessonPractice.one,{passes:0,failures:1});
+  assert.equal(saved().entries[0].srsEligible,false);
+  assert.deepEqual(saved().reviews,{});
+  assert.deepEqual(saved().lessons,[lesson]);
+  action('lessonAgain').click();
+  assert.equal(word(),'三');
+  action('next').click();
+  assert.equal(word(),'一');
+  action('next').click();
+  assert.equal(word(),'二');
+  action('lessonAgain').click();
+  assert.match(a.$('app').textContent,/Lesson finished/);
+  assert.deepEqual(saved().lessonPractice.two,{passes:0,failures:2});
+  const reopened=app(saved(),false);
+  try{
+   reopened.w.document.querySelector('[data-lesson="personal"]').click();
+   reopened.$('startPractice').click();
+   reopened.$('lessonNext').click();
+   assert.equal(reopened.$('app').querySelector('.glyph').textContent,'二');
+   assert.deepEqual(JSON.parse(reopened.w.localStorage.getItem('mandarinAppV2')).lessonPractice.two,{passes:0,failures:2});
+  }finally{reopened.dom.window.close()}
+ }finally{a.dom.window.close()}
+});
+
 test('lesson Shuffle changes practice order without reordering saved words or grading a different card',()=>{
  const entries=[
   {id:'one',simplified:'一',pinyin:'yī',srsEligible:false},
