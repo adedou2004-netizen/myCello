@@ -19,12 +19,17 @@ let data,
   page = "words",
   selected = null,
   filter = "",
+  hsk = "",
+  dashboardView = "catalog",
+  detailView = "details",
+  selectedCard = null,
+  bulkOpen = false,
   query = "",
   checked = new Set(),
   previewResults = new Map(),
   previewURL = null,
   wordPage = 0, studioStep = 0, reportPage = 0;
-function pageSize() { return Math.max(1, Math.min(10, Math.floor(((window.innerHeight || 800) - 385) / 58))); }
+function pageSize() { return 5; }
 function pager(id, index, count, change) {
   const el = $(id);
   el.innerHTML = `<button type="button" data-prev ${index === 0 ? "disabled" : ""}>← Previous</button><span>Page ${index + 1} of ${count}</span><button type="button" data-next ${index + 1 >= count ? "disabled" : ""}>Next →</button>`;
@@ -34,6 +39,10 @@ function pager(id, index, count, change) {
 function message(s, error = false) {
   $("message").textContent = s;
   $("message").className = error ? "error" : "";
+  if ($("studioDialog").open) {
+    $("studioMessage").textContent = s;
+    $("studioMessage").classList.toggle("error", error);
+  }
 }
 async function load() {
   const r = await fetch("/api/data");
@@ -78,21 +87,14 @@ function cardsFor(id) {
 }
 function cardStatus(id) {
   const cards = cardsFor(id);
+  if (cards.some(pending)) return "Draft";
+  if (cards.some(published)) return "Approved";
+  if (cards.some(card => card.review_status === "pending" && card.local_review_note)) return "Changes Requested";
   if (cards.some((card) => card.review_status === "approved")) return "Approved";
-  if (cards.some((card) => card.review_status === "pending")) return "Draft";
   if (cards.some((card) => card.review_status === "rejected")) return "Rejected";
   return "Missing";
 }
 const previewKey = (card) => JSON.stringify([card.id, card.storage_bucket, card.vocabulary_card_path]);
-function previewStatus(id) {
-  const cards = cardsFor(id).filter((card) => card.review_status !== "rejected");
-  const approved = cards.filter((card) => card.review_status === "approved");
-  const results = (approved.length ? approved : cards).map((card) => previewResults.get(previewKey(card)));
-  if (results.includes("available")) return "Image available";
-  if (!results.length) return "";
-  if (results.includes(undefined)) return "Image unchecked";
-  return results.every((result) => result === "missing") ? "Image missing" : "Image unavailable";
-}
 function hasInventoryImage(id) {
   return cardsFor(id).some((card) => {
     const result = previewResults.get(previewKey(card));
@@ -101,8 +103,8 @@ function hasInventoryImage(id) {
   });
 }
 function setPage(p) {
+  if (!data) return;
   page = p;
-  if (p === "cards") studioStep = 0;
   render();
 }
 function render() {
@@ -110,38 +112,85 @@ function render() {
     .querySelectorAll("[data-page]")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   $("heading").textContent = {
-    words: "Vocabulary Management",
-    cards: "Vocabulary Card Studio",
+    words: "Local Administration",
     transfer: "Import / Export",
     settings: "Settings",
   }[page];
   $("intro").textContent =
-    page === "cards"
-      ? "Research a word, prepare an illustration, and save a vocabulary card."
-      : "Search, verify, and create vocabulary cards";
-  ({ words: words, cards: studio, transfer: transfer, settings: settings })[
+    page === "words"
+      ? "Manage vocabulary, pronunciation profiles, and card review in one place."
+      : "";
+  ({ words: words, transfer: transfer, settings: settings })[
     page
   ]();
 }
+const pending = (card) => card.review_status === "pending" && !card.is_shared && !card.local_review_note;
+const published = (card) => card.review_status === "approved" && card.is_shared;
+function reviewCards() {
+  const match = dashboardView === "queue" ? pending : published;
+  return data.cards.filter((card) => card.entry_id && match(card));
+}
+function statusBadge(entry) {
+  const status = cardStatus(entry.id);
+  if (status === "Draft") return '<span class="status pending">Card Pending</span>';
+  if (status === "Changes Requested") return '<span class="status pending">Changes Requested</span>';
+  if (status === "Missing") return '<span class="status missing">Missing Card</span>';
+  if (entry.verification_status === "verified") return '<span class="status verified">Verified</span>';
+  return `<span class="status">${status}</span>`;
+}
 function words() {
-  const approved = data.entries.filter(e => cardStatus(e.id) === "Approved").length,
-    drafts = data.entries.filter(e => cardStatus(e.id) === "Draft").length;
+  const views = {
+    catalog: "Vocabulary & Cards",
+    profiles: "Pronunciation Profiles",
+    queue: `Review Queue (${data.cards.filter(card => card.entry_id && pending(card)).length})`,
+    published: `Published (${data.cards.filter(card => card.entry_id && published(card)).length})`,
+  };
+  $("content").innerHTML = `<nav class="dashboard-tabs" aria-label="Vocabulary dashboard">${Object.entries(views).map(([id, label]) => `<button data-view="${id}" aria-pressed="${id === dashboardView}" class="${id === dashboardView ? "active" : ""}">${label}</button>`).join("")}</nav><div id="dashboardBody"></div>`;
+  $("content").querySelectorAll("[data-view]").forEach((button) => {
+    button.onclick = () => {
+      dashboardView = button.dataset.view;
+      filter = query = hsk = "";
+      wordPage = 0;
+      selectedCard = null;
+      words();
+    };
+  });
+  if (dashboardView === "profiles") {
+    $("dashboardBody").innerHTML = `<section class="panel"><h2>Pronunciation Profiles</h2>${profileForm()}</section>`;
+    bindProfiles(words);
+    return;
+  }
+  const reviewing = dashboardView !== "catalog";
+  const reviewEntries = reviewing ? new Set(reviewCards().map(card => card.entry_id)) : null;
   const list = A.search(data.entries, query).filter(
-    (e) =>
-      !filter ||
-      (filter === "available"
-        ? hasInventoryImage(e.id)
-        : filter === "missing"
-          ? cardStatus(e.id) === "Missing"
-          : filter === "draft"
-            ? cardStatus(e.id) === "Draft"
-            : filter === "approved" ? cardStatus(e.id) === "Approved" : true),
+    (e) => (!reviewEntries || reviewEntries.has(e.id)) &&
+      (!hsk || (hsk === "none" ? !e.hsk_level : String(e.hsk_level) === hsk)) &&
+      (!filter || (filter === "available" ? hasInventoryImage(e.id) :
+        filter === "verified" ? e.verification_status === "verified" : cardStatus(e.id) === filter)),
   );
   const size = pageSize(), count = Math.max(1, Math.ceil(list.length / size));
   wordPage = Math.min(wordPage, count - 1);
   const visible = list.slice(wordPage * size, (wordPage + 1) * size);
-  $("content").innerHTML =
-    `<div class="counts"><button data-filter="">All Words (${data.entries.length})</button><button data-filter="available">Cards inventoried (${data.entries.filter((e) => hasInventoryImage(e.id)).length})</button><button data-filter="approved">Cards Approved (${approved})</button><button data-filter="missing">Cards Missing (${data.entries.filter((e) => cardStatus(e.id) === "Missing").length})</button><button data-filter="draft">Drafts (${drafts})</button></div><div class="toolbar"><input id="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}"><button id="addWord" class="primary">＋ Add Word</button></div><div class="row"><span>${checked.size} selected</span><button id="syncCards" class="primary">Synchronize with Supabase</button><button id="reconcileCards">Reconcile Vocabulary Cards</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div><div class="split" style="margin-top:20px"><div class="panel word-list"><div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words"></th><th>Chinese</th><th>Pinyin</th><th>Meaning</th><th>Card Status</th></tr></thead><tbody>${visible.map((e) => `<tr data-entry-row="${esc(e.id)}" style="cursor:pointer" class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${cardStatus(e.id)}<br><small data-preview-status="${esc(e.id)}">${previewStatus(e.id)}</small></td></tr>`).join("")}</tbody></table></div><div class="pager" id="wordPager"></div><small>${list.length} words</small></div><div class="panel" id="details"></div></div>`;
+  if (selected !== null && !list.some(entry => entry.id === selected)) {
+    selected = list[0]?.id;
+    selectedCard = null;
+  }
+  const options = (values, current) => values.map(([value, label]) => `<option value="${esc(value)}" ${value === current ? "selected" : ""}>${esc(label)}</option>`).join("");
+  const levels = [...new Set(data.entries.map(entry => entry.hsk_level).filter(Boolean))].sort((a, b) => a - b);
+  $("dashboardBody").innerHTML = `<div class="dashboard-grid">
+    <section class="panel word-list" aria-labelledby="browserHeading">
+      <h2 id="browserHeading">Vocabulary Browser</h2><p class="panel-description">Select a word to manage its details, pronunciation, and card.</p>
+      <input id="search" type="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}">
+      <div class="filters">
+        <label>HSK <select id="hskFilter">${options([["", "All"], ...levels.map(level => [String(level), level]), ["none", "Unassigned"]], hsk)}</select></label>
+        <label>Status <select id="statusFilter">${options([["", "All"], ["verified", "Verified"], ["available", "Inventoried"], ["Approved", "Approved"], ["Draft", "Card pending"], ["Changes Requested", "Changes requested"], ["Rejected", "Rejected"], ["Missing", "Missing card"]], filter)}</select></label>
+      </div>
+      <div class="word-table"><table><thead><tr><th><input id="checkAll" type="checkbox" aria-label="Select visible words" ${visible.length && visible.every(entry => checked.has(entry.id)) ? "checked" : ""}></th><th>Hanzi</th><th>Pinyin</th><th>Meaning (EN)</th><th>Status</th></tr></thead><tbody>${visible.map(e => `<tr data-entry-row="${esc(e.id)}" class="${e.id === selected ? "selected" : ""}"><td><input type="checkbox" data-check="${esc(e.id)}" ${checked.has(e.id) ? "checked" : ""} aria-label="Select ${esc(e.hanzi)}"></td><td><button class="word" data-word="${esc(e.id)}" lang="zh-Hans">${esc(e.hanzi)}</button></td><td>${esc(A.displayPinyin(e.pinyin))}</td><td>${esc(e.meaning_en)}</td><td>${statusBadge(e)}</td></tr>`).join("")}</tbody></table>${list.length ? "" : "<p>No matching words.</p>"}</div>
+      <small>${list.length ? wordPage * size + 1 : 0}–${Math.min((wordPage + 1) * size, list.length)} of ${list.length} words</small><div class="pager" id="wordPager"></div>
+      <div class="browser-actions"><button id="addWord" class="primary">Add Word</button><details ${bulkOpen ? "open" : ""} id="vocabActions"><summary>Vocabulary actions</summary><div class="row"><span>${checked.size} selected</span><button id="syncCards">Synchronize with Supabase</button><button id="reconcileCards">Reconcile Vocabulary Cards</button><button id="bulkReview">Mark needs review</button><button id="bulkPrompt">Export card prompts</button><button id="bulkLesson">Create lesson</button><button id="bulkImport">Bulk import JSON</button><input type="file" accept="application/json,.json" id="bulkFile" hidden></div></details></div>
+    </section><section class="panel" id="details"></section><section class="panel" id="linkedCards"></section>
+    </div>`;
+  $("vocabActions").ontoggle = event => { bulkOpen = event.target.open; };
   pager("wordPager", wordPage, count, i => { wordPage = i; words(); });
   $("search").oninput = (e) => {
     const position = e.target.selectionStart;
@@ -151,26 +200,22 @@ function words() {
     $("search").focus();
     $("search").setSelectionRange(position, position);
   };
-  document.querySelectorAll("[data-filter]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        filter = b.dataset.filter;
-        wordPage = 0;
-        words();
-      }),
-  );
-  document.querySelectorAll("[data-entry-row]").forEach(row => { row.onclick = event => { if(event.target.closest("input,button")) return; selected=row.dataset.entryRow; words(); }; });
+  $("statusFilter").onchange = (event) => { filter = event.target.value; wordPage = 0; words(); $("statusFilter").focus(); };
+  $("hskFilter").onchange = (event) => { hsk = event.target.value; wordPage = 0; words(); $("hskFilter").focus(); };
+  function selectWord(id) {
+    selected = id;
+    selectedCard = null;
+    detailView = "details";
+    words();
+  }
+  document.querySelectorAll("[data-entry-row]").forEach(row => { row.onclick = event => { if (!event.target.closest("input,button")) selectWord(row.dataset.entryRow); }; });
   document.querySelectorAll("[data-word]").forEach(
     (b) =>
-      (b.onclick = () => {
-        selected = b.dataset.word;
-        words();
-      }),
+      (b.onclick = () => selectWord(b.dataset.word)),
   );
   document.querySelectorAll("[data-check]").forEach(
     (b) =>
       (b.onchange = () => {
-        selected = b.dataset.check;
         b.checked
           ? checked.add(b.dataset.check)
           : checked.delete(b.dataset.check);
@@ -184,8 +229,9 @@ function words() {
     words();
   };
   $("addWord").onclick = () => {
-    selected = null;
-    details();
+    dashboardView = "catalog";
+    selectWord(null);
+    $("wordForm").elements.hanzi.focus();
   };
   $("syncCards").onclick = act(async () => {
     $("syncCards").disabled = true;
@@ -241,11 +287,11 @@ function words() {
     await commit(n);
     words();
   });
-  $("bulkPrompt").onclick = act(() => {
+  $("bulkPrompt").onclick = act(async () => {
     if (!checked.size) throw Error("Select words first.");
 
     download(
-      [...checked].map((id) => completeCardRequest(id)).join("\n\n---\n\n"),
+      (await Promise.all([...checked].map(completeCardRequest))).join("\n\n---\n\n"),
       "vocabulary_card_prompts.md",
       "text/markdown",
     );
@@ -298,7 +344,7 @@ function words() {
     await commit(n);
     words();
   });
-  details();
+  details(list);
 }
 async function rasterizePng(url) {
   const image = new Image();
@@ -313,36 +359,172 @@ async function rasterizePng(url) {
   return png;
 }
 
-function details() {
+const pronunciationProfiles = {
+  en: { label: "English", sounds: { q: "ch", x: "sh", zh: "j", c: "ts", u: "oo", v: "ü" } },
+  fr: { label: "Français (QC)" },
+  de: { label: "Deutsch", sounds: { q: "tsch", x: "sch", zh: "dsch", j: "dsch", sh: "sch", ch: "tsch", c: "z", v: "ü", e: "ö" } },
+};
+function profileForm() {
+  const active = data.pronunciation_profile || "en";
+  return `<fieldset class="profile-box"><legend>Pronunciation Profile</legend><div class="profile-options">${Object.entries(pronunciationProfiles).map(([id, profile]) => `<label><input type="radio" name="pronunciationProfile" value="${id}" ${id === active ? "checked" : ""}> ${profile.label}</label>`).join("")}</div><small>Generate an editable sound approximation using this local profile. Official pinyin stays the same.</small></fieldset>`;
+}
+function bindProfiles(onError) {
+  document.querySelectorAll('[name="pronunciationProfile"]').forEach((radio) => {
+    radio.onchange = async () => {
+      try {
+        const next = structuredClone(data);
+        next.pronunciation_profile = radio.value;
+        await commit(next);
+      } catch (error) {
+        onError();
+        message(error.message, true);
+      }
+    };
+  });
+}
+function generateHint(pinyin) {
+  const syllables = A.numbered(pinyin).split("-");
+  if (data.pronunciation_profile === "fr")
+    return CaptureCore.defaultPronunciationHint({ pinyin: syllables.map(A.displayPinyin).join(" ") });
+  const { sounds } = pronunciationProfiles[data.pronunciation_profile] || pronunciationProfiles.en;
+  return syllables.map((part) => {
+    const syllable = part.replace(/[1-5]$/, "");
+    const [, onset, rest] = /^([zcs]h|[bpmfdtnlgkhjqxrzcsyw]?)(.*)$/.exec(syllable);
+    const ending = rest === "u" && /^[jqxy]$/.test(onset) ? "v" : rest;
+    return (sounds[onset] || onset) + (sounds[ending] || ending);
+  }).join("-");
+}
+function details(list) {
+  if (selected === undefined) {
+    $("details").innerHTML = "<h2>Word Details</h2><p>Select a word to see its details.</p>";
+    $("linkedCards").innerHTML = "<h2>Vocabulary Card Review</h2><p>Select a word to review its cards.</p>";
+    return;
+  }
   const e = data.entries.find((x) => x.id === selected) || {
     hanzi: "",
     pinyin: "",
     meaning_en: "",
     entry_type: "character",
   };
-  const linked = selected ? cardsFor(selected).slice().sort((a,b) => Number(b.review_status === "approved") - Number(a.review_status === "approved")) : [];
+  const linked = selected ? (dashboardView === "catalog"
+    ? cardsFor(selected).sort((a, b) => Number(pending(b)) - Number(pending(a)))
+    : reviewCards().filter(card => card.entry_id === selected)) : [];
+  const tabs = { details: "Details", components: "Components", examples: "Examples", audio: "Audio" };
+  const components = data.components.filter(component => component.entry_id === selected);
+  const play = '<button type="button" data-play>Hear Mandarin</button>';
   $("details").innerHTML =
-    `<div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><h2>${selected ? "Word Details" : "Add Word"}</h2><div class="row"><button id="openStudio" type="button" ${selected ? "" : "disabled"}>Create / Edit Card</button></div><form id="wordForm"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French (optional)<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label><label>Type<select name="entry_type">${["character", "expression", "radical", "sentence"].map((t) => `<option ${e.entry_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>HSK (optional)<input name="hsk_level" type="number" min="1" value="${esc(e.hsk_level)}"></label><label>Notes<textarea name="admin_notes">${esc(e.admin_notes)}</textarea></label><button class="primary">Save Word Locally</button></form><section id="linkedCards" style="margin-top:16px;border-top:1px solid #ddd;padding-top:12px"><h2>Vocabulary card</h2><div class="row"><button id="chooseExisting" type="button" ${selected ? "" : "disabled"}>Choose existing card</button></div><div id="linkedChoice"></div><img id="linkedImage" class="linked-image" alt="Attached vocabulary card" hidden><p id="linkedStatus" role="status"></p><button id="approveLinked" class="primary" hidden>Save &amp; Approve in Supabase</button></section>`;
+    `<h2>${selected ? "Word Details" : "Add Word"}</h2>
+    ${selected ? `<nav class="detail-tabs" aria-label="Word information">${Object.entries(tabs).map(([id, label]) => `<button data-detail="${id}" aria-pressed="${detailView === id}">${label}</button>`).join("")}</nav>
+    <div class="word-summary">${e.illustration && /^data:image\/(png|jpeg|webp);base64,/.test(e.illustration) ? `<img src="${esc(e.illustration)}" alt="">` : ""}
+      <div><div class="hanzi" lang="zh-Hans">${esc(e.hanzi)}</div><strong class="reading">${esc(A.displayPinyin(e.pinyin))}</strong><p>${esc(e.meaning_en)}${e.meaning_fr ? ` <span>· ${esc(e.meaning_fr)}</span>` : ""}</p></div>
+      ${e.verification_status === "verified" ? '<span class="status verified">Verified</span>' : ""}
+    </div>` : ""}
+    <form id="wordForm" ${detailView !== "details" ? "hidden" : ""}>
+      <div class="word-fields"><label>Type<select name="entry_type">${[...new Set(["character", "expression", "radical", "sentence", e.entry_type].filter(Boolean))].map(t => `<option ${e.entry_type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+      <label>HSK<input name="hsk_level" type="number" min="1" value="${esc(e.hsk_level)}"></label>
+      <label>Notes<textarea name="admin_notes">${esc(e.admin_notes)}</textarea></label></div>
+      <details ${selected ? "" : "open"}><summary>${selected ? "Edit vocabulary and translations" : "Vocabulary and translations"}</summary>
+        <div class="translation-fields"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label></div>
+      </details><button class="primary">Save Word Locally</button>
+    </form>
+    ${selected && detailView === "details" ? `<section class="pronunciation"><h3>Pronunciation</h3><form id="hintForm"><label for="hint">Pronunciation hint</label><div class="hint-row"><input id="hint" value="${esc(e.pronunciation_hint)}"><button type="button" id="generateHint">Generate from profile</button></div><button>Save Hint</button></form>${profileForm()}</section>` : ""}
+    ${detailView === "components" ? `<section><h3>Components</h3>${components.map(component => {
+      const word = data.entries.find(entry => entry.id === component.component_entry_id);
+      return `<p><strong lang="zh-Hans">${esc(word.hanzi)}</strong> · ${esc(A.displayPinyin(word.pinyin))} · ${esc(word.meaning_en)}<br>${esc([component.role, component.explanation_en].filter(Boolean).join(" · "))}</p>`;
+    }).join("") || "<p>No components recorded.</p>"}</section>` : ""}
+    ${detailView === "examples" ? `<section><h3>Example sentence</h3>${e.example?.hanzi ? `<p lang="zh-Hans">${esc(e.example.hanzi)}</p><p>${esc(A.displayPinyin(e.example.pinyin))}</p><p>${esc(e.example.meaning)}</p>` : "<p>No example recorded.</p>"}</section>` : ""}
+    ${detailView === "audio" ? `<section><h3>Mandarin audio</h3><p>Play this word using your device’s Mandarin voice.</p>${play}</section>` : ""}`;
+  $("details").querySelectorAll("[data-detail]").forEach(button => {
+    button.onclick = () => { detailView = button.dataset.detail; details(list); $("details").querySelector('[aria-pressed="true"]').focus(); };
+  });
+  if ($("hintForm")) {
+    bindProfiles(() => details(list));
+    $("generateHint").onclick = act(() => { $("hint").value = generateHint(e.pinyin); $("hint").focus(); });
+    $("hintForm").onsubmit = (event) => {
+      event.preventDefault();
+      act(async () => {
+        const next = structuredClone(data);
+        next.entries.find(entry => entry.id === e.id).pronunciation_hint = $("hint").value.trim();
+        await commit(next);
+      })();
+    };
+  }
+  const playButton = $("details").querySelector("[data-play]");
+  if (playButton) playButton.onclick = act(() => {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) throw Error("Speech playback is unavailable in this browser.");
+    const utterance = new SpeechSynthesisUtterance(e.hanzi);
+    utterance.lang = "zh-CN";
+    utterance.voice = speechSynthesis.getVoices().find(voice => /^zh[-_]CN$/i.test(voice.lang)) || null;
+    utterance.onerror = event => { if (!["canceled", "interrupted"].includes(event.error)) message("Mandarin playback is unavailable on this device.", true); };
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  });
+  $("linkedCards").innerHTML = `<h2>Vocabulary Card Review</h2><p class="panel-description">Review and approve the vocabulary card.</p>
+    <div id="linkedChoice"></div><div id="reviewBadge"></div><p id="reviewVisibility"></p>
+    <img id="linkedImage" class="linked-image" alt="Attached vocabulary card" hidden><p id="linkedStatus" role="status"></p>
+    <div id="reviewActions"><button id="approveLinked" class="primary" hidden>Approve &amp; Publish</button><div class="decision-row"><button id="rejectLinked" hidden>Reject</button><button id="requestChanges" hidden>Request Changes</button></div></div>
+    <section id="reviewInfo" hidden></section><div id="cardPager" class="pager" hidden></div>
+    <div class="row"><button id="openStudio" ${selected ? "" : "disabled"}>Create / Edit Card</button><button id="chooseExisting" ${selected ? "" : "disabled"}>Choose existing card</button></div>`;
   let previewRequest = 0;
   async function showLinked(index) {
     const request = ++previewRequest;
     const card = linked[index], image = $("linkedImage"), status = $("linkedStatus");
     image.onload = image.onerror = null;
-    image.hidden = true; image.removeAttribute("src"); $("approveLinked").hidden = true;
+    image.hidden = true;
+    image.removeAttribute("src");
+    $("reviewActions").querySelectorAll("button").forEach(button => { button.hidden = true; });
     if (!card) { status.textContent = "No vocabulary card attached to this word."; return; }
-    const label = (card.review_status === "pending" ? "Draft" : card.review_status) + " · " + (card.vocabulary_card_path || "Local card");
+    selectedCard = card.id;
+    const shared = published(card);
+    const cloud = Boolean(card.storage_bucket && card.vocabulary_card_path);
+    const needsChanges = card.review_status === "pending" && Boolean(card.local_review_note);
+    const label = needsChanges ? "Changes Requested" : shared ? "Published" :
+      { pending: "Pending Review", approved: "Approved Locally", rejected: "Rejected" }[card.review_status] || "Card";
+    $("reviewBadge").innerHTML = `<span class="status ${shared || card.review_status === "approved" ? "verified" : card.review_status === "rejected" ? "missing" : "pending"}">${label}</span>`;
+    $("reviewVisibility").textContent = shared ? "Shared with authorized users." : "Private card · available for local review.";
+    $("reviewInfo").hidden = false;
+    $("reviewInfo").innerHTML = `<h3>Submission Info</h3><dl>
+      <dt>Card file</dt><dd>${esc(card.vocabulary_card_path || "Local card")}</dd>
+      <dt>Visibility</dt><dd>${shared ? "Shared" : "Private"}</dd>
+      ${card.created_at ? `<dt>Submitted</dt><dd>${esc(card.created_at)}</dd>` : ""}
+      ${card.local_review_note ? `<dt>Requested changes</dt><dd>${esc(card.local_review_note)}</dd>` : ""}
+    </dl>`;
+    const mutable = card.review_status === "pending" && !card.is_shared;
+    const approve = $("approveLinked");
+    approve.textContent = cloud ? "Approve & Publish" : "Approve Locally";
+    approve.onclick = act(async () => {
+      if (cloud) await approvePath(card.vocabulary_card_path, card.storage_bucket);
+      else await saveReview(card.id, "approved");
+    });
+    const reject = $("rejectLinked");
+    reject.hidden = !mutable;
+    reject.onclick = act(() => saveReview(card.id, "rejected"));
+    const requestChanges = $("requestChanges");
+    requestChanges.hidden = !mutable;
+    requestChanges.textContent = needsChanges ? "Return to Review Queue" : "Request Changes";
+    requestChanges.onclick = act(async () => {
+      const note = needsChanges ? "" : prompt("What changes are needed for this card?");
+      if (!needsChanges && !note?.trim()) return;
+      await saveReview(card.id, "pending", note.trim());
+    });
+    const sequence = dashboardView === "catalog" ? linked
+      : reviewCards().filter(item => list.some(entry => entry.id === item.entry_id));
+    if (sequence.length > 1) {
+      $("cardPager").hidden = false;
+      pager("cardPager", sequence.findIndex(item => item.id === card.id), sequence.length, (position) => {
+        selected = sequence[position].entry_id;
+        selectedCard = sequence[position].id;
+        wordPage = Math.floor(list.findIndex(entry => entry.id === selected) / pageSize());
+        words();
+      });
+    }
     const current = () => request === previewRequest && image.isConnected;
     const recordResult = (result, message) => {
       if (!current()) return;
       previewResults.set(previewKey(card), result);
-      status.textContent = label + " · " + message;
-      for (const cell of document.querySelectorAll("[data-preview-status]")) {
-        if (cell.dataset.previewStatus === card.entry_id) cell.textContent = previewStatus(card.entry_id);
-      }
-      const inventoried = document.querySelector('[data-filter="available"]');
-      if (inventoried) inventoried.textContent = "Cards inventoried (" + data.entries.filter((entry) => hasInventoryImage(entry.id)).length + ")";
+      status.textContent = message;
     };
-    status.textContent = label + " · Loading image…";
+    status.textContent = "Loading image…";
     let objectUrl;
     try {
       let source = card.local_image || (card.local_svg && "data:image/svg+xml;charset=utf-8," + encodeURIComponent(card.local_svg));
@@ -362,18 +544,39 @@ function details() {
       await image.decode();
       if (!current()) return;
       image.hidden = false;
-      $("approveLinked").hidden = !card.storage_bucket || !card.vocabulary_card_path || card.review_status === "rejected";
-      recordResult("available", "Image available");
+      approve.hidden = !((mutable && !needsChanges) || (cloud && card.review_status === "approved" && !shared));
+      recordResult("available", "");
     } catch {
       recordResult("unavailable", "Image could not be loaded.");
     } finally {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
   }
+  async function saveReview(id, status, note = "") {
+    const next = structuredClone(data);
+    const card = next.cards.find(item => item.id === id);
+    if (!card || card.review_status !== "pending" || card.is_shared) throw Error("This card is no longer pending review.");
+    card.review_status = status;
+    if (note) card.local_review_note = note;
+    else delete card.local_review_note;
+    await commit(next);
+    words();
+    message(note ? "Requested changes saved locally." :
+      { approved: "Card approved locally.", rejected: "Card rejected locally.", pending: "Card returned to the review queue." }[status]);
+  }
   $("linkedChoice").innerHTML = linked.length ? `<select id="linkedSelect" aria-label="Attached vocabulary cards">${linked.map((card,i) => `<option value="${i}">${esc(card.review_status + " · " + (card.vocabulary_card_path || "Local card"))}</option>`).join("")}</select>` : "";
-  if ($("linkedSelect")) $("linkedSelect").onchange = event => showLinked(+event.target.value);
+  const cardIndex = Math.max(0, linked.findIndex(card => card.id === selectedCard));
+  if ($("linkedSelect")) {
+    $("linkedSelect").value = cardIndex;
+    $("linkedSelect").hidden = linked.length === 1;
+    $("linkedSelect").onchange = event => showLinked(+event.target.value);
+  }
 
   async function approvePath(path, bucket) {
+    if (detailView !== "details") {
+      detailView = "details";
+      $("wordForm").hidden = false;
+    }
     const form=$("wordForm");
     if(!form.reportValidity())return;
     const values=Object.fromEntries(new FormData(form));
@@ -385,10 +588,6 @@ function details() {
     data=A.validate(result.data); tag=result.etag; inventory=A.cardInventory(data.objects);
     selected=entryId; words(); message("Vocabulary entry and card saved · approved in Supabase.");
   }
-  $("approveLinked").onclick=act(async()=>{
-    const card=linked[+$("linkedSelect").value];
-    if(card)await approvePath(card.vocabulary_card_path,card.storage_bucket);
-  });
   $("chooseExisting").onclick=act(async()=>{
     const response=await fetch("/api/vocabulary-card-gallery");
     const result=await response.json();
@@ -407,14 +606,27 @@ function details() {
         const button=document.createElement("button");button.type="button";button.style.cssText="white-space:normal;display:flex;flex-direction:column;gap:6px;align-items:center;overflow-wrap:anywhere;padding:8px";
         const img=document.createElement("img");img.loading="lazy";img.alt=o.name;img.style.cssText="width:100%;height:150px;object-fit:contain";img.src="/api/vocabulary-card-preview?path="+encodeURIComponent(o.name);
         const label=document.createElement("span");label.textContent=(suggested.has(o.name)?"Suggested · ":"")+o.name;button.append(img,label);
-        button.onclick=()=>{dialog.close();const image=$("linkedImage");image.src=img.src;image.hidden=false;$("linkedStatus").textContent="Selected: "+o.name+" · not yet saved";const approve=$("approveLinked");approve.hidden=false;approve.onclick=act(()=>approvePath(o.name,o.bucket_id));};
+        button.onclick = () => {
+          dialog.close();
+          ++previewRequest;
+          const image = $("linkedImage"), approve = $("approveLinked");
+          image.src = img.src;
+          image.hidden = false;
+          $("linkedStatus").textContent = "Selected: " + o.name + " · unsaved";
+          $("reviewBadge").textContent = "Selected image";
+          $("reviewVisibility").textContent = "Approve to attach and share this image.";
+          $("reviewInfo").hidden = $("cardPager").hidden = $("rejectLinked").hidden = $("requestChanges").hidden = true;
+          approve.textContent = "Approve & Publish";
+          approve.hidden = false;
+          approve.onclick = act(() => approvePath(o.name, o.bucket_id));
+        };
         gallery.append(button);
       }
     }
     input.oninput=draw;dialog.querySelector("[data-close]").onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove(),{once:true});
     document.body.append(dialog);draw();dialog.showModal();input.focus();
   });
-  showLinked(0);
+  showLinked(cardIndex);
   $("wordForm").onsubmit = async (event) => {
     event.preventDefault();
     try {
@@ -439,25 +651,62 @@ function details() {
       });
       await commit(n);
       selected = target.id;
+      if (query && !A.search([target], query).length) query = "";
+      if (hsk && String(target.hsk_level) !== hsk) hsk = "";
+      if (dashboardView === "catalog") filter = "";
       words();
     } catch (e) {
       message(e.message, true);
     }
   };
-  $("openStudio").onclick = () => setPage("cards");
+  $("openStudio").onclick = () => {
+    studioStep = 0;
+    $("studioMessage").textContent = "";
+    studio();
+    $("studioDialog").showModal();
+  };
 }
-function completeCardRequest(id) {
-  return A.researchPrompt(data,id).replace("Research request ONLY — do not generate an image.", "Research the following word and then generate a complete vocabulary card image. Verify history before generating; if evidence is missing do not generate.") + "\nAfter research, create a portrait 2:3 (1024 × 1536) watercolor card with very large Hanzi, tone-marked pinyin, English meaning, verified history, correctly identified components where relevant, a clearly labeled memory trick and a short example sentence. Keep text readable on a phone. Return sources separately. Never invent historical facts. Draft only.";
+let imagePromptTemplate;
+async function completeCardRequest(id) {
+  const word = data.entries.find(entry => entry.id === id);
+  const research = data.research.find(row => row.entry_id === id);
+  const components = data.components.filter(row => row.entry_id === id && row.verification_status === "verified").map(row => {
+    const entry = data.entries.find(item => item.id === row.component_entry_id);
+    return [entry.hanzi, A.displayPinyin(entry.pinyin), entry.meaning_en, row.role, row.explanation_en].filter(Boolean).join(" · ");
+  });
+  const fields = {
+    hanzi: word.hanzi,
+    pinyin: A.displayPinyin(word.pinyin),
+    meaning_en: word.meaning_en,
+    meaning_fr: word.meaning_fr,
+    traditional: word.traditional_hanzi,
+    components: components.join("; "),
+    etymology: research?.verification_status === "verified" ? [
+      research.verified_origin_en,
+      ...(research.sources || []).map(source => typeof source === "string" ? source : JSON.stringify(source)),
+    ].filter(Boolean).join(" · ") : "",
+    mnemonic: word.mnemonic_type === "invented" ? word.mnemonic : "",
+    example_sentence: [word.example?.hanzi, A.displayPinyin(word.example?.pinyin), word.example?.meaning].filter(Boolean).join(" · "),
+  };
+  imagePromptTemplate ||= fetch("/docs/design/vocabulary_card_image_prompt.md").then(response => {
+    if (!response.ok) throw Error("The vocabulary card image prompt could not be loaded.");
+    return response.text();
+  }).catch(error => { imagePromptTemplate = undefined; throw error; });
+  const template = await imagePromptTemplate;
+  return template.replace(/^No specific vocabulary entry was supplied.*$/m, "Use this selected vocabulary entry.").replace(
+    /\{\{(\w+)\}\}/g,
+    (_, field) => fields[field] || "Unspecified",
+  );
 }
 function studio() {
   const e = data.entries.find((x) => x.id === selected);
   if (!e) {
-    $("content").innerHTML = "<p>Select or add a word in Vocabulary first.</p>";
+    $("studioContent").innerHTML = "<p>Select or add a word in the Vocabulary Browser first.</p>";
     return;
   }
   const r = data.research.find((x) => x.entry_id === e.id) || {},
     components = data.components.filter((c) => c.entry_id === e.id);
-  $("content").innerHTML =
+  $("studioContent").innerHTML =
     `<div class="split"><div><section class="panel"><h2>Word research</h2><div class="hanzi">${esc(e.hanzi)}</div><p>${esc(A.displayPinyin(e.pinyin))} · ${esc(e.meaning_en)}</p><p class="muted">Local dictionary · no AI service connected</p><form id="researchForm"><label>Verified history<textarea id="origin">${esc(r.verified_origin_en)}</textarea></label><label>Sources (at least two independent URLs, one per line)<textarea id="sources">${esc((r.sources || []).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n"))}</textarea></label><label><input id="verified" type="checkbox" ${r.verification_status === "verified" ? "checked" : ""}> I have checked this history against these sources</label><label>Character formation type<input id="formationType" value="${esc(r.formation_type)}" placeholder="Pictograph, phonosemantic, etc."></label><label><input id="noComponents" type="checkbox" ${r.components_not_applicable ? "checked" : ""}> Component decomposition not applicable</label><h3>Components</h3>${components
       .map((c) => {
         const p = data.entries.find((x) => x.id === c.component_entry_id);
@@ -555,10 +804,10 @@ function studio() {
   });
   setupStudioSteps(saveResearch);
   const quick = document.createElement("section"); quick.className="panel"; quick.innerHTML = `<h2>Vocabulary card · ${esc(e.hanzi)} · ${esc(A.displayPinyin(e.pinyin))}</h2><p>${esc(e.meaning_en)}</p><div class="actions"><button id="quickPrompt" class="primary">Export AI card request</button><button id="quickImport">Import completed card</button><button id="advancedResearch">Advanced research</button></div><input id="completedCard" type="file" accept="image/png,image/webp,image/jpeg" hidden><p id="quickStatus"></p>`;
-  const layout = $("content").querySelector(".studio-layout"), nav = $("content").querySelector(".step-nav");
-  layout.hidden = nav.hidden = true; $("content").prepend(quick);
+  const layout = $("studioContent").querySelector(".studio-layout"), nav = $("studioContent").querySelector(".step-nav");
+  layout.hidden = nav.hidden = true; $("studioContent").prepend(quick);
   $("advancedResearch").onclick = () => { layout.hidden = nav.hidden = !layout.hidden; };
-  $("quickPrompt").onclick = () => download(completeCardRequest(selected),"vocabulary_card_request.md","text/markdown");
+  $("quickPrompt").onclick = act(async () => download(await completeCardRequest(e.id), "vocabulary_card_request.md", "text/markdown"));
   $("quickImport").onclick = () => $("completedCard").click();
   $("completedCard").onchange = act(async () => {
     const file = $("completedCard").files[0]; if(!file) return;
@@ -575,7 +824,10 @@ function studio() {
       throw Error("This image is already attached to the selected word.");
     const name=A.nextCardFilename(n,sense,word.pinyin);
     n.cards.push({id:crypto.randomUUID(),entry_id:entryId,subject_text:word.hanzi,pinyin:word.pinyin,sense,storage_bucket:null,vocabulary_card_path:name,review_status:"pending",is_shared:false,local_image:image});
-    await commit(n); setPage("words");
+    await commit(n);
+    dashboardView = "catalog";
+    selectedCard = n.cards.at(-1).id;
+    $("studioDialog").close();
   });
   $("researchPrompt").onclick = act(() => download(A.researchPrompt(data, selected), "vocabulary_research_request.md", "text/markdown"));
   $("prompt").onclick = act(() =>
@@ -667,7 +919,7 @@ function studio() {
     });
 }
 function setupStudioSteps(saveResearch) {
-  const form = $("researchForm"), root = $("content").firstElementChild;
+  const form = $("researchForm"), root = $("studioContent").firstElementChild;
   root.classList.add("studio-layout");
   const researchPanel = form.parentElement, generationPanel = researchPanel.nextElementSibling, previewPanel = root.lastElementChild;
   const steps = ["History & sources", "Components", "Memory trick", "Example & illustration", "Generate & review"];
@@ -681,7 +933,7 @@ function setupStudioSteps(saveResearch) {
   }
   groups.forEach(g => form.append(g));
   const nav = document.createElement("nav"); nav.className = "step-nav"; nav.innerHTML = `<div class="step-title"></div><div class="pager"><button type="button" id="stepBack">← Previous</button><button type="button" id="stepNext" class="primary">Save & Next →</button></div>`;
-  $("content").prepend(nav);
+  $("studioContent").prepend(nav);
   function show() {
     groups.forEach((g,i) => g.hidden = i !== studioStep);
     researchPanel.hidden = studioStep === 4;
@@ -751,10 +1003,18 @@ function transfer() {
 }
 function settings() {
   $("content").innerHTML =
-    '<section class="panel"><h2>Local Administration</h2><p>Dictionary, research and card drafts: local administration data file.</p><p>Learning progress and SRS: IndexedDB on the device running the learning app, with a compatibility copy in localStorage.</p><p>Use Synchronize with Supabase to refresh the card inventory. Private previews and inventory refresh require a server credential. Edits and reconciled links are saved locally. This studio uses no paid dictionary or AI API.</p><p>Run <code>npm run admin</code> from the repository and open <code>http://127.0.0.1:8765/</code>.</p></section>';
+    '<section class="panel"><h2>Local Administration</h2><p>The local administration file stores vocabulary, pronunciation profiles and hints, research, and card drafts.</p><p>Learning progress and SRS live in the learning app’s browser storage.</p><p>Run <code>npm run admin</code> for Supabase previews, synchronization and publishing. Run <code>npm run admin -- --offline</code> to work from the local snapshot and local card files.</p></section>';
 }
 $("help").onclick = () => $("helpDialog").showModal();
 $("helpClose").onclick = () => $("helpDialog").close();
+$("closeStudio").onclick = () => $("studioDialog").close();
+$("studioDialog").onclose = () => {
+  if (previewURL) URL.revokeObjectURL(previewURL);
+  previewURL = null;
+  $("studioContent").replaceChildren();
+  words();
+  $("openStudio")?.focus();
+};
 document
   .querySelectorAll("[data-page]")
   .forEach((b) => (b.onclick = () => setPage(b.dataset.page)));

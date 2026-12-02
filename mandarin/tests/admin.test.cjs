@@ -428,12 +428,19 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     w.fetch = (u, o) => fetch(new URL(u, url), o);
     w.URL.createObjectURL = () => "blob:preview";
     w.URL.revokeObjectURL = () => {};
+    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new w.Event("close"));
+    };
+    w.HTMLImageElement.prototype.decode = async () => {};
     const run = (c) => vm.runInContext(c, dom.getInternalVMContext());
     run(await fs.readFile(path.join(__dirname, "../admin/core.js"), "utf8"));
+    run(await fs.readFile(path.join(__dirname, "../capture-core.js"), "utf8"));
     run(await fs.readFile(path.join(__dirname, "../admin/app.js"), "utf8"));
     const until = async (check) => {
       for (let i = 0; i < 100; i++) {
-        if (check()) return;
+        if (await check()) return;
         await new Promise((r) => setTimeout(r, 10));
       }
       throw Error("UI update timed out");
@@ -443,7 +450,20 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     q.value = "ping2guo3";
     q.dispatchEvent(new w.Event("input"));
     assert.equal(w.document.querySelectorAll("tbody tr").length, 1);
+    const profile = w.document.querySelector('[name="pronunciationProfile"][value="fr"]');
+    profile.click();
+    await until(() => w.document.querySelector("#message").textContent.includes("Saved"));
+    w.document.querySelector("#generateHint").click();
+    assert.notEqual(w.document.querySelector("#hint").value, "");
+    w.document.querySelector("#hintForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+    const persisted = async () => JSON.parse(await fs.readFile(path.join(dir, "dictionary.json"), "utf8"));
+    await until(async () => (await persisted()).entries[0].pronunciation_hint);
+    assert.equal((await persisted()).pronunciation_profile, "fr");
     w.document.querySelector("#openStudio").click();
+    const imagePrompt = await vm.runInContext('completeCardRequest("apple")', dom.getInternalVMContext());
+    assert.match(imagePrompt, /Simplified Hanzi: 苹果/);
+    assert.match(imagePrompt, /portrait 4:5/);
+    assert.doesNotMatch(imagePrompt, /\{\{\w+\}\}/);
     w.document.querySelector("#generate").click();
     await until(() => !w.document.querySelector("#approve").disabled);
     let saved = JSON.parse(
@@ -460,7 +480,7 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
       await fs.readFile(path.join(dir, "dictionary.json"), "utf8"),
     );
     assert.equal(saved.cards.at(-1).review_status, "approved");
-    w.document.querySelector('[data-page="words"]').click();
+    w.document.querySelector("#closeStudio").click();
     const reset = w.document.querySelector("#search");
     reset.value = "";
     reset.dispatchEvent(new w.Event("input"));
@@ -473,6 +493,30 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
         .textContent.includes("Verified history"),
     );
     assert.equal(w.document.querySelector("#approve").disabled, true);
+    w.document.querySelector("#closeStudio").click();
+    w.document.querySelector('[data-word="apple"]').click();
+    const next = await persisted();
+    next.cards.push({ ...saved.cards.at(-1), id: "review-draft", review_status: "pending" });
+    await vm.runInContext("commit", dom.getInternalVMContext())(next);
+    w.document.querySelector('[data-view="queue"]').click();
+    assert.equal(w.document.querySelector('[data-view="queue"]').textContent, "Review Queue (1)");
+    w.prompt = () => "Correct the example sentence.";
+    w.document.querySelector("#requestChanges").click();
+    await until(() => w.document.querySelector('[data-view="queue"]').textContent === "Review Queue (0)");
+    assert.equal((await persisted()).cards.at(-1).local_review_note, "Correct the example sentence.");
+    w.document.querySelector('[data-view="catalog"]').click();
+    w.document.querySelector('[data-word="apple"]').click();
+    const select = w.document.querySelector("#linkedSelect");
+    select.value = [...select.options].find(option => option.textContent.startsWith("pending")).value;
+    select.dispatchEvent(new w.Event("change"));
+    w.document.querySelector("#requestChanges").click();
+    await until(() => w.document.querySelector('[data-view="queue"]').textContent === "Review Queue (1)");
+    w.document.querySelector('[data-view="queue"]').click();
+    await until(() => !w.document.querySelector("#approveLinked").hidden);
+    w.document.querySelector("#approveLinked").click();
+    await until(() => w.document.querySelector('[data-view="queue"]').textContent === "Review Queue (0)");
+    assert.equal((await persisted()).cards.at(-1).review_status, "approved");
+    assert.equal((await persisted()).cards.at(-1).is_shared, false);
   } finally {
     dom?.window.close();
     await new Promise((r) => server.close(r));

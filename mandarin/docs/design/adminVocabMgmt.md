@@ -1,6 +1,6 @@
 # Admin Vocabulary Management
 
-Specification status: Draft — not yet approved or complete.
+Vocabulary management now lives in the [Local Administration Vocabulary Review Dashboard](./adminVocabCards.md). The earlier draft follows for reference.
 
 ![Admin Vocabulary Management design](./adminVocabMgmt.png)
 

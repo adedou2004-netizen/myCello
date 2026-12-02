@@ -1,5 +1,17 @@
 # Admin Vocabulary Cards
 
+## Local Administration Vocabulary Review Dashboard
+
+![Dashboard mockup](./Local%20Administration%20Vocabulary%20Review%20Dashboard.png)
+
+The local admin home now combines Vocabulary Management and Vocabulary Cards. The Vocabulary Browser searches Hanzi, pinyin, English, and French and filters by HSK and status. Word Details groups vocabulary editing, components, examples, audio, and editable pronunciation hints. Vocabulary Card Review shows private drafts in Review Queue and shared approved cards in Published.
+
+**Create / Edit Card** opens the authoring dialog. **Export AI card request** fills the [Vocabulary Card Image Prompt](./vocabulary_card_image_prompt.md) for the selected word. Imported and generated cards start as private drafts.
+
+**Approve Locally** keeps a card private. **Approve & Publish** uses the existing Supabase flow for storage-backed cards. **Request Changes** stores a local note and removes the draft from the queue until it is returned for review.
+
+## Earlier card production specification
+
 Specification status: Draft — not yet approved or complete.
 
 ![Admin Vocabulary Cards design](./adminVocabCards.png)

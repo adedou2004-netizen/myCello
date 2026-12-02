@@ -41,7 +41,7 @@ async function storageRequest(fetchStorage, route, options = {}) {
   try {
     response = await fetchStorage(STORAGE + route, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) });
   } catch (error) {
-    if (error.status === 503 && error.message === "Supabase connection not configured. Set MYCELLO_SUPABASE_KEY on the local server.") throw error;
+    if (error.code === "ADMIN_OFFLINE" || (error.status === 503 && error.message === "Supabase connection not configured. Set MYCELLO_SUPABASE_KEY on the local server.")) throw error;
     throw Object.assign(Error("Could not reach Supabase Storage."), { status: 502 });
   }
   if (response.status === 404 && !options.method)
@@ -83,13 +83,14 @@ const cardSelection = "entry_id,subject_text,storage_bucket,vocabulary_card_path
 const sameMeaning = (a,b) => Core.norm(a).toLowerCase() === Core.norm(b).toLowerCase();
 const ambiguousCard = () => Object.assign(Error("More than one match needs review."), {status:409});
 async function findLearnerCard(fetchAuthorized, entry) {
-  const explicitId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entry.id);
   const reading = Core.pinyinKey(entry.pinyin);
-  const entries = await dictionaryRows(fetchAuthorized, "man_entries", {
-    select:"id,hanzi,pinyin,meaning_en,entry_type",
-    [explicitId?"id":"hanzi"]:"eq."+(explicitId?entry.id:entry.hanzi)
-  });
-  const exact = entries.filter(row=>row.hanzi===entry.hanzi && (explicitId ||
+  const select = "id,hanzi,pinyin,meaning_en,entry_type";
+  const byId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entry.id)
+    ? await dictionaryRows(fetchAuthorized, "man_entries", { select, id: "eq." + entry.id })
+    : [];
+  const entries = byId.length ? byId
+    : await dictionaryRows(fetchAuthorized, "man_entries", { select, hanzi: "eq." + entry.hanzi });
+  const exact = entries.filter(row=>row.hanzi===entry.hanzi && (byId.length ||
     (row.entry_type===entry.type && Core.pinyinKey(row.pinyin)===reading && sameMeaning(row.meaning_en,entry.meaning_en))));
   if (exact.length>1) throw ambiguousCard();
   const linkedId = exact[0]?.id;
@@ -385,11 +386,12 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
       if (requested === "/mandarin/") requested = "/index.html";
       else if (requested.startsWith("/mandarin/")) requested = requested.slice("/mandarin".length);
       const logo = requested === "/design-references/mylexigo-logo.png";
+      const imagePrompt = requested === "/docs/design/vocabulary_card_image_prompt.md";
       const target = path.resolve(ROOT, "." + requested);
       if (
         !target.startsWith(ROOT + path.sep) ||
         requested.split("/").some((x) => x.startsWith(".")) ||
-        (!logo && ![".html", ".css", ".js", ".svg"].includes(path.extname(target)))
+        (!logo && !imagePrompt && ![".html", ".css", ".js", ".svg"].includes(path.extname(target)))
       )
         return fail(404, "Not found.");
       res.setHeader(
@@ -400,6 +402,7 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
           ".css": "text/css; charset=utf-8",
           ".svg": "image/svg+xml",
           ".png": "image/png",
+          ".md": "text/plain; charset=utf-8",
         }[path.extname(target)],
       );
       res.end(await fs.readFile(target));
@@ -445,13 +448,19 @@ async function startAdminServer({
   env = process.env,
   port = Number(env.MYCELLO_ADMIN_PORT || 8765),
   request = fetch,
+  offline = false,
 } = {}) {
-  const key = await loadStorageKey(dataDir, env);
-  if (!key) throw Error("Set MYCELLO_SUPABASE_KEY in mandarin/admin/.data/.env.local.");
-  if (!/^sb_secret_[A-Za-z0-9_-]+$|^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))
-    throw Error("Configure a Supabase project Secret key in mandarin/admin/.data/.env.local.");
-  const fetchStorage = (url, options) => authenticatedStorageFetch(url, options, key, request);
-  await verifyStorage(fetchStorage);
+  let fetchStorage = async () => {
+    throw Object.assign(Error("Supabase is unavailable in offline mode. Restart without --offline for storage access."), { code: "ADMIN_OFFLINE", status: 503 });
+  };
+  if (!offline) {
+    const key = await loadStorageKey(dataDir, env);
+    if (!key) throw Error("Set MYCELLO_SUPABASE_KEY in mandarin/admin/.data/.env.local.");
+    if (!/^sb_secret_[A-Za-z0-9_-]+$|^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))
+      throw Error("Configure a Supabase project Secret key in mandarin/admin/.data/.env.local.");
+    fetchStorage = (url, options) => authenticatedStorageFetch(url, options, key, request);
+    await verifyStorage(fetchStorage);
+  }
   const server = createAdminServer(dataDir, fetchStorage);
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -464,8 +473,10 @@ async function startAdminServer({
 }
 
 if (require.main === module) {
-  startAdminServer().then((server) => {
-    console.log(`Supabase Storage verified. Administration: http://127.0.0.1:${server.address().port}/`);
+  const offline = process.argv.includes("--offline");
+  startAdminServer({ offline }).then((server) => {
+    const mode = offline ? "Offline mode." : "Supabase Storage verified.";
+    console.log(`${mode} Administration: http://127.0.0.1:${server.address().port}/`);
   }).catch((error) => {
     const message = error.code === "EADDRINUSE" ? "The configured admin port is already in use." : error.message;
     console.error("Admin did not start. " + message);

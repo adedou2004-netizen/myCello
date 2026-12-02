@@ -18,6 +18,8 @@ npm run admin
 
 The server verifies an authenticated image read from each private bucket before it begins listening. Open `http://127.0.0.1:8765/` when the terminal reports **Supabase Storage verified**. Node binds only to loopback.
 
+Run `npm run admin -- --offline` to work with the installed dictionary and local card files without a Supabase connection. Use connected mode for remote image previews, synchronization, and publishing.
+
 No build system, web framework, authentication service, dictionary API or paid model is needed. `MYCELLO_ADMIN_PORT` optionally changes the port. Keep a stable port/origin: browser learning data is scoped to the origin.
 
 | Data | Storage |

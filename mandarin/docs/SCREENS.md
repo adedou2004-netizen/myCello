@@ -11,8 +11,7 @@ Each design PNG has a matching Markdown specification in `design/`. General busi
 | [Capture PNG](design/capture.png) | [capture.md](design/capture.md) | Draft | Upload pending | Not assessed against final design |
 | [Memory Palace PNG](design/memoryPalace.png) | [memoryPalace.md](design/memoryPalace.md) | Draft | Upload pending | Not assessed against final design |
 | [Settings PNG](design/settings.png) | [settings.md](design/settings.md) | Draft | Upload pending | Not assessed against final design |
-| [Admin Vocabulary Management PNG](design/adminVocabMgmt.png) | [adminVocabMgmt.md](design/adminVocabMgmt.md) | Draft | Upload pending | Not assessed against final design |
-| [Admin Vocabulary Cards PNG](design/adminVocabCards.png) | [adminVocabCards.md](design/adminVocabCards.md) | Draft | Upload pending | Not assessed against final design |
+| [Local Administration dashboard PNG](design/Local%20Administration%20Vocabulary%20Review%20Dashboard.png) | [Dashboard specification](design/adminVocabCards.md) | Review pending | Available | Automated tests passed. Browser review pending. |
 | [Storage Schema PNG](design/storageSchema.png) | [storageSchema.md](design/storageSchema.md) | Draft | Upload pending | Not assessed against final design |
 
 ## Shared navigation and existing administration behavior
@@ -21,4 +20,4 @@ On launch, one or more words due for review today open Review. With zero words d
 
 Mobile bottom navigation: Review, My Words, Lessons, Settings; Help at top where specified. Search accepts marked and numbered pinyin. Capture import currently supports learning bundles without replacing progress.
 
-Administration retains blue/green palette, common header, Help, left navigation and vocabulary/detail or research/preview split; real counts instead of mock values. Import / Export supports administration JSON backup/restore, learning-bundle export, inventory, connection reports and unambiguous local matching. Administration Settings explains storage and local launch; Help explains local editing, transfer, generation and approval. Decorative artwork and exact wordmark parity remain unimplemented. Real-browser and phone checks remain required; DOM tests are not visual approval.
+Local Administration combines the Vocabulary Browser, Word Details, and Vocabulary Card Review. Import / Export supports administration JSON backup and restore, learning-bundle export, inventory, connection reports, and unambiguous local matching. Settings explains local and connected launch options.
