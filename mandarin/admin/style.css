@@ -77,6 +77,12 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
   box-shadow: var(--shadow);
 }
 .panel-description { color: #334a76; font-size: 14px; margin: 0 0 12px; }
+.verification-page fieldset { border: 0; margin: 0; padding: 7px 0 0; min-width: 0; }
+.verification-page form h3 { margin-top: 14px; }
+.verification-page form .actions { margin-top: 12px; }
+.verification-page dd { margin-left: 0; overflow-wrap: anywhere; }
+.verification-comparison { table-layout: fixed; margin-bottom: 12px; }
+.verification-comparison td { overflow-wrap: anywhere; }
 .word-list { display: flex; flex-direction: column; }
 #search { border-radius: 20px; padding: 7px 12px; font-size: 14px; }
 .filters { display: flex; gap: 8px; margin: 4px 0 7px; }

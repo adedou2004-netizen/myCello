@@ -696,7 +696,7 @@ test("actual learning app restores IndexedDB when compatibility JSON is absent a
   w.HTMLElement.prototype.scrollIntoView = () => {};
   const run = (c) => vm.runInContext(c, dom.getInternalVMContext());
   try {
-    for (const f of ["capture-core.js", "admin/core.js", "progress-store.js"])
+    for (const f of ["capture-core.js", "admin/core.js", "progress-store.js", "dictionary-submission.js", "dictionary-settings.js"])
       run(await fs.readFile(path.join(__dirname, "..", f), "utf8"));
     run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
     run(await fs.readFile(path.join(__dirname, "../capture.js"), "utf8"));

@@ -7,6 +7,8 @@ const http = require("node:http"),
 const Core = require("./core.js");
 const { lessonApi } = require("./lessons.cjs");
 const { fetchSharedDictionary, mergeSharedDictionary } = require("./dictionary-sync.cjs");
+const { learnerDictionary } = require("./learner-dictionary.cjs");
+const { vocabularyVerification } = require("./vocabulary-verification.cjs");
 const ROOT = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(__dirname, ".data");
 const CARD_BUCKETS = [Core.CARD_BUCKET, Core.LEGACY_CARD_BUCKET];
@@ -144,8 +146,29 @@ async function sendStorageImage(res, fetchStorage, bucket, parts, type) {
   res.setHeader("Content-Type", type);
   res.end(Buffer.concat(chunks, size));
 }
-function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch, { lessonPreview = false } = {}) {
+async function readJson(req) {
+  const error = (status, message) => Object.assign(Error(message), { status });
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) throw error(415, "Expected a JSON request.");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 65536) throw error(413, "Request is too large.");
+    chunks.push(chunk);
+  }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw error(400, "Invalid JSON request."); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw error(400, "Invalid JSON request.");
+  return body;
+}
+
+function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch, {
+  lessonPreview = false, historicalDictionarySubmission = false, vocabularyAdministratorId, vocabularyReceiptKey = crypto.randomBytes(32),
+} = {}) {
   const file = path.join(dataDir, "dictionary.json");
+  const syncLearnerDictionary = learnerDictionary(fetchStorage, REST, historicalDictionarySubmission, vocabularyReceiptKey);
+  const verification = vocabularyVerification(fetchStorage, REST, vocabularyAdministratorId);
   let queue = Promise.resolve();
   const read = async () =>
     Core.validate(JSON.parse(await fs.readFile(file, "utf8")));
@@ -185,6 +208,20 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url, `http://${host}`);
+      if (url.pathname === "/api/learner-dictionary-sync" && req.method === "POST") {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        const result = await syncLearnerDictionary(await readJson(req));
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(result));
+      }
+      if (url.pathname === "/api/vocabulary-verification" && ["GET", "POST"].includes(req.method)) {
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
+          return fail(403, "Same-origin access required.");
+        const result = req.method === "GET" ? await verification.list() : await verification.act(await readJson(req));
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(result));
+      }
       if (req.method === "GET" && ["/api/learner-included-lessons", "/api/learner-included-lesson-cover"].includes(url.pathname)) {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
           return fail(403, "Same-origin access required.");
@@ -516,6 +553,7 @@ async function startAdminServer({
   offline = false,
   lessonPreview = false,
 } = {}) {
+  let vocabularyReceiptKey;
   let fetchStorage = async () => {
     throw Object.assign(Error("Supabase is unavailable in offline mode. Restart without --offline for storage access."), { code: "ADMIN_OFFLINE", status: 503 });
   };
@@ -524,10 +562,25 @@ async function startAdminServer({
     if (!key) throw Error("Set MYCELLO_SUPABASE_KEY in mandarin/admin/.data/.env.local.");
     if (!/^sb_secret_[A-Za-z0-9_-]+$|^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))
       throw Error("Configure a Supabase project Secret key in mandarin/admin/.data/.env.local.");
-    fetchStorage = (url, options) => authenticatedStorageFetch(url, options, key, request);
+    vocabularyReceiptKey = env.MYCELLO_VOCABULARY_RECEIPT_KEY?.trim() || key;
+    const defaultOrigin = new URL(STORAGE).origin;
+    const project = new URL(env.MYCELLO_SUPABASE_URL?.trim() || defaultOrigin);
+    const localProject = ["localhost", "127.0.0.1"].includes(project.hostname);
+    if ((project.protocol !== "https:" && !(project.protocol === "http:" && localProject)) ||
+        project.username || project.password || project.pathname !== "/" || project.search || project.hash)
+      throw Error("MYCELLO_SUPABASE_URL must be a Supabase project origin.");
+    fetchStorage = (url, options) => {
+      const endpoint = new URL(url);
+      if (endpoint.origin !== defaultOrigin) throw Error("Unexpected Supabase request origin.");
+      const destination = new URL(endpoint.pathname + endpoint.search, project.origin).href;
+      return authenticatedStorageFetch(destination, options, key, request);
+    };
     await verifyStorage(fetchStorage);
   }
-  const server = createAdminServer(dataDir, fetchStorage, { lessonPreview });
+  const server = createAdminServer(dataDir, fetchStorage, {
+    lessonPreview, historicalDictionarySubmission: env.MYCELLO_ENABLE_HISTORICAL_DICTIONARY_SUBMISSION === "1",
+    vocabularyAdministratorId: env.MYCELLO_VOCABULARY_ADMIN_ID?.trim(), vocabularyReceiptKey,
+  });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {

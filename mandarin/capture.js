@@ -380,13 +380,18 @@ function captureCommit(next){
   // A single localStorage replacement is atomic: vocabulary, source and lesson links commit together.
   const json=JSON.stringify(next);localStorage.setItem(KEY,json);storageBaseline=json;db=next;persistLearning();
 }
+function captureCommitVocabulary(result, isNew, isPrivate){
+  if(!isPrivate)DictionarySubmission.enqueue(result.next,result.target,isNew?"new":"lookup");
+  captureCommit(result.next);
+  dictionarySubmission.wake();
+}
 async function captureSave(){
   if(captureSaving||!captureSession.verified||!captureSelection)return;captureSaving=true;captureUpdateSave();
   try{
     captureCollect();
     const lessonId=captureLessonId||cap('capLesson').value;
     const result=C.saveVocabulary(db,{verified:captureSession.verified,text:captureSelection.text,surface:captureSession.text,start:captureSelection.start,end:captureSelection.end,kind:cap('capKind').value,existingId:cap('capExisting').value,pinyin:cap('capPinyin').value,meaning:cap('capMeaning').value,meaningFr:cap('capMeaningFr').value,translation:cap('capTranslation').value,sourcePinyin:cap('capSourcePinyin').value,sourceTitle:cap('capSource').value,note:cap('capNote').value,lessonId,origin:captureOrigin},captureId);
-    captureCommit(result.next);const lesson=db.lessons.find(l=>l.id===lessonId);captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+result.target.simplified+' · '+(result.target.pinyin||'pinyin missing')+' · '+(result.target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device and added to Dictionary → Needs review.');
+    captureCommitVocabulary(result,!result.existed,cap('capKind').value==='sentence');const lesson=db.lessons.find(l=>l.id===lessonId);captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+result.target.simplified+' · '+(result.target.pinyin||'pinyin missing')+' · '+(result.target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device and added to Dictionary → Needs review.');
     const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(result.target.id);const review=document.createElement('button');review.textContent='Dictionary · Needs review';review.onclick=()=>{dictionaryFilter='pending';select('library');};cap('capSaved').replaceChildren(button,review);
     if(captureLessonId){
       const back=document.createElement('button');

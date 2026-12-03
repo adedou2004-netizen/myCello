@@ -117,7 +117,7 @@ async function refreshSharedDictionary() {
   if (hasUnsavedWordChanges()) throw Error("Save the open word or hint before refreshing. Your edits are still open.");
   const startingTag = tag;
   dictionaryRefreshing = true;
-  $("syncDictionary").disabled = true;
+  if ($("syncDictionary")) $("syncDictionary").disabled = true;
   try {
     const response = await fetch("/api/sync-dictionary", { method: "POST", headers: { "If-Match": startingTag } });
     const result = await response.json();
@@ -146,6 +146,7 @@ function render() {
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   $("heading").textContent = {
     words: "Local Administration",
+    verification: "Vocabulary Verification",
     lessons: "Included Lessons",
     transfer: "Import / Export",
     settings: "Settings",
@@ -154,7 +155,8 @@ function render() {
     page === "words"
       ? "Manage vocabulary, pronunciation profiles, and card review in one place."
       : "";
-  ({ words: words, lessons: IncludedLessons.render, transfer: transfer, settings: settings })[
+  ({ words: words, verification: () => VocabularyVerification.render({ content: $("content"), escape: esc, message, refreshDictionary: refreshSharedDictionary }),
+    lessons: IncludedLessons.render, transfer: transfer, settings: settings })[
     page
   ]();
 }

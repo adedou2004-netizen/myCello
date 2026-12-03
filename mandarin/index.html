@@ -111,10 +111,13 @@ dialog::backdrop{background:#0008}
 <dialog class="lesson-dialog" id="addWordDialog" aria-labelledby="addWordHeading">
   <form id="addWordForm">
     <h2 id="addWordHeading">Add Word</h2>
-    <label for="addWordQuery">Search by pinyin, English, or Chinese</label>
-    <input id="addWordQuery" type="search" placeholder="e.g. shan1, mountain, 山" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
+    <div id="addWordSearchFields">
+      <label for="addWordQuery">Search by pinyin, English, or Chinese</label>
+      <input id="addWordQuery" type="search" placeholder="e.g. shan1, mountain, 山" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
+    </div>
     <p class="lesson-search-status" id="addWordStatus" role="status"></p>
     <button type="button" id="addWordSearchMore" class="hidden">Search full dictionary</button>
+    <button type="button" id="addWordManual" class="hidden">Enter Hanzi manually</button>
     <fieldset id="addWordMatches" class="lesson-word-matches hidden">
       <legend>Choose a word</legend>
       <div id="addWordChoices"></div>
@@ -128,6 +131,10 @@ dialog::backdrop{background:#0008}
       · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
     </p>
     <div id="addWordDetails" class="hidden">
+      <div id="addWordCharacters" class="lesson-form-field hidden">
+        <label for="addWordHanzi">Hanzi</label>
+        <input id="addWordHanzi" lang="zh-Hans" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </div>
       <div id="addWordReading" class="lesson-form-field">
         <label for="addWordPinyin">Pinyin with tone marks (optional)</label>
         <input id="addWordPinyin" lang="zh-Latn" autocapitalize="none" spellcheck="false">
@@ -184,6 +191,9 @@ dialog::backdrop{background:#0008}
 <script src="./capture-core.js?v=lesson-again1"></script>
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
+<script src="./dictionary-auth.js"></script>
+<script src="./dictionary-submission.js"></script>
+<script src="./dictionary-settings.js"></script>
 <script src="./shared-lessons.js?v=shared-catalog2"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
@@ -239,6 +249,29 @@ async function restoreLearning(){
   }catch(error){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Learning recovery failed: '+error.message;document.querySelector('header').append(warning);}
 }
 const learningReady=restoreLearning();
+const localDictionarySync=["127.0.0.1","localhost"].includes(location.hostname);
+const dictionaryAuth=location.origin==="https://adedou2004-netizen.github.io"&&typeof DictionaryAuth!=="undefined"?
+  DictionaryAuth.create({projectUrl:SUPABASE_URL,publicKey:SUPABASE_KEY,storage:sessionStorage}):null;
+const dictionarySyncConnected=()=>localDictionarySync||Boolean(dictionaryAuth?.account());
+const dictionarySubmission=DictionarySubmission.create({
+  getDatabase:()=>db,
+  commit:next=>captureCommit(next),
+  send:(mode,values)=>{
+    const init={method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(mode==="status"?{mode,receipts:values}:{mode,words:values}),signal:AbortSignal.timeout(30000)};
+    return localDictionarySync?fetch("/api/learner-dictionary-sync",init):dictionaryAuth.send(init);
+  },
+  available:()=>dictionarySyncConnected()&&navigator.onLine&&!storageLoadError,
+  changed:updateDictionaryQueueStatus,
+  readingKey:AdminCore.pinyinKey,
+  account:()=>dictionaryAuth?.account()?.id||null,
+});
+function refreshDictionaryDecisions(){
+  void dictionarySubmission.refreshStatuses().catch(error=>updateDictionaryQueueStatus(error.message));
+}
+window.addEventListener("online",()=>{dictionarySubmission.wake();refreshDictionaryDecisions()});
+window.addEventListener("offline",dictionarySubmission.wake);
+window.addEventListener("focus",refreshDictionaryDecisions);
 function addSmileExample(data){
   if(!Array.isArray(data.examples)) data.examples=[];
   const smile=data.entries.find(e=>e.simplified==="笑");
@@ -272,7 +305,7 @@ function entry(id){
   const shared=sharedWords.get(id);
   if(shared){
     const legacyIds=sharedMapping?.bySharedWord.get(id)||[];
-    const known=db.entries.filter(row=>row.entry_id===id||row.id===id);
+    const known=db.entries.filter(row=>!DictionarySubmission.suspended(row)&&(DictionarySubmission.canonicalId(row)===id||row.id===id));
     if(legacyIds.length===1){
       const legacy=legacyIds[0], courseId="course:"+legacy.slice(1);
       known.push(...db.entries.filter(row=>!known.includes(row)&&(row.id===legacy||row.id===courseId)&&(!row.entry_id||row.entry_id===id)));
@@ -283,7 +316,8 @@ function entry(id){
       if(exact.length===1) known.push(exact[0]);
     }
     const previous=known.find(row=>db.reviews[row.id]||db.lessonPractice?.[row.id]||row.srsEligible===true)||known[0];
-    return previous?{...previous,...shared,id:previous.id,srsEligible:previous.srsEligible,source:previous.source||shared.source}:shared;
+    return previous?{...previous,...shared,id:previous.id,srsEligible:previous.srsEligible,source:previous.source||shared.source,
+      pronunciationHint:previous.pronunciationHint}:shared;
   }
   const saved=db.entries.find(e=>e.id===id);
   if(saved) return saved;
@@ -299,12 +333,20 @@ function nextLocalDay(){
   return new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
 }
 function isEnrolled(e){
-  if(e.srsEligible===false) return false;
+  if(e.srsEligible===false||DictionarySubmission.suspended(e)) return false;
   // Older records predate the eligibility flag. Keep their schedules and
   // established learning state, but exclude untouched course dictionary rows.
-  return e.srsEligible===true||Boolean(db.reviews[e.id])||
+  const eligible=e.srsEligible===true||Boolean(db.reviews[e.id])||
     (e.source!=="course"&&!e.id.startsWith("course:"))||
     ["learning","review","known"].includes(e.status);
+  return eligible&&canonicalReviewOwner(e)===e.id;
+}
+function canonicalReviewOwner(e){
+  const canonical=DictionarySubmission.canonicalId(e);
+  if(!canonical)return e.id;
+  const peers=db.entries.filter(row=>DictionarySubmission.canonicalId(row)===canonical&&!DictionarySubmission.suspended(row));
+  return (peers.find(row=>row.srsEligible!==false&&db.reviews[row.id])||peers.find(row=>row.srsEligible===true)||
+    peers.find(row=>row.srsEligible!==false&&row.source!=="course"&&!row.id.startsWith("course:")))?.id||e.id;
 }
 function dueIds(){
   const now=Date.now();
@@ -363,12 +405,14 @@ function renderDueCalendar(){
   $("#calNext").onclick=()=>{calendarMonthOffset++;renderDueCalendar();$("#calNext").focus()};
 }
 function grade(id,good){
+  const word=entry(id);
+  if(DictionarySubmission.suspended(word)||(word&&canonicalReviewOwner(word)!==word.id))return;
   const r=db.reviews[id]||{strength:2.5,interval:0,streak:0};
   r.streak=good?r.streak+1:0;
   if(!good){r.interval=1;r.strength=Math.max(1.3,r.strength-.2);r.next=Date.now()+86400000}
   else if(r.streak<3){r.interval=0;r.next=Date.now()+600000}
   else {r.interval=Math.max(1,Math.round((r.interval||1)*r.strength));r.next=Date.now()+r.interval*86400000}
-  db.reviews[id]=r; const e=entry(id); if(e) e.status=r.streak>=3?"review":"learning"; save();
+  db.reviews[id]=r; if(word) word.status=r.streak>=3?"review":"learning"; save();
 }
 function examplesFor(id){return db.examples.filter(x=>x.entryId===id)}
 let activeAudio=null;
@@ -390,7 +434,9 @@ function card(e, actions, practiceMode=null){
   const hint=practiceMode==="character"?'<button type="button" data-act="pinyin" aria-controls="cardReading" aria-expanded="false">Pinyin</button>':
     practiceMode==="pinyin"?'<button type="button" data-act="character" aria-controls="cardCharacter" aria-expanded="false">Character</button>':"";
   const examples=`<button data-act="examples">Examples${ex.length?" "+ex.length:""}</button>`;
-  return `<div class="card">${prompt}
+  const reviewNotice=e.dictionaryNeedsPractice?"Corrected vocabulary · practice again":DictionarySubmission.suspended(e)?"Practice suspended":
+    (e.dictionaryResolution?.status==="pending"||DictionarySubmission.pending(db).some(job=>job.localId===e.id&&job.mode!=="lookup"))?"Unverified vocabulary":"";
+  return `<div class="card">${prompt}${reviewNotice?`<p class="muted" role="status">${reviewNotice}</p>`:""}
     <div class="mean hidden" id="englishAnswer">${escapeHTML(e.meaning||"No English yet")}</div>
     <div class="tools"><button data-act="english">English</button>${hint}<button data-act="vocabularyCard">Vocabulary Card</button>
     ${practiceMode?"":examples}<button data-act="hear">Hear</button><button data-act="compare">Record</button>${practiceMode?examples:""}</div>
@@ -625,7 +671,7 @@ function renderLessonDetails(){
   const lesson=activeLesson;
   const words=lesson.items.map(entry).filter(Boolean);
   const isDraft=lesson.draft&&words.length<10;
-  const canPractice=words.length>0&&!isDraft;
+  const canPractice=words.some(word=>!DictionarySubmission.suspended(word))&&!isDraft;
   const included=isIncludedLesson(lesson);
   const practice=canPractice?'<button id="startPractice" class="primary" type="button">Start Practice</button>':'';
   const edit=included?'':'<button id="addWord" type="button">+ Add Word</button><button id="addLessonWords" type="button">Add words in Capture</button>';
@@ -635,7 +681,7 @@ function renderLessonDetails(){
     note+`<div class="row lesson-actions">${practice}${edit}</div><section class="card lesson-word-list"><h2>Words in this lesson (${words.length})</h2><ol>${words.map(word=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> ${escapeHTML(lessonPinyin(lesson,word)||"")} · ${escapeHTML(word.meaning||"")}</li>`).join("")}</ol></section>`
   );
   if(canPractice) $("#startPractice").onclick=()=>{
-    const ids=[...new Set(lesson.items.filter(id=>entry(id)))];
+    const ids=[...new Set(lesson.items.filter(id=>entry(id)&&!DictionarySubmission.suspended(entry(id))))];
     const session=included?SharedLessons.resume(db.sharedLessonSessions?.[lesson.id],ids):{order:ids,index:0,pinyin:false};
     lessonPracticeOrder=session.order;
     lessonPinyinPractice=session.pinyin;
@@ -649,11 +695,34 @@ function renderLessonDetails(){
     $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
   }
 }
-let addWordResults=[],addWordLocal=[],addWordRequest=0,addWordTimer=null,addWordWorker=null;
+let addWordResults=[],addWordLocal=[],addWordRequest=0,addWordTimer=null,addWordWorker=null,addWordManualMode=false;
 function openAddWordDialog(){
   $("#addWordForm").reset();
-  updateAddWordMatches();
+  setAddWordManualMode(false);
   $("#addWordDialog").showModal();
+}
+function setAddWordManualMode(manual){
+  addWordManualMode=manual;
+  $("#addWordSearchFields").classList.toggle("hidden",manual);
+  $("#addWordQuery").required=!manual;
+  $("#addWordCharacters").classList.toggle("hidden",!manual);
+  $("#addWordManual").textContent=manual?"Back to search":"Enter Hanzi manually";
+  if(!manual){updateAddWordMatches();return}
+
+  clearTimeout(addWordTimer);
+  addWordRequest++;
+  for(const id of ["addWordMatches","addWordSearchMore","addWordAttribution","addWordNeutralOption"])
+    $("#"+id).classList.add("hidden");
+  $("#addWordManual").classList.remove("hidden");
+  $("#addWordStatus").textContent="Enter the Hanzi for the word you want to add.";
+  const query=$("#addWordQuery").value;
+  $("#addWordHanzi").value="";
+  $("#addWordPinyin").value=lessonSearchPinyin(query)?AdminCore.displayPinyin(query):"";
+  $("#addWordMeaning").value="";
+  updateAddWordFields();
+}
+function manualLessonHanzi(){
+  return CaptureCore.normalize($("#addWordHanzi").value);
 }
 function lessonSearchPinyin(pinyin){
   const normalized=CaptureCore.normalize(pinyin);
@@ -730,10 +799,11 @@ function searchFullLessonDictionary(query,request){
   }
 }
 function showFullDictionaryResults(data){
-  if(data.request!==addWordRequest||!$("#addWordDialog").open)return;
+  if(data.request!==addWordRequest||addWordManualMode||!$("#addWordDialog").open)return;
   if(data.unavailable){
-    $("#addWordStatus").textContent="The full dictionary couldn’t load. You can retry or use a saved entry.";
+    $("#addWordStatus").textContent="The full dictionary couldn’t load. You can retry or enter Hanzi manually.";
     $("#addWordSearchMore").classList.remove("hidden");
+    $("#addWordManual").classList.remove("hidden");
     return;
   }
   const query=CaptureCore.normalize($("#addWordQuery").value);
@@ -755,6 +825,7 @@ function showFullDictionaryResults(data){
   const selected=$("#addWordChoices :checked")?.value;
   const pinyin=$("#addWordPinyin").value,meaning=$("#addWordMeaning").value;
   renderAddWordMatches([...found.values()],query,status,selected);
+  if(data.approximateTones)$("#addWordManual").classList.remove("hidden");
   if(selected===$("#addWordChoices :checked")?.value){
     if(!$("#addWordReading").classList.contains("hidden"))$("#addWordPinyin").value=pinyin;
     if(!$("#addWordDefinition").classList.contains("hidden"))$("#addWordMeaning").value=meaning;
@@ -781,8 +852,9 @@ function renderAddWordMatches(matches,query,status="",selected){
     return label;
   }));
   $("#addWordMatches").classList.toggle("hidden",!matches.length);
+  $("#addWordManual").classList.toggle("hidden",!query||matches.length>0||CaptureCore.han(query));
   $("#addWordStatus").textContent=status||(matches.length>20?`Showing 20 of ${matches.length} matches. Refine your search to see others.`:
-    query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another spelling or a shorter English search."):"");
+    query&&!matches.length?(CaptureCore.han(query)?"Add these characters as a new word.":"No dictionary matches. Try another search or enter Hanzi manually."):"");
   updateAddWordFields();
 }
 function neutralLessonReading(query,word){
@@ -804,6 +876,12 @@ function neutralLessonReading(query,word){
   return "";
 }
 function updateAddWordFields(){
+  if(addWordManualMode){
+    $("#addWordSubmit").disabled=!/^\p{Script=Han}+$/u.test(manualLessonHanzi());
+    for(const id of ["addWordDetails","addWordReading","addWordDefinition"])$("#"+id).classList.remove("hidden");
+    $("#addWordError").textContent="";
+    return;
+  }
   const selected=$("#addWordChoices :checked");
   const word=addWordResults.find(item=>item.id===selected?.value);
   const query=CaptureCore.normalize($("#addWordQuery").value);
@@ -821,6 +899,11 @@ function updateAddWordFields(){
   $("#addWordError").textContent="";
 }
 $("#addWordQuery").oninput=updateAddWordMatches;
+$("#addWordHanzi").oninput=updateAddWordFields;
+$("#addWordManual").onclick=()=>{
+  setAddWordManualMode(!addWordManualMode);
+  $(addWordManualMode?"#addWordHanzi":"#addWordQuery").focus();
+};
 $("#addWordChoices").onchange=updateAddWordFields;
 $("#addWordSearchMore").onclick=()=>searchFullLessonDictionary(CaptureCore.normalize($("#addWordQuery").value),++addWordRequest);
 $("#addWordDialog").addEventListener("close",()=>{
@@ -835,26 +918,36 @@ $("#addWordForm").onsubmit=event=>{
   if(!lesson||isIncludedLesson(lesson)||$("#addWordSubmit").disabled) return;
   try{
     const selected=$("#addWordChoices :checked");
-    const word=addWordResults.find(item=>item.id===selected?.value);
-    const text=word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
+    const word=addWordManualMode?null:addWordResults.find(item=>item.id===selected?.value);
+    const text=addWordManualMode?manualLessonHanzi():word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
+    const pinyin=CaptureCore.normalize($("#addWordPinyin").value)||word?.pinyin;
+    const meaning=CaptureCore.normalize($("#addWordMeaning").value)||word?.meaning;
+    let existingId=word?.id;
+    if(addWordManualMode){
+      const savedForms=CaptureCore.findEntries(db,text);
+      const compatible=savedForms.filter(item=>(!pinyin||!item.pinyin||wordSearchReading(item.pinyin)===wordSearchReading(pinyin))&&
+        (!meaning||!item.meaning||CaptureCore.normalize(item.meaning).toLowerCase()===meaning.toLowerCase()));
+      if(savedForms.length&&compatible.length!==1)throw Error("This Hanzi is already saved. Search by Hanzi and choose the intended reading and meaning.");
+      existingId=compatible[0]?.id;
+    }
     let database=db;
     const saved=word&&db.entries.find(item=>item.id===word.id);
-    if(word&&!saved){
+    const imported=Boolean(word&&!saved);
+    if(imported){
       database={...db,entries:[...db.entries,{...word,srsEligible:false,dictionaryReview:"pending"}]};
     }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
       database={...db,entries:db.entries.map(item=>item===saved?{...item,srsEligible:false}:item)};
     }
     const result=CaptureCore.saveVocabulary(database,{
       verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
-      existingId:word?.id,pinyin:$("#addWordPinyin").value||word?.pinyin,
-      meaning:$("#addWordMeaning").value||word?.meaning,lessonId:lesson.id,origin:"lesson"
+      existingId,pinyin,meaning,lessonId:lesson.id,origin:"lesson"
     },captureId);
-    const neutralReading=$("#addWordNeutral").checked?neutralLessonReading($("#addWordQuery").value,word):"";
+    const neutralReading=!addWordManualMode&&$("#addWordNeutral").checked?neutralLessonReading($("#addWordQuery").value,word):"";
     if(neutralReading){
       const savedLesson=result.next.lessons.find(item=>item.id===lesson.id);
       savedLesson.pinyinByWord={...savedLesson.pinyinByWord,[result.target.id]:neutralReading};
     }
-    captureCommit(result.next);
+    captureCommitVocabulary(result, imported || !result.existed, false);
   }catch(error){
     $("#addWordError").textContent=error.message;
     return;
@@ -864,6 +957,11 @@ $("#addWordForm").onsubmit=event=>{
   $("#addWord").focus();
 };
 function showLesson(){
+  if(lessonPracticeOrder.some(id=>DictionarySubmission.suspended(entry(id)))){
+    const active=id=>!DictionarySubmission.suspended(entry(id));
+    lessonAt=lessonPracticeOrder.slice(0,lessonAt).filter(active).length;
+    lessonPracticeOrder=lessonPracticeOrder.filter(active);
+  }
   const items=lessonPracticeOrder;
   const included=isIncludedLesson(activeLesson);
   const e=entry(items[lessonAt]);
@@ -896,12 +994,16 @@ function updateLessonWord(word,good,saveToWords=false){
   let e=db.entries.find(candidate=>candidate.id===word.id);
   if(!e){e={...word,srsEligible:false};db.entries.push(e)}
   if(word.entry_id&&!e.entry_id) e.entry_id=word.entry_id;
+  const mayEnroll=canonicalReviewOwner(e)===e.id;
+  if(DictionarySubmission.suspended(e)){db=previous;showLesson();return}
   if(saveToWords){
+    if(!mayEnroll){db=previous;return}
     e.srsEligible=true;
     db.reviews[e.id]??={strength:2.5,interval:1,streak:0,next:nextLocalDay()};
   }else{
     if(!isEnrolled(e)) e.srsEligible=false;
-    CaptureCore.practice(db,e.id,good);
+    CaptureCore.practice(db,e.id,good,mayEnroll);
+    if(good)delete e.dictionaryNeedsPractice;
   }
   if(!saveToWords){
     if(!good&&lessonAt<lessonPracticeOrder.length-1){
@@ -944,6 +1046,7 @@ function openDictionaryEntry(id){
     try{
       const next=JSON.parse(JSON.stringify(db)),target=next.entries.find(x=>x.id===id);
       if(!target)throw Error('This word no longer exists.');
+      const previousVocabulary=DictionarySubmission.signature(DictionarySubmission.candidate(target));
       const simplified=CaptureCore.normalize($("#dictHanzi").value);
       if(!CaptureCore.han(simplified))throw Error('Enter the Chinese word or phrase.');
       const py=CaptureCore.normalize($("#dictPinyin").value),meaning=$("#dictMeaning").value.trim();
@@ -965,7 +1068,12 @@ function openDictionaryEntry(id){
       else delete target.pronunciationHint;
       if(reviewed)target.dictionaryReview='reviewed';
       else if(changed)target.dictionaryReview='pending';
+      const submission=DictionarySubmission.pending(next).find(job=>job.localId===target.id);
+      if(submission&&submission.mode!=="historical")DictionarySubmission.enqueue(next,target,submission.mode);
+      if(target.dictionaryResolution?.status==="rejected"&&DictionarySubmission.signature(DictionarySubmission.candidate(target))!==previousVocabulary)
+        DictionarySubmission.enqueue(next,target,"new");
       captureCommit(next);
+      dictionarySubmission.wake();
       $("#dictHanzi").value=target.simplified;
       $("#dictPinyin").value=target.pinyin;
       $("#dictPronunciationHint").value=displaySound(target);
@@ -1078,7 +1186,7 @@ function playMySpeech(){
 }
 function renderQuiz(){
   stopSpeechListening();
-  const pool=db.entries.filter(e=>e.pinyin&&[...e.simplified].length===1);
+  const pool=db.entries.filter(e=>e.pinyin&&[...e.simplified].length===1&&!DictionarySubmission.suspended(e));
   const target=pool[Math.floor(Math.random()*pool.length)];
   if(!target){$("#app").innerHTML='<p class="card">Capture a word to begin the quiz.</p>';return}
   quiz=target.id;
@@ -1110,7 +1218,7 @@ function bindCard(e){
   $("#app").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
     const act=b.dataset.act;
     if(act==="hear") {
-      const audio=e.entry_id&&e.audio_path?SharedLessons.audioUrl(e.audio_path,SUPABASE_URL):null;
+      const audio=DictionarySubmission.canonicalId(e)?SharedLessons.audioUrl(e.centralAudioPath||e.audio_path,SUPABASE_URL):null;
       if(audio){
         const recording=new Audio(audio);
         recording.play().catch(()=>speak(e.simplified));
@@ -1403,7 +1511,11 @@ function startApp(){
       recovery.scrollIntoView();
     };
     $("#appInfoBody").append(button);
+    renderDictionarySynchronization($("#appInfoBody"));
   };
+  dictionarySubmission.wake();
+  refreshDictionaryDecisions();
+  updateDictionaryQueueStatus();
 }
 function showAppInfo(title,text){
   $("#appInfoTitle").textContent=title;

@@ -6,7 +6,9 @@ function app(storage,openCapture=true,url="https://capture.test/"){
  const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
- const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);run(fs.readFileSync(path.join(dir,'capture-core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'admin','core.js'),'utf8'));run(fs.readFileSync(path.join(dir,'shared-lessons.js'),'utf8'));run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
+ const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);
+ for(const file of ['capture-core.js','admin/core.js','shared-lessons.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
+ run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
  run(`const testUUID=(group,index)=>'00000000-0000-4000-8000-'+group+String(index).padStart(11,'0');
  const testCatalog={lessons:courseLessons.map((lesson,index)=>({
   id:testUUID('1',index+1),title:lesson.title,sort_order:index+1,published_at:'2026-01-01T00:00:00Z',
@@ -16,6 +18,63 @@ function app(storage,openCapture=true,url="https://capture.test/"){
  return {dom,w,$:id=>w.document.getElementById(id),run};
 }
 const manual=(a,text)=>{a.$('capManual').click();a.$('capText').value=text;a.$('capText').dispatchEvent(new a.w.Event('input'));a.$('capConfirm').click();};
+
+test('both lesson save paths queue vocabulary locally and Settings previews recovery without submitting', async ()=>{
+ const a=app({entries:[],lessons:[{id:'private',title:'Private Lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}},false,'http://127.0.0.1:8765/');
+ const requests=[];
+ Object.defineProperty(a.w.navigator,'onLine',{configurable:true,value:false});
+ a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+ a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+ a.w.fetch=async (url,options)=>{
+  assert.equal(url,'/api/learner-dictionary-sync');
+  const request=JSON.parse(options.body);requests.push(request);
+  return Response.json({results:request.words.map(word=>({status:word.hanzi==='竹'?'existing':'missing',id:'00000000-0000-4000-8000-000000000002'})),historicalEnabled:false});
+ };
+ try{
+  a.run("select('lessons');openLesson('private')");
+  a.$('addWord').click();a.$('addWordQuery').value='竹';a.$('addWordQuery').dispatchEvent(new a.w.Event('input'));
+  a.$('addWordForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
+  assert.equal(a.run('db.lessons[0].items.length'),1);
+  a.$('addLessonWords').click();
+  manual(a,'讚頌。這是私人的。');a.run('captureSetSelection(0,2)');
+  a.$('capPinyin').value='zàn sòng';a.$('capMeaning').value='to praise';a.$('capSave').click();await tick();
+  a.run('captureSetSelection(3,9)');a.$('capKind').value='sentence';a.$('capSave').click();await tick();
+  const saved=a.w.localStorage.getItem('mandarinAppV2');
+  const state=JSON.parse(saved);
+  assert.equal(state.lessons[0].items.length,3);
+  assert.equal(state.dictionarySubmissions.length,2);
+  assert.deepEqual(state.dictionarySubmissions.map(job=>job.mode),['new','new']);
+  assert.equal(requests.length,0);
+  a.$('appSettings').click();await a.$('scanDictionary').onclick();
+  assert.deepEqual(requests.map(request=>request.mode),['scan']);
+  assert.deepEqual(requests[0].words.map(word=>word.hanzi).sort(),['竹','讚頌']);
+  assert.doesNotMatch(JSON.stringify(requests),/Private Lesson|私人的/);
+  assert.match(a.$('dictionaryScanStatus').textContent,/2 checked · 1 kept local/u);
+  assert.match(a.$('dictionaryScanResults').textContent,/Already in Supabase \(1\).*Missing vocabulary \(1\)/su);
+  assert.equal(a.w.localStorage.getItem('mandarinAppV2'),saved);
+ }finally{a.dom.window.close();}
+});
+
+test('rejected and merged vocabulary preserve history while showing only one active canonical SRS record',()=>{
+ const central='00000000-0000-4000-8000-000000000030';
+ const saved={entries:[
+  {id:'canonical',simplified:'竹',pinyin:'zhú',entry_id:central,srsEligible:true},
+  {id:'merged',simplified:'竹',pinyin:'zhu2',centralDictionaryId:central,srsEligible:true,dictionaryResolution:{status:'merged'}},
+  {id:'rejected',simplified:'木',pinyin:'mù',srsEligible:true,dictionaryResolution:{status:'rejected',reason:'other',explanation:'Use a different word.'}},
+ ],lessons:[{id:'mine',title:'My vocabulary',kind:'book',items:['canonical','merged','rejected']}],examples:[],
+ palace:{pin:'rejected'},reviews:{canonical:{next:1},merged:{next:1},rejected:{next:1}}};
+ const a=app(saved,false);
+ try {
+  assert.deepEqual(Array.from(a.run('dueIds()')),['canonical']);
+  a.run("grade('merged',true);grade('rejected',true)");
+  assert.equal(a.run('JSON.stringify(db.reviews)'),JSON.stringify(saved.reviews));
+  assert.equal(a.run('JSON.stringify(db.palace)'),JSON.stringify(saved.palace));
+  a.run("select('lessons');openLesson('mine')");
+  a.$('startPractice').click();
+  assert.deepEqual(Array.from(a.run('lessonPracticeOrder')),['canonical','merged']);
+  assert.deepEqual(Array.from(a.run('db.lessons[0].items')),saved.lessons[0].items);
+ } finally{a.dom.window.close()}
+});
 
 test('startup shows the real review landing for overdue words and leaves navigation available',()=>{
  const entries=[{id:'overdue',simplified:'学',pinyin:'xué'},{id:'future',simplified:'字',pinyin:'zì'},{id:'draft',simplified:'笔',srsEligible:false}];
@@ -508,6 +567,44 @@ test('Add Word searches both dictionaries by pinyin and English and links the ch
   assert.ok(a.$('addLessonWords'));
   assert.match(a.$('app').textContent,/Words in this lesson \(5\)/);
  }finally{a.dom.window.close()}
+});
+
+test('unmatched numbered pinyin can be added manually to a lesson and queued for review',()=>{
+ const state={entries:[],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
+ const a=app(state,false,'http://127.0.0.1:8765/');
+ try{
+  Object.defineProperty(a.w.navigator,'onLine',{value:false});
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+  let lookup;
+  a.w.Worker=class {postMessage(message){lookup={worker:this,request:message.request}}};
+  a.run("select('lessons');openLesson('personal')");
+  a.$('addWord').click();
+  a.$('addWordQuery').value='zhi3san3';
+  a.$('addWordQuery').dispatchEvent(new a.w.Event('input'));
+  a.run('clearTimeout(addWordTimer);searchFullLessonDictionary("zhi3san3",addWordRequest)');
+  lookup.worker.onmessage({data:{request:lookup.request,words:[]}});
+  assert.match(a.$('addWordStatus').textContent,/No dictionary matches/);
+  assert.equal(a.$('addWordSubmit').disabled,true);
+  assert.equal(a.$('addWordManual').classList.contains('hidden'),false);
+  a.$('addWordManual').click();
+  lookup.worker.onmessage({data:{request:lookup.request,unavailable:true}});
+  assert.equal(a.$('addWordSearchFields').classList.contains('hidden'),true);
+  assert.equal(a.w.document.activeElement,a.$('addWordHanzi'));
+  assert.equal(a.$('addWordPinyin').value,'zhǐsǎn');
+  assert.equal(a.$('addWordSubmit').disabled,true);
+  a.$('addWordHanzi').value='纸伞';
+  a.$('addWordHanzi').dispatchEvent(new a.w.Event('input'));
+  a.$('addWordMeaning').value='paper umbrella';
+  a.$('addWordSubmit').click();
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  const entry=saved.entries.find(word=>word.simplified==='纸伞');
+  assert.equal(entry.pinyin,'zhǐsǎn');
+  assert.equal(entry.meaning,'paper umbrella');
+  assert.deepEqual(saved.lessons[0].items,[entry.id]);
+  assert.equal(saved.dictionarySubmissions[0].localId,entry.id);
+  assert.equal(saved.dictionarySubmissions[0].mode,'new');
+ }finally{a.dom.window.close();}
 });
 
 test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meaning',async()=>{
