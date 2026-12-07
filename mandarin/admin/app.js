@@ -153,7 +153,7 @@ function render() {
   }[page];
   $("intro").textContent =
     page === "words"
-      ? "Manage vocabulary, pronunciation profiles, and card review in one place."
+      ? "Manage central vocabulary and card review in one place."
       : "";
   ({ words: words, verification: () => VocabularyVerification.render({ content: $("content"), escape: esc, message, refreshDictionary: refreshSharedDictionary }),
     lessons: IncludedLessons.render, transfer: transfer, settings: settings })[
@@ -177,7 +177,6 @@ function statusBadge(entry) {
 function words() {
   const views = {
     catalog: "Vocabulary & Cards",
-    profiles: "Pronunciation Profiles",
     queue: `Review Queue (${data.cards.filter(card => card.entry_id && pending(card)).length})`,
     published: `Published (${data.cards.filter(card => card.entry_id && published(card)).length})`,
   };
@@ -191,11 +190,6 @@ function words() {
       words();
     };
   });
-  if (dashboardView === "profiles") {
-    $("dashboardBody").innerHTML = `<section class="panel"><h2>Pronunciation Profiles</h2>${profileForm()}</section>`;
-    bindProfiles(words);
-    return;
-  }
   const reviewing = dashboardView !== "catalog";
   const reviewEntries = reviewing ? new Set(reviewCards().map(card => card.entry_id)) : null;
   const list = A.search(data.entries, query).filter(
@@ -215,7 +209,7 @@ function words() {
   const levels = [...new Set(data.entries.map(entry => entry.hsk_level).filter(Boolean))].sort((a, b) => a - b);
   $("dashboardBody").innerHTML = `<div class="dashboard-grid">
     <section class="panel word-list" aria-labelledby="browserHeading">
-      <h2 id="browserHeading">Vocabulary Browser</h2><p class="panel-description">Select a word to manage its details, pronunciation, and card.</p>
+      <h2 id="browserHeading">Vocabulary Browser</h2><p class="panel-description">Select a word to manage its details, pinyin, and card.</p>
       <input id="search" type="search" aria-label="Search vocabulary" placeholder="Search Chinese, Pinyin, English or French…" value="${esc(query)}">
       <div class="filters">
         <label>HSK <select id="hskFilter">${options([["", "All"], ...levels.map(level => [String(level), level]), ["none", "Unassigned"]], hsk)}</select></label>
@@ -401,41 +395,6 @@ async function rasterizePng(url) {
   return png;
 }
 
-const pronunciationProfiles = {
-  en: { label: "English", sounds: { q: "ch", x: "sh", zh: "j", c: "ts", u: "oo", v: "ü" } },
-  fr: { label: "Français (QC)" },
-  de: { label: "Deutsch", sounds: { q: "tsch", x: "sch", zh: "dsch", j: "dsch", sh: "sch", ch: "tsch", c: "z", v: "ü", e: "ö" } },
-};
-function profileForm() {
-  const active = data.pronunciation_profile || "en";
-  return `<fieldset class="profile-box"><legend>Pronunciation Profile</legend><div class="profile-options">${Object.entries(pronunciationProfiles).map(([id, profile]) => `<label><input type="radio" name="pronunciationProfile" value="${id}" ${id === active ? "checked" : ""}> ${profile.label}</label>`).join("")}</div><small>Generate an editable sound approximation using this local profile. Official pinyin stays the same.</small></fieldset>`;
-}
-function bindProfiles(onError) {
-  document.querySelectorAll('[name="pronunciationProfile"]').forEach((radio) => {
-    radio.onchange = async () => {
-      try {
-        const next = structuredClone(data);
-        next.pronunciation_profile = radio.value;
-        await commit(next);
-      } catch (error) {
-        onError();
-        message(error.message, true);
-      }
-    };
-  });
-}
-function generateHint(pinyin) {
-  const syllables = A.numbered(pinyin).split("-");
-  if (data.pronunciation_profile === "fr")
-    return CaptureCore.defaultPronunciationHint({ pinyin: syllables.map(A.displayPinyin).join(" ") });
-  const { sounds } = pronunciationProfiles[data.pronunciation_profile] || pronunciationProfiles.en;
-  return syllables.map((part) => {
-    const syllable = part.replace(/[1-5]$/, "");
-    const [, onset, rest] = /^([zcs]h|[bpmfdtnlgkhjqxrzcsyw]?)(.*)$/.exec(syllable);
-    const ending = rest === "u" && /^[jqxy]$/.test(onset) ? "v" : rest;
-    return (sounds[onset] || onset) + (sounds[ending] || ending);
-  }).join("-");
-}
 function details(list) {
   if (selected === undefined) {
     $("details").innerHTML = "<h2>Word Details</h2><p>Select a word to see its details.</p>";
@@ -474,7 +433,6 @@ function details(list) {
         <div class="translation-fields"><label>Chinese<input name="hanzi" value="${esc(e.hanzi)}" required></label><label>Pinyin<input name="pinyin" value="${esc(e.pinyin)}" required></label><label>English<input name="meaning_en" value="${esc(e.meaning_en)}" required></label><label>French<input name="meaning_fr" value="${esc(e.meaning_fr)}"></label></div>
       </details><button class="primary">Save Word Locally</button>
     </form>
-    ${selected && detailView === "details" ? `<section class="pronunciation"><h3>Pronunciation</h3><form id="hintForm"><label for="hint">Pronunciation hint</label><div class="hint-row"><input id="hint" value="${esc(e.pronunciation_hint)}"><button type="button" id="generateHint">Generate from profile</button></div><button>Save Hint</button></form>${profileForm()}</section>` : ""}
     ${detailView === "components" ? `<section><h3>Components</h3>${components.map(component => {
       const word = data.entries.find(entry => entry.id === component.component_entry_id);
       return `<p><strong lang="zh-Hans">${esc(word.hanzi)}</strong> · ${esc(A.displayPinyin(word.pinyin))} · ${esc(word.meaning_en)}<br>${esc([component.role, component.explanation_en].filter(Boolean).join(" · "))}</p>`;
@@ -485,18 +443,6 @@ function details(list) {
   $("details").querySelectorAll("[data-detail]").forEach(button => {
     button.onclick = () => { detailView = button.dataset.detail; details(list); $("details").querySelector('[aria-pressed="true"]').focus(); };
   });
-  if ($("hintForm")) {
-    bindProfiles(() => details(list));
-    $("generateHint").onclick = act(() => { $("hint").value = generateHint(e.pinyin); $("hint").focus(); });
-    $("hintForm").onsubmit = (event) => {
-      event.preventDefault();
-      act(async () => {
-        const next = structuredClone(data);
-        next.entries.find(entry => entry.id === e.id).pronunciation_hint = $("hint").value.trim();
-        await commit(next);
-      })();
-    };
-  }
   const playButton = $("details").querySelector("[data-play]");
   if (playButton) playButton.onclick = act(() => {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) throw Error("Speech playback is unavailable in this browser.");
@@ -1051,7 +997,7 @@ function transfer() {
 }
 function settings() {
   $("content").innerHTML =
-    '<section class="panel"><h2>Local Administration</h2><p>The local administration file stores vocabulary, pronunciation profiles and hints, research, and card drafts.</p><p>Learning progress and SRS live in the learning app’s browser storage.</p><p>Run <code>npm run admin</code> for Supabase previews, synchronization and publishing. Run <code>npm run admin -- --offline</code> to work from the local snapshot and local card files.</p></section>';
+    '<section class="panel"><h2>Local Administration</h2><p>The local administration file stores vocabulary, research, and card drafts. Personal pronunciation clues and rules belong in the learning app.</p><p>Learning progress and SRS live in the learning app’s browser storage.</p><p>Run <code>npm run admin</code> for Supabase previews, synchronization and publishing. Run <code>npm run admin -- --offline</code> to work from the local snapshot and local card files.</p></section>';
 }
 $("help").onclick = () => $("helpDialog").showModal();
 $("helpClose").onclick = () => $("helpDialog").close();
