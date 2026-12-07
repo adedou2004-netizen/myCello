@@ -298,8 +298,53 @@ function save(){
   if(localStorage.getItem(KEY)!==storageBaseline) throw Error("Dictionary changed in another tab. Reload before saving.");
   const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;persistLearning();
 }
+function personalRuleKey(value){
+  return String(value||"").toLowerCase().replace(/ü/g,"v").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[1-5]/g,"").trim();
+}
+function personalGeneratedHint(e){
+  const rules=db.personalPronunciationRules;
+  if(!Array.isArray(rules))return CaptureCore.defaultPronunciationHint(e);
+  const key=personalRuleKey(e.pinyin);
+  const exact=rules.find(rule=>rule.key===key);
+  if(exact)return exact.hint;
+  const parts=key.split(/[\s'-]+/).filter(Boolean);
+  if(parts.length>1){
+    const matched=parts.map(part=>rules.find(rule=>rule.key===part));
+    if(matched.every(Boolean))return matched.map(rule=>rule.hint).join(" ");
+  }
+  return "";
+}
 function displaySound(e){
-  return e.pronunciationHint||CaptureCore.defaultPronunciationHint(e);
+  return e.pronunciationHint||personalGeneratedHint(e);
+}
+function renderPersonalPronunciationRules(parent){
+  const section=document.createElement("section");
+  section.innerHTML='<h2>Personal pronunciation rules</h2><p>One pinyin spelling or phrase per line, followed by = and your preferred sound clue. Tone marks are ignored for matching. Manual word clues always win. Rules apply to existing and new words automatically. Empty rules disable generated clues.</p><label for="personalRules">Your rules</label><textarea id="personalRules" rows="7" placeholder="Example: xiao = your clue"></textarea><button type="button" id="savePersonalRules">Save personal rules</button><button type="button" id="resetPersonalRules">Use previous built-in clues</button><p id="personalRulesStatus" role="status"></p>';
+  parent.append(section);
+  const field=section.querySelector("#personalRules"),status=section.querySelector("#personalRulesStatus");
+  field.value=(db.personalPronunciationRules||[]).map(rule=>rule.key+" = "+rule.hint).join("\n");
+  status.textContent=Array.isArray(db.personalPronunciationRules)?"Using your rules.":"Using previous built-in clues until you save your own rules.";
+  function commitRules(rules){
+    const next=JSON.parse(JSON.stringify(db));
+    if(rules===null)delete next.personalPronunciationRules;
+    else next.personalPronunciationRules=rules;
+    captureCommit(next);
+    if(tab==="library"){if(study)openDictionaryEntry(study);else renderLibrary();}
+    status.textContent="Saved on this device. Included in your backup.";
+  }
+  section.querySelector("#savePersonalRules").onclick=()=>{
+    try{
+      const rules=[],seen=new Set();
+      for(const line of field.value.split(/\r?\n/)){
+        if(!line.trim())continue;
+        const at=line.indexOf("="),key=personalRuleKey(line.slice(0,at)),hint=line.slice(at+1).trim();
+        if(at<1||!key||!hint||seen.has(key))throw Error("Use unique pinyin = clue lines.");
+        seen.add(key);rules.push({key,hint});
+      }
+      commitRules(rules);
+    }catch(error){status.textContent="Not saved: "+error.message;}
+  };
+  section.querySelector("#resetPersonalRules").onclick=()=>{try{commitRules(null);field.value="";}catch(error){status.textContent="Not saved: "+error.message;}};
 }
 function entry(id){
   const shared=sharedWords.get(id);
@@ -1039,7 +1084,7 @@ function openDictionaryEntry(id){
   const e=entry(id);if(!e)return;
   $("#title").textContent="Dictionary review";
   $("#subtitle").textContent="Check your saved word and its source.";
-  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" lang="zh-Latn" autocapitalize="none" autocomplete="off" spellcheck="false" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Pronunciation hint</label><input id="dictPronunciationHint" value="${escapeHTML(displaySound(e))}" autocomplete="off" spellcheck="false"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
+  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" lang="zh-Latn" autocapitalize="none" autocomplete="off" spellcheck="false" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Personal pronunciation clue (optional)</label><input id="dictPronunciationHint" value="${escapeHTML(e.pronunciationHint||"")}" placeholder="${escapeHTML(personalGeneratedHint(e))}" autocomplete="off" spellcheck="false"><small>Leave blank to use your automated rules.</small><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
   bindCard(e);
   $("#dictBack").onclick=()=>{study=null;select('library')};
   function commitReview(reviewed){
@@ -1052,10 +1097,10 @@ function openDictionaryEntry(id){
       const py=CaptureCore.normalize($("#dictPinyin").value),meaning=$("#dictMeaning").value.trim();
       const enteredHint=$("#dictPronunciationHint").value.trim();
       const savedHint=target.pronunciationHint||"";
-      const pronunciationHint=enteredHint===displaySound(target)?savedHint:enteredHint;
+      const pronunciationHint=enteredHint;
       if(reviewed&&(!py||!meaning))throw Error('Add pinyin and an English meaning before marking reviewed.');
       const readingChanged=target.simplified!==simplified||target.pinyin!==py;
-      const changed=readingChanged||target.meaning!==meaning||savedHint!==pronunciationHint;
+      const changed=readingChanged||target.meaning!==meaning;
       const previousDefault=CaptureCore.defaultPronunciationHint(target);
       if(target.simplified!==simplified&&target.type!=="sentence"){
         if(/^\p{Script=Han}$/u.test(simplified))target.type="character";
@@ -1076,7 +1121,8 @@ function openDictionaryEntry(id){
       dictionarySubmission.wake();
       $("#dictHanzi").value=target.simplified;
       $("#dictPinyin").value=target.pinyin;
-      $("#dictPronunciationHint").value=displaySound(target);
+      $("#dictPronunciationHint").value=target.pronunciationHint||"";
+      $("#dictPronunciationHint").placeholder=personalGeneratedHint(target);
       $("#dictPreview").innerHTML=card(target,'');
       bindCard(target);
       $("#dictStatus").textContent='Saved on this device. '+(CaptureCore.needsDictionaryReview(db,target)?'Still in Needs review.':'Marked reviewed.');
@@ -1511,6 +1557,7 @@ function startApp(){
       recovery.scrollIntoView();
     };
     $("#appInfoBody").append(button);
+    renderPersonalPronunciationRules($("#appInfoBody"));
     renderDictionarySynchronization($("#appInfoBody"));
   };
   dictionarySubmission.wake();
