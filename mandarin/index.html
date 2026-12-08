@@ -185,7 +185,7 @@ dialog::backdrop{background:#0008}
   <button id="palacePinCancel" type="button">Cancel</button>
 </dialog>
 <dialog id="memoryAidDlg"><div class="dlghead"><strong id="memoryAidTitle">Memory Aid</strong><button id="memoryAidClose" type="button">Close</button></div><div class="dlgbody"><img id="memoryAidImg" alt="App-provided character memory aid" class="hidden"><p id="memoryAidNote"></p><p id="memoryAidStatus" class="muted"></p></div></dialog>
-<dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Word and SkillMD instructions</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
+<dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Ready-to-use image-generation request</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="./capture-core.js?v=lesson-again1"></script>
@@ -1308,7 +1308,8 @@ async function loadVocabularyCardImage(file){
 }
 $("#memoryAidClose").onclick=()=>$("#memoryAidDlg").close();
 
-const PALACE_IMAGE_SKILL="# Vocabulary card creation\n\nCreate a vocabulary card for the selected Hanzi, official tone-marked Hanyu Pinyin and intended English meaning. Keep the chosen reading and meaning distinct from other senses. French is optional.\n\nA complete card contains very large correctly written Hanzi, pinyin, meaning, a vivid consistent illustration, significant components with their own Hanzi/pinyin/meanings and semantic or phonetic roles, reliably sourced character history, and a clearly labeled invented mnemonic. Never present a visual story as historical etymology. If research is incomplete, report what is missing rather than producing a supposedly verified complete card. Example sentences are optional for the current application MVP.\n\nUse Draft, Approved and Rejected. Generation or saving never counts as approval. Reuse an explicitly approved image when appropriate. Never change an approval status or upload to Supabase without the user's authorization.\n\n## Filenames\n\nUse one English word, underscore, ASCII pinyin with a tone number after each toned syllable, and hyphens between syllables. Examples: `strawberry_cao3-mei2.png`, `sunrise_ri4-chu1.png`, `green_lv4.png`. ASCII `v` represents ü. An unmarked neutral syllable can remain without a number (`de`); retain explicit `5` if supplied. Separate English meanings get separate files even when Hanzi and pinyin are identical.\n\nThe vocabulary card bucket is exactly `man_vocabularyCard`; dictionary rows are in `man_entries` and card connections in `vocabulary_cards`. Legacy images may remain in `mandarin-assets`. Preserve their existing paths until an authorized rename is performed. A Memory Palace is a separate scene that can contain vocabulary pins, not another name for a vocabulary card.\n\n## Local workflow\n\nOpen Vocabulary Card Studio. Inspect the local dictionary's research, sources and structured components. Correct and verify them, add a mnemonic and import an illustration. Create Draft Card renders a complete card only when required data passes validation. Export PNG downloads the rendered card. Approve Draft and Reject Draft are explicit user actions and affect only the selected local draft. The studio does not claim an image-generation engine is connected and makes no paid AI API calls. Export Image Prompt supplies a reusable prompt for artwork creation elsewhere.\n";
+let vocabularyPromptTemplate;
+let vocabularyPromptRequest=0;
 // Verified standalone cards formerly indexed as palace images.
 // Use the confirmed filename instead of the legacy expiring display link.
 const legacyVocabularyCards={
@@ -1343,16 +1344,34 @@ const legacyVocabularyCards={
   "这":["zhè","this_zhe.png"],
   "那":["nà","that_na.png"]
 };
-function palaceImagePrompt(e){
-  return "Word: "+e.simplified+"\nPinyin: "+(e.pinyin||"Please verify")+"\nMeaning: "+(e.meaning||"Please verify")+"\n\n"+
-    "Create one standalone vocabulary card for this word. IMPORTANT: include a VERY LARGE Mandarin character, official pinyin with tone marks, meaning, and a clear component explanation with large Mandarin component characters and their pinyin/meanings (for example: 人 rén → 亻, person + 木 mù, tree/wood = 休 xiū, to rest). Distinguish real origins from invented mnemonics. This explicit request OVERRIDES every wordless/no-writing instruction in the SkillMD below. Generate the image, not only a prompt.\n\n"+
-    PALACE_IMAGE_SKILL+"\n\nReuse an approved image when possible. Keep newly generated cards as Draft. Do not upload or approve without my authorization.";
+async function palaceImagePrompt(e){
+  vocabularyPromptTemplate ||= fetch(new URL("./docs/design/vocabulary_card_image_prompt.md",location.href).href,{cache:"no-cache"}).then(async response=>{
+    if(!response.ok)throw Error("Could not load the vocabulary card template.");
+    const template=await response.text();
+    if(!template.includes("{{hanzi}}")||!template.includes("{{meaning_en}}"))throw Error("Invalid vocabulary card template.");
+    return template;
+  }).catch(error=>{vocabularyPromptTemplate=undefined;throw error;});
+  const fields={hanzi:e.simplified,pinyin:e.pinyin,meaning_en:e.meaning,traditional:e.traditional};
+  return (await vocabularyPromptTemplate).replace(/\{\{(\w+)\}\}/g,(_,field)=>String(fields[field]||"Unspecified"));
 }
-function openPalacePrompt(e){
+async function openPalacePrompt(e){
+  const request=++vocabularyPromptRequest;
+  const copy=$("#palacePromptCopy");
   $("#palacePromptWord").textContent=e.simplified;
-  $("#palacePromptText").value=palaceImagePrompt(e);
-  $("#palacePromptStatus").textContent="";
+  $("#palacePromptText").value="";
+  copy.disabled=true;
+  $("#palacePromptStatus").textContent="Loading the image-generation template…";
   if(!$("#palacePromptDlg").open) $("#palacePromptDlg").showModal();
+  try{
+    const prompt=await palaceImagePrompt(e);
+    if(request!==vocabularyPromptRequest)return;
+    $("#palacePromptText").value=prompt;
+    copy.disabled=false;
+    $("#palacePromptStatus").textContent="Copy this request into ChatGPT to generate the image.";
+  }catch(error){
+    if(request!==vocabularyPromptRequest)return;
+    $("#palacePromptStatus").textContent="Could not load the vocabulary card template. Close and reopen to retry.";
+  }
 }
 $("#palacePromptClose").onclick=()=>$("#palacePromptDlg").close();
 $("#palacePromptCopy").onclick=async()=>{
@@ -1476,7 +1495,7 @@ async function openVocabularyCard(e,panel=null){
             create.textContent="Create card prompt";
             create.onclick=()=>openPalacePrompt(e);
             note.append(create);
-          }else{dialog.close();openPalacePrompt(e)}
+          }else{dialog.close();await openPalacePrompt(e)}
           return;
         }
         note.textContent=legacy.note;
