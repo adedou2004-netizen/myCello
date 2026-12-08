@@ -1,7 +1,7 @@
 # Mandarin Vocabulary Card — Master Prompt
 
 ## Purpose
-Create a complete, historically grounded, visually memorable vocabulary card for each selected Mandarin word and intended English meaning. This is a reusable specification, not a prompt for one particular word.
+Create a complete, historically grounded, visually memorable vocabulary card for each selected Mandarin word and intended English meaning. This is the internal production and review specification, not a prompt to send to ChatGPT. The learner and administration external AI card request both use the single executable [image-generation template](design/vocabulary_card_image_prompt.md), with selected word fields filled. Do not append this document to the external request.
 
 ## Before generating — reuse existing cards
 Normalize Hanzi with NFC and trim whitespace. Match the selected word, reading and intended meaning against the vocabulary catalog. Check the canonical image path and verify that the image exists and loads. Reuse an existing approved matching card; do not regenerate it. A missing permission or connection is not evidence that a card is absent. Stroke-animation links are not vocabulary cards. Memory palace backgrounds are separate user photos or selected images; these rules apply only to vocabulary cards.
@@ -30,7 +30,9 @@ Include:
 ## Mandatory image format
 Portrait orientation only. Aspect ratio 2:3; target resolution 1024 × 1536 pixels. Design for smartphone reading without zooming. Use consistent vivid watercolor styling, generous safe margins, vertical hierarchy, readable type and high contrast. Place the large Hanzi, pinyin and meaning prominently, followed by the memorable illustration and concise educational content. Avoid crowded layouts, tiny print, square and landscape cards. Preserve the character's correct strokes and proportions.
 
-## Validation gate
+## Validation gate — verified publication and local structured rendering
+
+This gate applies to verified local card rendering and publication, not to external draft image requests. An external AI may generate a draft with uncertain history clearly labeled or omitted; incomplete research must not prevent the requested draft image from being generated. The target word, intended reading and sense must remain clear.
 Reject incomplete image prompts. Never export unresolved placeholders such as UNVERIFIED, To be written, null example, or missing required research or memory aid. A documented scholarly uncertainty is acceptable; fabricated certainty is not. If reliable evidence is unavailable, mark Research Required and disable image-prompt export until research has been completed or uncertainty has been explicitly documented from reliable sources. Do not invent component meanings, source URLs or ancient glyphs. Reject arbitrary imagery, inaccurate components, mislabeled phonetic elements and unreadable typography.
 
 ## Local administration workflow
@@ -45,11 +47,9 @@ Copy the following with the rules above into a suitable research AI:
 > Research the Mandarin vocabulary item: {{hanzi}}; reading: {{pinyin}}; intended meaning: {{meaning}}. Apply all research, mnemonic and validation rules in this document. Return structured Hanzi, traditional form if relevant, tone-marked pinyin, meanings, formation type, components with roles and meanings, historical explanation, source URLs and uncertainty, visual mnemonic, and a natural example with pinyin and English translation. Do not generate an image yet. If information is missing, report it explicitly.
 
 ## Image generation prompt template
-Use the verified research output to populate the following template, applying the mandatory format and validation rules above. Never send unresolved placeholders to an image model.
-
-> Create a complete portrait 2:3 Mandarin vocabulary card (1024 × 1536) for {{hanzi}}, {{pinyin}}, {{meaning}}. Use consistent vivid watercolor styling and a clear phone-readable layout. Display the Hanzi very large, with correct strokes, followed by tone-marked pinyin and meanings. Illustrate {{scene}}. Include {{verified_history}}, {{components}}, {{mnemonic}} and {{example_with_pinyin_and_translation}}. Distinguish invented mnemonics from historical facts. Keep source URLs off the artwork. Avoid unrelated writing, logos and watermarks, but retain all required educational text.
+Use [the shared executable image request](design/vocabulary_card_image_prompt.md). Fill in the selected entry and any available educational details. External drafts can contain documented uncertainty; the validation gate above still applies before verified publication.
 
 ## Review and publication
 Both manual and automated workflows use this same document. Inspect each draft for glyph accuracy, tone marks, factual accuracy and readability. Require explicit approval and explicit authorization for public sharing. The destination for new assets is `man_vocabularyCard`. Store the bucket and canonical bucket-relative object path on `vocabulary_cards`, linked to `man_entries` by `entry_id`. Use authorized access without weakening permissions. Reuse existing approved assets when appropriate, preserve prior approved versions, and verify both the image bytes and database mapping after an authorized publication. If publication is incomplete, report the failed step. Do not create duplicate cards to repair a missing link. See [Vocabulary Card Studio](design/adminVocabCards.md) for the production and version history requirements.
 
-For manual use, copy the relevant template and these master rules; for local administration, load this file rather than maintaining a second copy. Do not require external paid AI APIs. A card is optional for learning and must not block review or reveal answers before help is requested.
+For manual image generation, copy the populated executable image template alone; keep these internal master rules separate. The learner and administration AI request should load the same image template rather than maintain a second copy. Do not require external paid AI APIs. A card is optional for learning and must not block review or reveal answers before help is requested.
