@@ -2,6 +2,7 @@
   "name": "mycello-capture-tests",
   "private": true,
   "scripts": {
+    "build": "node scripts/build-pages.cjs",
     "test": "node --test mandarin/tests/*.test.cjs",
     "test:ocr": "node mandarin/tests/ocr-benchmark.cjs",
     "admin": "node mandarin/admin/server.cjs"

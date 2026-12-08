@@ -221,7 +221,8 @@ for(let n=0;n<courseEntries.length;n+=10){
 }
 let tab=null, study=null, reviewOrder=[], reviewStarted=false, reviewAt=0, reviewAnswered=0, reviewPinyinPractice=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
 let lessonTab="personal", activeLesson=null;
-const sharedPreview=["127.0.0.1","localhost"].includes(location.hostname)&&new URLSearchParams(location.search).get("sharedPreview")==="1";
+const localAdminServer=["127.0.0.1","localhost"].includes(location.hostname);
+const sharedPreview=localAdminServer&&new URLSearchParams(location.search).get("sharedPreview")==="1";
 const sharedCacheKey="mandarinPublishedLessonCatalogV1";
 let sharedCatalog=null, sharedWords=new Map(), sharedMapping=null, sharedAliases={}, sharedFetch=null, sharedFetchedAt=0, sharedError="";
 let storageLoadError=null,storageBaseline=null;
@@ -249,7 +250,7 @@ async function restoreLearning(){
   }catch(error){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Learning recovery failed: '+error.message;document.querySelector('header').append(warning);}
 }
 const learningReady=restoreLearning();
-const localDictionarySync=["127.0.0.1","localhost"].includes(location.hostname);
+const localDictionarySync=localAdminServer;
 const dictionaryAuth=location.origin==="https://adedou2004-netizen.github.io"&&typeof DictionaryAuth!=="undefined"?
   DictionaryAuth.create({projectUrl:SUPABASE_URL,publicKey:SUPABASE_KEY,storage:sessionStorage}):null;
 const dictionarySyncConnected=()=>localDictionarySync||Boolean(dictionaryAuth?.account());
@@ -573,7 +574,7 @@ function refreshSharedLessons(force=false){
   if(sharedFetch) return sharedFetch;
   if(!force&&sharedCatalog&&Date.now()-sharedFetchedAt<5*60*1000) return Promise.resolve();
   sharedError="";
-  const local=["127.0.0.1","localhost"].includes(location.hostname);
+  const local=localAdminServer;
   const url=local?"/api/learner-included-lessons"+(sharedPreview?"?preview=1":""):SUPABASE_URL+"/rest/v1/rpc/get_man_published_lesson_catalog";
   sharedFetch=(async()=>{
     try{
@@ -1382,7 +1383,7 @@ function legacyCardFor(e){
 }
 
 const cardBuckets=new Set(["man_vocabularyCard","mandarin-assets"]);
-const localCardServer=["localhost","127.0.0.1"].includes(location.hostname);
+const localCardServer=localAdminServer;
 function cardGlosses(value){
   return CaptureCore.normalize(value).toLowerCase().split(/[/;,]/).map(gloss=>gloss.trim()).filter(Boolean);
 }

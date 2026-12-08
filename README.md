@@ -14,4 +14,10 @@ More private-use cell-phone apps can be added here over time.
 - Mandarin phone app — Today, Lessons, Capture, My Words and Quiz.
 - Local Mandarin administration — install the private snapshot and configure the Supabase Secret key once, then run `npm run admin` and open `http://127.0.0.1:8765/`. See the [local setup instructions](mandarin/docs/ARCHITECTURE.md#run).
 
+## Cloudflare Pages
+
+Use the repository root and no framework preset. Set the build command to `npm run build` and the build output directory to `out`. Use Node.js 22. The build uses only Node's standard library, so the Pages build can skip dependency installation with `SKIP_DEPENDENCY_INSTALL=1`. [Cloudflare Pages build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/) · [Build image settings](https://developers.cloudflare.com/pages/configuration/build-image/)
+
+The generated site serves the Mandarin learner app at `/`. The source app remains available at `/myCello/mandarin/` on GitHub Pages. The new domain has its own browser storage. Account and vocabulary intake on that domain need the separate Auth and Edge origin rollout. [Mandarin architecture](mandarin/docs/ARCHITECTURE.md#dictionary-synchronization)
+
 Current Mandarin requirements, architecture and checks are in [mandarin/docs/PRODUCT.md](mandarin/docs/PRODUCT.md), [ARCHITECTURE.md](mandarin/docs/ARCHITECTURE.md) and [TEST_PLAN.md](mandarin/docs/TEST_PLAN.md).

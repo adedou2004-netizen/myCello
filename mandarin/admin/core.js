@@ -1,5 +1,6 @@
 (function (root) {
   "use strict";
+  // BEGIN learner pinyin
   const norm = (v) =>
     String(v ?? "")
       .normalize("NFC")
@@ -82,6 +83,7 @@
       return py;
     }
   }
+  // END learner pinyin
   function filename(meaning, py, version = 1) {
     const identifier = norm(meaning).toLowerCase().replace(/\s+/g, "-");
     if (!/^[a-z]+(?:-[a-z]+)*$/.test(identifier))
@@ -107,6 +109,7 @@
     }
     return filename(meaning, py, highest + 1);
   }
+  // BEGIN learner search
   function search(entries, q) {
     const query = fold(q);
     return entries.filter((e) =>
@@ -115,6 +118,7 @@
       ),
     );
   }
+  // END learner search
   function validate(s) {
     if (!s || s.format !== "myCello-admin" || s.version !== 1)
       throw Error("Unsupported administration backup.");
@@ -146,9 +150,11 @@
   }
   const CARD_BUCKET = "man_vocabularyCard";
   const LEGACY_CARD_BUCKET = "mandarin-assets";
+  // BEGIN learner cards
   const BUNDLED_CARD = "https://raw.githubusercontent.com/adedou2004-netizen/myCello/main/mandarin/memory-palace/hui.svg";
   const imageTypes = { png: "image/png", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg" };
   const imageType = (name) => imageTypes[/\.(png|webp|jpe?g)$/i.exec(name)?.[1].toLowerCase()];
+  // END learner cards
   const objectKey = (bucket, name) => JSON.stringify([bucket, name]);
   const cardKey = (card) => objectKey(card.storage_bucket, card.vocabulary_card_path);
   const cardImageAvailable = (card, inventory) => Boolean(

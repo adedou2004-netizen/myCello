@@ -1,4 +1,6 @@
 node_modules/
+/out/
+/.mandarin-pages-*/
 mandarin/tests/results/
 
 mandarin/admin/.data/
