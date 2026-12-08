@@ -602,7 +602,8 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     w.document.querySelector("#openStudio").click();
     const imagePrompt = await vm.runInContext('completeCardRequest("apple")', dom.getInternalVMContext());
     assert.match(imagePrompt, /Simplified Hanzi: 苹果/);
-    assert.match(imagePrompt, /portrait 4:5/);
+    assert.match(imagePrompt, /Portrait 2:3/);
+    assert.match(imagePrompt, /Generate ONE finished, standalone illustrated vocabulary-card image/);
     assert.doesNotMatch(imagePrompt, /\{\{\w+\}\}/);
     w.document.querySelector("#generate").click();
     await until(() => !w.document.querySelector("#approve").disabled);
