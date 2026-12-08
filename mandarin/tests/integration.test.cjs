@@ -449,11 +449,17 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   await a.run('openVocabularyCard(entry("s10"))');
   assert.match(a.$('memoryAidStatus').textContent,/Could not check/);
   assert.equal(a.$('palacePromptDlg').open,false);
-  a.w.fetch=async()=>({status:204,ok:true});
+  a.w.fetch=async url=>String(url).endsWith('/docs/design/vocabulary_card_image_prompt.md')
+    ? {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')}
+    : {status:204,ok:true};
   await a.run('openVocabularyCard(entry("s10"))');
   assert.equal(a.$('memoryAidDlg').open,false);
   assert.equal(a.$('palacePromptDlg').open,true);
   assert.equal(a.$('palacePromptWord').textContent,'山');
+  assert.match(a.$('palacePromptText').value,/Generate ONE finished, standalone illustrated vocabulary-card image/);
+  assert.match(a.$('palacePromptText').value,/Simplified Hanzi: 山/);
+  assert.doesNotMatch(a.$('palacePromptText').value,/\{\{\w+\}\}/);
+  assert.equal(a.$('palacePromptCopy').disabled,false);
  }finally{a.dom.window.close()}
 });
 test('hosted vocabulary cards look up approved shared Supabase images and report missing cards',async()=>{
@@ -464,6 +470,7 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
   const requests=[];
   a.w.fetch=async (url,options)=>{
    requests.push({url:new URL(url),options});
+   if(url.endsWith('/docs/design/vocabulary_card_image_prompt.md'))return {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')};
    if(url.includes('/rest/v1/')){
     const character=requests.at(-1).url.searchParams.get('subject_text');
     return {ok:true,json:async()=>character==='eq.学'?[{
@@ -487,11 +494,15 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
   assert.equal(a.$('memoryAidImg').classList.contains('hidden'),true);
   a.$('memoryAidNote').querySelector('button').click();
   assert.equal(a.$('palacePromptWord').textContent,'山');
+  await tick();
+  assert.match(a.$('palacePromptText').value,/Simplified Hanzi: 山/);
+  assert.equal(a.$('palacePromptCopy').disabled,false);
+  assert.equal(requests[3].url.pathname,'/docs/design/vocabulary_card_image_prompt.md');
 
   Object.defineProperty(a.w.navigator,'onLine',{value:false});
   await a.run('openVocabularyCard(entry("s48"))');
   assert.match(a.$('memoryAidStatus').textContent,/Connect to Wi-Fi/);
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,4);
  }finally{a.dom.window.close()}
 });
 
