@@ -1,6 +1,6 @@
 # Known issues and deferred work
 
-Last reconciled December 10, 2026, against implementation results and the dated production rollout record. Production statements remain snapshots; consult the [rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md) and [active specifications](active/README.md) for the latest recorded state.
+KI-002 and KI-020 were updated December 11, 2026. Production statements are dated snapshots. See the [rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md) and [active specifications](active/README.md) for the latest recorded state.
 
 ## Maintenance
 
@@ -24,13 +24,13 @@ Last reconciled December 10, 2026, against implementation results and the dated 
 
 ### KI-002 — Shared lesson cover images
 
-**Priority** Medium · **Status** Deferred · **Identified** December 2, 2026
+**Priority** Medium · **Status** Implemented and tested locally, hosted publication and acceptance pending · **Identified** December 2, 2026
 
-**Affected functionality** Hosted Included Lessons. The catalog returns `cover_url: null`.
+**Affected functionality** Hosted Included Lessons. The published catalog RPC still returns `cover_url: null`. The updated learner requests signed cover URLs separately.
 
-**Proposed resolution** Use a server-side signer that looks up the stored cover for an authorized published lesson and issues a short-lived URL for that object.
+**Resolution so far** Admin can add, replace, and remove covers. A definitive save rejection triggers cleanup of that save's new upload. An uncertain outcome retains the private file and reports its path for reconciliation. The hosted signer uses stored paths for currently published lessons and issues five-minute URLs. Personal covers stay in the learner's snapshot and backup. [Implementation and release checks](SHARED_LESSONS.md#lesson-covers)
 
-**Acceptance criteria** Published lessons with a cover display it. Missing or expired covers leave the lesson usable. Unpublished lessons and arbitrary paths cannot obtain URLs. The bucket and existing assets remain private. [Shared lessons](SHARED_LESSONS.md)
+**Remaining acceptance** Approve and publish the signer and learner build. Verify an approved published cover on the hosted learner, normal-path exclusion of draft covers, private bucket access, and usability after a missing or expired image. [Production approval items](SHARED_LESSONS.md#production-approval-for-hosted-covers)
 
 ### KI-003 — Legacy vocabulary identity reconciliation
 
@@ -184,13 +184,13 @@ Last reconciled December 10, 2026, against implementation results and the dated 
 
 ### KI-020 — Personal vocabulary did not reach the central dictionary
 
-**Priority** High · **Status** Hosted queue disabled in the December 11 Pages build · **Identified** December 3, 2026
+**Priority** High · **Status** Hosted phone pilot deferred. Hosted queue processing disabled in the December 11 Pages build and current source · **Identified** December 3, 2026
 
 **Affected functionality** Add Word, Capture, and recovery of existing personal vocabulary. The original two save paths committed only to device storage and personal Dictionary review.
 
 **Resolution so far** Both paths use a persistent queue. Settings previews reconciliation. A December 3 hosted test staged a new word, and the administration dashboard supports verification before publication. Later, the owner confirmed the existing Google account and active Mandarin membership on the physical phone. The latest recorded queue report was 15 jobs (six lookups and nine submissions); the approved 读 lookup and 花店 submission had not been processed. This is dated evidence, not a live check. [Verification workflow](ARCHITECTURE.md#administrator-vocabulary-verification) · [Production rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md)
 
-The December 11 automatic Pages build superseded the pilot client on the public origin. Verify the client and Edge configuration before resuming the two-item test. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
+The December 11 automatic Pages build superseded the pilot client on the public origin. Lesson-cover implementation was prioritized ahead of the pilot. The pilot remains deferred pending a separate rollout step. Verify the client and Edge configuration before resuming the two-item test. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
 
 **Acceptance criteria** Verify the owner-device path against the [hosted sync check](TEST_PLAN.md#hosted-vocabulary-sync-acceptance-check). Confirm the Mandarin Vocabulary Cleanup task can read pending submissions, verify the intended recovery list, and obtain approval before enabling historical submission. [Recovery and verification](ARCHITECTURE.md#recovery-and-verification)
 

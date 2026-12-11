@@ -55,6 +55,7 @@ These example names, thumbnails, counts and statuses are **not** instructions to
 - **My Lessons** presents user-created lessons; **Included Lessons** presents the prepared lessons.
 - Prepared lessons are **not deletable**. User-created lessons may be deleted with an appropriate confirmation.
 - Show lesson progress as **X of Y words in SRS**. The numerator counts the words in the lesson enrolled in global SRS, including words due on a future day.
+- Personal lessons accept an optional cover during creation or through **Edit Cover**. The cover is private to the learner's browser and backup. Included Lesson covers are managed from local Admin. A missing cover leaves the same lesson actions available.
 - Existing application learning/SRS behavior and data should be preserved. Do not implement unrelated administration features on this mobile screen.
 
 ## Consistency requirements for coding agents

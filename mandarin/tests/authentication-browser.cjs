@@ -14,6 +14,7 @@ const screenshots = path.resolve(process.argv[3] || "artifacts/settings-redesign
 const backupScreenshotsOnly = process.argv.includes("--backup-only");
 const quizOnly = process.argv.includes("--quiz-only");
 const dictionaryPilotOnly = process.argv.includes("--dictionary-pilot");
+const lessonCoversOnly = process.argv.includes("--lesson-covers");
 const chrome = process.argv[2];
 const source = fs.readFileSync(path.join(output, "index.html"), "utf8");
 const publicFiles = new Set(fs.readdirSync(output, { recursive: true }).map(name => name.replaceAll("\\", "/")));
@@ -46,13 +47,14 @@ if (dictionaryPilotOnly) {
 }
 
 function fixtureHtml() {
-  return source.replace(/<script src="https:\/\/[^<]+<\/script>/g, "")
+  const local = source.replace(/<script src="https:\/\/[^<]+<\/script>/g, "")
     .replace(/<link href="https:\/\/fonts[^>]+>/g, "")
     .replace("<head>", "<head><script>if (!localStorage.getItem('mandarinAppV2')) localStorage.setItem('mandarinAppV2'," +
       JSON.stringify(JSON.stringify(fixtureData)) + ");</script>")
     .replace(/^const SUPABASE_URL="[^"]+";$/m, `const SUPABASE_URL="${origin}";`)
-    .replace(/^const SUPABASE_KEY="[^"]+";$/m, 'const SUPABASE_KEY="sb_publishable_fixture";')
-    .replace('const dictionaryAccountCallback="";', `const dictionaryAccountCallback="${origin}/";`)
+    .replace(/^const SUPABASE_KEY="[^"]+";$/m, 'const SUPABASE_KEY="sb_publishable_fixture";');
+  if (lessonCoversOnly) return local;
+  return local.replace('const dictionaryAccountCallback="";', `const dictionaryAccountCallback="${origin}/";`)
     .replace("const dictionaryRegistrationEnabled=false;", `const dictionaryRegistrationEnabled=${!dictionaryPilotOnly};`)
     .replace("const dictionaryGoogleEnabled=false;", `const dictionaryGoogleEnabled=${!dictionaryPilotOnly};`)
     .replace("const dictionaryHostedQueueEnabled=false;", `const dictionaryHostedQueueEnabled=${dictionaryPilotOnly};`)
@@ -106,7 +108,12 @@ const server = createServer(async (req, res) => {
     }
     return json({}, 404);
   } else if (url.pathname === "/rest/v1/rpc/get_man_published_lesson_catalog") {
-    json({ lessons: [] });
+    json({ lessons: lessonCoversOnly ? [{ id: session.user.id, title: "Included lesson with a cover", sort_order: 1,
+      published_at: "2026-01-01T00:00:00Z", members: [], cover_url: null }] : [] });
+  } else if (lessonCoversOnly && url.pathname === "/functions/v1/lesson-covers") {
+    json({ covers: [{ lessonId: session.user.id, url: origin + "/storage/v1/object/sign/man_lesson_covers/fixture.png?token=fixture" }] });
+  } else if (lessonCoversOnly && url.pathname === "/storage/v1/object/sign/man_lesson_covers/fixture.png") {
+    res.writeHead(200, { "content-type": "image/png" }).end(fs.readFileSync(path.join(output, "design-references/mylexigo-logo.png")));
   } else {
     const name = url.pathname.slice(1);
     const file = path.join(output, name);
@@ -167,8 +174,12 @@ async function main() {
     });
     const send = async (method, params = {}) => {
       const current = ++id;
-      const message = await new Promise(resolve => {
-        waiting.set(current, resolve);
+      const message = await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          waiting.delete(current);
+          reject(Error(`Chromium did not respond to ${method}.`));
+        }, 10000);
+        waiting.set(current, response => { clearTimeout(timeout); resolve(response); });
         socket.send(JSON.stringify({ id: current, method, params }));
       });
       if (message.error) throw Error(method + ": " + message.error.message);
@@ -187,6 +198,42 @@ async function main() {
     await send("Page.navigate", { url: origin });
     await poll(() => evaluate(() => document.querySelector("#app")?.getAttribute("aria-busy") === null &&
       typeof renderQuiz === "function" && typeof captureId === "function"));
+    if (lessonCoversOnly) {
+      fs.mkdirSync(screenshots, { recursive: true });
+      await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: true });
+      await evaluate(() => {
+        document.querySelector('nav [data-tab="lessons"]').click();
+        document.querySelector("#newLesson").click();
+        document.querySelector("#newLessonName").value = "Personal lesson with a cover";
+        void fetch("/design-references/mylexigo-logo.png").then(response => response.blob()).then(blob => {
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([blob], "fixture.png", { type: "image/png" }));
+          const input = document.querySelector("#personalCoverFile");
+          input.files = transfer.files;
+          input.dispatchEvent(new Event("change"));
+        });
+      });
+      await poll(() => evaluate(() => document.querySelector("#personalCoverPreview img")?.naturalWidth > 0));
+      await capture("personal-cover-editor-360");
+      await evaluate(() => document.querySelector("#saveLessonEditor").click());
+      await poll(() => evaluate(() => document.querySelector(".lesson-detail img")?.naturalWidth > 0));
+      await evaluate(() => document.querySelector("#backLessons").click());
+      await evaluate(() => document.querySelector("#includedLessons").click());
+      await poll(() => evaluate(() => document.querySelector(".lesson-open img")?.naturalWidth > 0));
+      for (const width of [360, 390, 768, 1280]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
+        assert.equal(await evaluate(() => {
+          const documentWidth = document.documentElement.clientWidth;
+          const progress = document.querySelector(".lesson-open .lesson-progress span").getBoundingClientRect();
+          return document.documentElement.scrollWidth <= documentWidth && progress.right <= documentWidth;
+        }), true, `Cover and progress fit at ${width}px`);
+        await capture(`included-cover-${width}`);
+      }
+      await evaluate(() => document.querySelector(".lesson-open").click());
+      await poll(() => evaluate(() => document.querySelector(".lesson-detail img")?.naturalWidth > 0));
+      console.log("Verified personal image decoding, save and display, hosted cover loading, and layout at four widths.");
+      return;
+    }
     if (dictionaryPilotOnly) {
       membership = "enrolled";
       fs.mkdirSync(screenshots, { recursive: true });

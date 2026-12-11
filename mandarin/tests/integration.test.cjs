@@ -40,6 +40,118 @@ function learnerFixture() {
   };
 }
 
+test("personal lesson covers can be added, replaced and removed without changing learning history", async () => {
+  const base = learnerFixture();
+  const configure = w => { w.Image.prototype.decode = async () => {}; w.Blob = Blob; };
+  const a = app(base, false, hostedOrigin, configure);
+  const windows = [a];
+  const requests = [];
+  a.w.fetch = async (...args) => { requests.push(args); return { ok: false }; };
+  const snapshot = () => JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+  async function pick(current, data, type = "image/png") {
+    const input = current.$("personalCoverFile");
+    Object.defineProperty(input, "files", { configurable: true, value: [new current.w.File([data], "cover.png", { type })] });
+    await input.onchange({ target: input });
+  }
+  try {
+    a.run('select("lessons")');
+    a.w.document.querySelector('[data-edit-cover="private"]').click();
+    assert.equal(a.w.document.activeElement.id, "personalCoverFile");
+    assert.equal(a.$("saveLessonEditor").disabled, true);
+    await pick(a, "first photo");
+    const first = "data:image/png;base64," + Buffer.from("first photo").toString("base64");
+    assert.equal(a.$("personalCoverPreview").querySelector("img").src, first);
+    await pick(a, "bad photo", "image/svg+xml");
+    assert.match(a.$("personalCoverError").textContent, /JPEG, PNG, or WebP/);
+    assert.equal(a.$("personalCoverPreview").querySelector("img").src, first);
+    a.$("saveLessonEditor").click();
+    assert.equal(a.w.document.querySelector(".lesson-detail img").src, first);
+    assert.equal(snapshot().lessons[0].cover, first);
+
+    let backupFile;
+    a.w.URL.createObjectURL = blob => { backupFile = blob; return "blob:backup"; };
+    a.w.HTMLAnchorElement.prototype.click = () => {};
+    a.run("captureExport()");
+    const backup = await backupFile.text();
+    const restored = app(base, false, hostedOrigin, configure);
+    windows.push(restored);
+    restored.w.backupWithCover = { text: async () => backup };
+    await restored.run("captureImport(backupWithCover)");
+    restored.run('select("lessons")');
+    assert.equal(restored.w.document.querySelector(".lesson-open img").src, first);
+
+    a.w.document.querySelector('[data-edit-cover="private"]').click();
+    await pick(a, "replacement", "image/jpeg");
+    const replacement = "data:image/jpeg;base64," + Buffer.from("replacement").toString("base64");
+    a.$("saveLessonEditor").click();
+    assert.equal(snapshot().lessons[0].cover, replacement);
+    a.w.document.querySelector('[data-edit-cover="private"]').click();
+    a.$("removePersonalCover").click();
+    a.$("newLessonCancel").click();
+    assert.equal(snapshot().lessons[0].cover, replacement);
+    a.w.document.querySelector('[data-edit-cover="private"]').click();
+    a.$("removePersonalCover").click();
+    a.$("saveLessonEditor").click();
+    assert.equal(a.w.document.querySelector(".lesson-detail img"), null);
+    const saved = snapshot();
+    assert.deepEqual(saved.lessons, base.lessons);
+    for (const field of ["entries", "examples", "reviews", "lessonPractice", "palace"])
+      assert.deepEqual(saved[field], base[field]);
+
+    a.$("backLessons").click();
+    a.$("newLesson").click();
+    a.$("newLessonName").value = "New cover draft";
+    await pick(a, "first photo");
+    a.$("saveLessonEditor").click();
+    assert.equal(snapshot().lessons.find(lesson => lesson.title === "New cover draft").cover, first);
+    assert.deepEqual(requests, []);
+  } finally {
+    for (const current of windows) current.dom.window.close();
+  }
+});
+
+test("hosted lessons show only validated signed covers and keep lessons usable if covers fail", async () => {
+  const a = app(learnerFixture(), false, hostedOrigin);
+  try {
+    const catalog = JSON.parse(a.run("JSON.stringify(testCatalog)"));
+    const [first, second] = catalog.lessons;
+    first.cover_url = "https://invalid.example/rpc-image.png";
+    const signed = a.run('SUPABASE_URL + "/storage/v1/object/sign/man_lesson_covers/cover.png?token=fixture"');
+    let signerAttempts = 0;
+    a.w.fetch = async (url, options) => {
+      if (url.endsWith("get_man_published_lesson_catalog")) return Response.json(catalog);
+      assert.match(url, /\/functions\/v1\/lesson-covers$/);
+      assert.equal(options.cache, "no-store");
+      signerAttempts++;
+      return signerAttempts === 1 ? Response.json({ covers: [
+        { lessonId: first.id, url: signed },
+        { lessonId: second.id, url: "https://invalid.example/cover.png?token=foreign" },
+        { lessonId: "unknown", url: signed },
+      ] }) : Response.json({}, { status: 502 });
+    };
+    a.run('sharedFetchedAt=0; select("lessons","included")');
+    await a.run("refreshSharedLessons(true)");
+    await tick();
+    const card = id => a.w.document.querySelector(`[data-lesson="${id}"]`);
+    assert.equal(card(first.id).querySelector("img").src, signed);
+    assert.equal(card(second.id).querySelector("img"), null);
+    const cache = a.run("localStorage.getItem(sharedCacheKey)");
+    assert.doesNotMatch(cache, /token=|rpc-image/);
+    card(first.id).click();
+    const image = a.w.document.querySelector(".lesson-detail img");
+    assert.equal(image.src, signed);
+    image.dispatchEvent(new a.w.Event("error"));
+    assert.equal(a.w.document.querySelector(".lesson-detail img"), null);
+    assert.ok(a.$("startPractice"));
+    a.$("backLessons").click();
+    await a.run("refreshSharedLessons(true)");
+    await tick();
+    assert.equal(signerAttempts, 2);
+    assert.ok(card(first.id));
+    assert.equal(card(first.id).querySelector("img"), null);
+  } finally { a.dom.window.close(); }
+});
+
 test("Hear records one result per question, keeps review intact, and Stats and recovery read actual events", async () => {
   const base = learnerFixture();
   base.entries.push({id:"long",simplified:"明天下午一起去图书馆",pinyin:"míngtiān xiàwǔ yìqǐ qù túshūguǎn",meaning:"Go to the library tomorrow afternoon",type:"expression"});

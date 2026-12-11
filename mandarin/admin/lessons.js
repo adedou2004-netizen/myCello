@@ -17,7 +17,24 @@ const IncludedLessons = (() => {
   }
 
   const status = lesson => lesson.published_at ? "Published" : "Unpublished";
-  const cover = path => path ? `<img class="lesson-cover" src="${endpoint}-cover?path=${encodeURIComponent(path)}" alt="Lesson cover" loading="lazy">` : "";
+  function cover(path, preview) {
+    const src = preview || (path ? endpoint + "-cover?path=" + encodeURIComponent(path) : "");
+    return `<span class="lesson-cover-slot">
+      ${src ? `<img class="lesson-cover" src="${esc(src)}" alt="Lesson cover" loading="lazy">` : ""}
+      <span class="muted" ${src ? "hidden" : ""}>No cover</span></span>`;
+  }
+  function watchCovers(panel) {
+    for (const image of panel.querySelectorAll(".lesson-cover")) {
+      image.addEventListener("error", () => {
+        image.nextElementSibling.hidden = false;
+        image.remove();
+      }, { once: true });
+    }
+  }
+  function clearCoverFile(draft) {
+    if (draft.coverPreview) URL.revokeObjectURL(draft.coverPreview);
+    draft.coverFile = draft.coverPreview = null;
+  }
 
   async function forWord(panel, entryId) {
     if (!sharedId.test(entryId)) {
@@ -105,6 +122,7 @@ const IncludedLessons = (() => {
     $("lessonCatalog").querySelectorAll("[data-edit-lesson]").forEach(button => {
       button.onclick = () => open(button.dataset.editLesson);
     });
+    watchCovers($("lessonCatalog"));
   }
 
   async function refresh() {
@@ -124,6 +142,7 @@ const IncludedLessons = (() => {
   async function open(id) {
     if (editor?.saving) return;
     if (editor?.dirty && !confirm("Discard unsaved lesson edits?")) return;
+    if (editor) clearCoverFile(editor);
     editor = null;
     if (page !== "lessons") setPage("lessons");
     const version = ++loadVersion;
@@ -159,7 +178,9 @@ const IncludedLessons = (() => {
         <label>Sort order<input name="sort_order" type="number" step="1" min="-2147483648" max="2147483647" value="${esc(fields.sort_order)}" required></label>
         <label>Cover image path<input name="lesson_cover_image_path" value="${esc(fields.lesson_cover_image_path)}" maxlength="1000"></label>
         <label>Publication<select name="publication"><option value="unpublished">Unpublished</option><option value="published" ${fields.published_at ? "selected" : ""}>Published</option></select></label>
-      </div><div id="lessonEditorCover">${cover(fields.lesson_cover_image_path)}</div>
+      </div><div id="lessonEditorCover"></div>
+      <div class="row"><label>Cover image<input id="includedLessonCoverFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <button type="button" id="removeIncludedCover">Remove Cover</button></div>
       <h3>Vocabulary (${draft.members.length})</h3>
       <div class="lesson-table"><table><thead><tr><th>Position</th><th>Hanzi</th><th>Pinyin</th><th>English</th><th>Card</th><th>Audio</th><th>Actions</th></tr></thead>
         <tbody>${draft.members.map((word, index) => `<tr><td>${index + 1}</td><td lang="zh-Hans">${esc(word.hanzi)}</td><td>${esc(A.displayPinyin(word.pinyin))}</td>
@@ -182,9 +203,42 @@ const IncludedLessons = (() => {
       else fields[input.name] = input.value;
       draft.dirty = true;
     };
+    function drawCover() {
+      const panel = $("lessonEditorCover");
+      panel.innerHTML = cover(fields.lesson_cover_image_path, draft.coverPreview);
+      watchCovers(panel);
+      $("removeIncludedCover").disabled = !draft.coverFile && !fields.lesson_cover_image_path;
+    }
     form.elements.lesson_cover_image_path.onchange = () => {
-      $("lessonEditorCover").innerHTML = cover(fields.lesson_cover_image_path);
+      clearCoverFile(draft);
+      $("includedLessonCoverFile").value = "";
+      drawCover();
     };
+    $("includedLessonCoverFile").onchange = event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      event.target.value = "";
+      const type = file.type || A.imageType(file.name);
+      if (!["image/png", "image/jpeg", "image/webp"].includes(type) || !file.size || file.size > 20 * 1024 * 1024) {
+        $("lessonEditorStatus").textContent = "Choose a PNG, JPEG, or WebP image up to 20 MB.";
+        return;
+      }
+      clearCoverFile(draft);
+      draft.coverFile = { file, type };
+      draft.coverPreview = URL.createObjectURL(file);
+      draft.dirty = true;
+      $("lessonEditorStatus").textContent = "";
+      drawCover();
+    };
+    $("removeIncludedCover").onclick = () => {
+      clearCoverFile(draft);
+      fields.lesson_cover_image_path = "";
+      form.elements.lesson_cover_image_path.value = "";
+      $("includedLessonCoverFile").value = "";
+      draft.dirty = true;
+      drawCover();
+    };
+    drawCover();
     panel.querySelectorAll("[data-move]").forEach(button => {
       button.onclick = () => {
         const index = Number(button.dataset.index), next = index + Number(button.dataset.move);
@@ -203,9 +257,14 @@ const IncludedLessons = (() => {
       if (draft.picker) $("lessonWordSearch").focus();
     };
     $("cancelIncludedLesson").onclick = () => {
-      if (!draft.dirty || confirm("Discard unsaved lesson edits?")) { editor = null; drawEditor(); }
+      if (!draft.dirty || confirm("Discard unsaved lesson edits?")) {
+        clearCoverFile(draft);
+        editor = null;
+        drawEditor();
+      }
     };
     form.onsubmit = event => { event.preventDefault(); void save(draft); };
+    if (draft.saving) $("lessonEditorStatus").textContent = "Saving lesson…";
     $("lessonWordSearch").oninput = event => { draft.search = event.target.value; drawPicker(draft); };
     $("appendLessonWords").onclick = () => {
       const words = new Map(draft.vocabulary.map(word => [word.id, word]));
@@ -245,10 +304,24 @@ const IncludedLessons = (() => {
     draft.saving = true;
     drawEditor();
     try {
+      let coverUpload;
+      if (draft.coverFile) {
+        const { file, type } = draft.coverFile;
+        const image = new Image();
+        image.src = draft.coverPreview;
+        await image.decode().catch(() => { throw Error("The cover image could not be opened."); });
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = () => reject(Error("Could not read the cover file."));
+          reader.readAsDataURL(file);
+        });
+        coverUpload = { type, data };
+      }
       const lesson = await request("", null, { method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: draft.lesson.id, newId: draft.lesson.newId, title: draft.fields.title, source_label: draft.fields.source_label,
-          sort_order: Number(draft.fields.sort_order), cover: draft.fields.lesson_cover_image_path,
+          sort_order: Number(draft.fields.sort_order), cover: draft.fields.lesson_cover_image_path, coverUpload,
           published: Boolean(draft.fields.published_at), entryIds: draft.members.map(word => word.id),
           original: draft.lesson.id ? {
             title: draft.lesson.title, source_label: draft.lesson.source_label,
@@ -257,6 +330,7 @@ const IncludedLessons = (() => {
             members: draft.lesson.members.map(({ entry_id, position }) => ({ entry_id, position })),
           } : null,
         }) });
+      clearCoverFile(draft);
       editor = null;
       if (page === "lessons") {
         await open(lesson.id);

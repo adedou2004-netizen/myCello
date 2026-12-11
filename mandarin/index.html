@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css?v=settings-backup1">
-<link rel="stylesheet" href="./lessons.css?v=settings-backup1">
+<link rel="stylesheet" href="./lessons.css?v=lesson-covers1">
 <link rel="stylesheet" href="./palaces.css?v=pinlabels1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
@@ -220,6 +220,7 @@ const localAdminServer=["127.0.0.1","localhost"].includes(location.hostname);
 const sharedPreview=localAdminServer&&new URLSearchParams(location.search).get("sharedPreview")==="1";
 const sharedCacheKey="mandarinPublishedLessonCatalogV1";
 let sharedCatalog=null, sharedWords=new Map(), sharedMapping=null, sharedAliases={}, sharedFetch=null, sharedFetchedAt=0, sharedError="";
+let hostedCovers=null;
 let storageLoadError=null,storageBaseline=null;
 let db=load();
 const learningStore=typeof ProgressStore!=='undefined'?ProgressStore.create(indexedDB):null;
@@ -608,7 +609,7 @@ if(!sharedPreview){
 }
 function refreshSharedLessons(force=false){
   if(sharedFetch) return sharedFetch;
-  if(!force&&sharedCatalog&&Date.now()-sharedFetchedAt<5*60*1000) return Promise.resolve();
+  if(!force&&sharedCatalog&&Date.now()-sharedFetchedAt<5*60*1000) return refreshHostedCovers();
   sharedError="";
   const local=localAdminServer;
   const url=local?"/api/learner-included-lessons"+(sharedPreview?"?preview=1":""):SUPABASE_URL+"/rest/v1/rpc/get_man_published_lesson_catalog";
@@ -621,7 +622,8 @@ function refreshSharedLessons(force=false){
       sharedFetchedAt=Date.now();
       if(!sharedPreview){
         const publishedIds=new Set(sharedCatalog.map(lesson=>lesson.id));
-        const cachePayload={lessons:payload.lessons.filter(lesson=>publishedIds.has(lesson.id))};
+        const cachePayload={lessons:payload.lessons.filter(lesson=>publishedIds.has(lesson.id)).map(lesson=>
+          local?lesson:{...lesson,cover_url:null})};
         try{localStorage.setItem(sharedCacheKey,JSON.stringify({payload:cachePayload,aliases:sharedAliases,fetchedAt:sharedFetchedAt}))}
         catch{sharedError="The catalog loaded, but this browser could not save an offline copy."}
       }
@@ -632,6 +634,7 @@ function refreshSharedLessons(force=false){
   })().finally(()=>{
     sharedFetch=null;
     if(tab==="lessons"&&lessonTab==="included") renderLessons();
+    void refreshHostedCovers();
   });
   if(tab==="lessons"&&lessonTab==="included") renderLessons();
   return sharedFetch;
@@ -639,15 +642,68 @@ function refreshSharedLessons(force=false){
 function includedLessons(){
   return sharedCatalog||[];
 }
-function lessonCover(lesson){
-  if(!lesson.cover) return "";
-  try{
-    const url=new URL(lesson.cover,location.href);
-    const local=url.origin===location.origin&&url.pathname==="/api/learner-included-lesson-cover";
-    const hosted=url.origin===SUPABASE_URL&&url.pathname.startsWith("/storage/v1/object/sign/man_lesson_covers/");
-    return local||hosted?`<img class="included-lesson-cover" src="${escapeHTML(url.href)}" alt="" loading="lazy">`:"";
-  }catch{return ""}
+function refreshHostedCovers(){
+  if(localAdminServer||!sharedCatalog?.length)return;
+  if(hostedCovers?.catalog===sharedCatalog){
+    if(hostedCovers.pending)return hostedCovers.pending;
+    if(Date.now()<hostedCovers.expires)return;
+  }
+  const result={catalog:sharedCatalog,urls:new Map(),expires:0,pending:null};
+  hostedCovers=result;
+  const started=Date.now();
+  result.pending=(async()=>{
+    try{
+      const response=await fetch(SUPABASE_URL+"/functions/v1/lesson-covers",{
+        headers:{apikey:SUPABASE_KEY},cache:"no-store",signal:AbortSignal.timeout(8000),redirect:"error",
+      });
+      if(!response.ok)return;
+      const {covers}=await response.json();
+      if(!Array.isArray(covers))return;
+      const ids=new Set(result.catalog.map(lesson=>lesson.id));
+      for(const cover of covers){
+        if(!ids.has(cover?.lessonId)||typeof cover.url!=="string")continue;
+        const url=safeSharedCover(cover.url,false);
+        if(url)result.urls.set(cover.lessonId,url);
+      }
+      result.expires=started+4*60*1000;
+    }catch{}finally{
+      result.pending=null;
+      if(hostedCovers===result&&sharedCatalog===result.catalog&&result.urls.size){
+        for(const slot of $("#app").querySelectorAll("[data-included-cover]")){
+          const src=result.urls.get(slot.dataset.includedCover);
+          if(!src)continue;
+          slot.querySelector(".lesson-cover-image")?.remove();
+          slot.insertAdjacentHTML("afterbegin",coverImage(src));
+        }
+      }
+    }
+  })();
+  return result.pending;
 }
+function safeSharedCover(value,local){
+  if(!value)return "";
+  try{
+    const url=new URL(value,location.href);
+    if(local)return url.origin===location.origin&&url.pathname==="/api/learner-included-lesson-cover"?url.href:"";
+    return url.origin===SUPABASE_URL&&url.pathname.startsWith("/storage/v1/object/sign/man_lesson_covers/")&&
+      url.searchParams.get("token")?url.href:"";
+  }catch{return "";}
+}
+function personalCover(value){
+  return typeof value==="string"&&value.length<=1000000&&/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(value)?value:"";
+}
+function coverImage(src,alt=""){
+  return src?`<img class="lesson-cover-image" src="${escapeHTML(src)}" alt="${alt}" referrerpolicy="no-referrer">`:"";
+}
+function lessonCover(lesson){
+  if(!isIncludedLesson(lesson))return coverImage(personalCover(lesson.cover));
+  if(localAdminServer)return coverImage(safeSharedCover(lesson.cover,true));
+  if(hostedCovers?.catalog===sharedCatalog&&Date.now()<hostedCovers.expires)return coverImage(hostedCovers.urls.get(lesson.id));
+  return "";
+}
+$("#app").addEventListener("error",event=>{
+  if(event.target.matches?.(".lesson-cover-image"))event.target.remove();
+},true);
 function lessonProgress(lesson){
   const total=lesson.items.length;
   const enrolled=lesson.items.filter(id=>{const e=entry(id);return e&&isEnrolled(e)}).length;
@@ -660,7 +716,7 @@ function renderLessons(){
   $("#app").innerHTML=`<div class="lesson-tabs" role="group" aria-label="Lesson collection"><button id="myLessons" type="button" aria-pressed="${mine}">${screenIcon("myLessons")} My Lessons (${personal.length})</button><button id="includedLessons" type="button" aria-pressed="${!mine}">${screenIcon("includedLessons")} Included Lessons</button></div>`+
     (mine?'<button class="primary new-lesson" id="newLesson" type="button">＋ New Lesson</button>':
       `<div class="row"><button id="refreshIncludedCatalog" type="button" ${sharedFetch?"disabled":""}>Refresh included lessons</button></div><p class="lesson-note" role="status">${escapeHTML(sharedFetch?"Refreshing included lessons…":sharedError|| (sharedPreview?"Local preview includes unpublished lessons.":""))}</p>`)+
-    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button">${mine?"":lessonCover(l)}<strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?lessonActions(l,true):""}</article>`).join(""):(mine?'<p class="card">Your saved lessons will appear here.</p>':sharedCatalog&&!sharedFetch?'<p class="card">No published included lessons are available.</p>':""))+
+    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" ${mine?"":includedCoverSlot(l)} type="button">${lessonCover(l)}<span class="lesson-card-label"><strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</span></button>${mine?lessonActions(l,true):""}</article>`).join(""):(mine?'<p class="card">Your saved lessons will appear here.</p>':sharedCatalog&&!sharedFetch?'<p class="card">No published included lessons are available.</p>':""))+
     (mine?'<p class="lesson-note">ⓘ A lesson needs at least 10 words to be practised. You can save a draft and add more later.</p>':'');
   $("#myLessons").onclick=()=>{lessonTab="personal";renderLessons();$("#myLessons").focus()};
   $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();void refreshSharedLessons();$("#includedLessons").focus()};
@@ -668,25 +724,31 @@ function renderLessons(){
   else $("#refreshIncludedCatalog").onclick=()=>refreshSharedLessons(true);
   document.querySelectorAll("[data-lesson]").forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
   document.querySelectorAll("[data-add-words]").forEach(b=>b.onclick=()=>openLessonEditor(b.dataset.addWords,true));
+  document.querySelectorAll("[data-edit-cover]").forEach(b=>b.onclick=()=>openLessonEditor(b.dataset.editCover,true,true));
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteLesson(b.dataset.del));
 }
 function lessonActions(lesson, fromList=false){
   const id=escapeHTML(lesson.id);
   return `<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(lesson.title)}">⋯</summary>
     <div class="lesson-menu-actions"><button data-add-words="${id}" type="button">+ Add Words</button>
+    <button data-edit-cover="${id}" type="button">Edit Cover</button>
     ${fromList?`<button data-del="${id}" type="button">Delete</button>`:""}</div></details>`;
+}
+function includedCoverSlot(lesson){
+  return `data-included-cover="${escapeHTML(lesson.id)}"`;
 }
 let lessonEditor=null;
 function editedLesson(){
   return db.lessons.find(lesson=>lesson.id===lessonEditor?.id&&!isIncludedLesson(lesson));
 }
-function openLessonEditor(id=null,fromList=false){
+function openLessonEditor(id=null,fromList=false,focusCover=false){
   const lesson=id&&db.lessons.find(item=>item.id===id&&!isIncludedLesson(item));
   if(id&&!lesson)return;
-  lessonEditor={id:id||captureId(),existing:Boolean(lesson),fromList,rows:[],editIndex:null};
+  const originalCover=personalCover(lesson?.cover);
+  lessonEditor={id:id||captureId(),existing:Boolean(lesson),fromList,rows:[],editIndex:null,originalCover,cover:originalCover};
   tab="lesson-editor";
   lessonTab="personal";
-  $("#title").textContent=lesson?"Add Words":"New Lesson";
+  $("#title").textContent=focusCover?"Edit Lesson Cover":lesson?"Add Words":"New Lesson";
   $("#subtitle").textContent="";
   $("#pageIcon").innerHTML=screenIcon("lessons");
   for(const button of document.querySelectorAll("nav button")){
@@ -697,7 +759,12 @@ function openLessonEditor(id=null,fromList=false){
   $("#app").innerHTML=`<form id="newLessonForm" class="lesson-editor">
     <button type="button" id="backLessonEditor">← Back</button>
     <div class="card"><label for="newLessonName">Lesson title</label>
-      <input id="newLessonName" value="${escapeHTML(lesson?.title||"")}" placeholder="e.g. At the Market" ${lesson?"readonly":"required"}></div>
+      <input id="newLessonName" value="${escapeHTML(lesson?.title||"")}" placeholder="e.g. At the Market" ${lesson?"readonly":"required"}>
+      <div class="personal-cover-editor"><label for="personalCoverFile">Lesson cover (optional)</label>
+        <input id="personalCoverFile" type="file" accept="image/png,image/jpeg,image/webp">
+        <div id="personalCoverPreview"></div>
+        <button id="removePersonalCover" type="button">Remove cover</button>
+        <p id="personalCoverError" role="alert"></p></div></div>
     <section class="card">
       <h2>Add vocabulary</h2>
       <div class="lesson-tabs lesson-input-modes" role="group" aria-label="Vocabulary input">
@@ -732,6 +799,14 @@ function openLessonEditor(id=null,fromList=false){
   </form>`;
   $("#backLessonEditor").onclick=$("#newLessonCancel").onclick=closeLessonEditor;
   $("#newLessonForm").onsubmit=saveLessonEditor;
+  $("#personalCoverFile").onchange=choosePersonalCover;
+  $("#removePersonalCover").onclick=()=>{
+    lessonEditor.coverRead=null;
+    lessonEditor.cover="";
+    $("#personalCoverFile").value="";
+    $("#personalCoverError").textContent="";
+    drawPersonalCover();
+  };
   for(const button of document.querySelectorAll("[data-lesson-mode]")){
     button.onclick=()=>{
       lessonEditorMode(button.dataset.lessonMode);
@@ -749,7 +824,40 @@ function openLessonEditor(id=null,fromList=false){
   };
   $("#cancelLessonWordEdit").onclick=()=>editLessonWord(null);
   renderLessonEditorWords();
-  $("#title").focus({preventScroll:true});
+  drawPersonalCover();
+  $(focusCover?"#personalCoverFile":"#title").focus({preventScroll:true});
+}
+function drawPersonalCover(){
+  $("#personalCoverPreview").innerHTML=coverImage(lessonEditor.cover,"Lesson cover preview");
+  $("#removePersonalCover").hidden=!lessonEditor.cover&&!lessonEditor.coverRead;
+  updateLessonEditorSave();
+}
+async function choosePersonalCover(event){
+  const file=event.target.files[0];
+  if(!file)return;
+  const editor=lessonEditor, job={};
+  editor.coverRead=job;
+  $("#personalCoverError").textContent="";
+  drawPersonalCover();
+  try{
+    if(file.size>20*1024*1024)throw Error("Choose an image up to 20 MB.");
+    const cover=personalCover(await preparePalacePhoto(file));
+    if(!cover)throw Error("This cover is too large to store on this device.");
+    if(lessonEditor===editor&&editor.coverRead===job)editor.cover=cover;
+  }catch(error){
+    if(lessonEditor===editor&&editor.coverRead===job){
+      event.target.value="";
+      $("#personalCoverError").textContent=error.message;
+    }
+  }finally{
+    if(lessonEditor===editor&&editor.coverRead===job){
+      editor.coverRead=null;
+      drawPersonalCover();
+    }
+  }
+}
+function lessonCoverChanged(){
+  return lessonEditor&&lessonEditor.cover!==lessonEditor.originalCover;
 }
 function lessonEditorMode(mode){
   for(const button of document.querySelectorAll("[data-lesson-mode]"))
@@ -760,7 +868,7 @@ function lessonEditorMode(mode){
   $("#lessonInputStatus").textContent="";
 }
 function leaveLessonEditor(){
-  if(lessonEditor?.rows.length&&!confirm("Discard your unsaved lesson changes? Choose Cancel to keep editing."))return false;
+  if((lessonEditor?.rows.length||lessonCoverChanged()||lessonEditor?.coverRead)&&!confirm("Discard your unsaved lesson changes? Choose Cancel to keep editing."))return false;
   lessonEditor=null;
   return true;
 }
@@ -888,7 +996,8 @@ function updateLessonEditorSave(){
   $("#lessonEditorMinimum").hidden=total>=10;
   const saveButton=$("#saveLessonEditor");
   saveButton.textContent=lessonEditor.existing?"Save Changes":total<10?"Save Draft":"Create Lesson";
-  saveButton.disabled=lessonEditor.editIndex!==null||(lessonEditor.existing&&(!saved||!lessonEditor.rows.length));
+  saveButton.disabled=Boolean(lessonEditor.coverRead)||lessonEditor.editIndex!==null||
+    (lessonEditor.existing&&(!saved||(!lessonEditor.rows.length&&!lessonCoverChanged())));
 }
 function saveLessonEditor(event){
   event.preventDefault();
@@ -897,12 +1006,19 @@ function saveLessonEditor(event){
     const title=CaptureCore.normalize($("#newLessonName").value);
     if(!title)throw Error("Enter a lesson title.");
     const {id}=lessonEditor;
-    const {next}=planLessonEditor(lessonEditor.rows,title);
+    let {next}=planLessonEditor(lessonEditor.rows,title);
+    if(lessonCoverChanged())next={...next,lessons:next.lessons.map(lesson=>{
+      if(lesson.id!==id)return lesson;
+      const updated={...lesson};
+      if(lessonEditor.cover)updated.cover=lessonEditor.cover;
+      else delete updated.cover;
+      return updated;
+    })};
     if(next!==db){
       const lesson=next.lessons.find(item=>item.id===id);
-      lesson.draft=lesson.items.length<10;
+      if(!lessonEditor.existing||lessonEditor.rows.length)lesson.draft=lesson.items.length<10;
       captureCommit(next);
-      dictionarySubmission.wake();
+      if(lessonEditor.rows.length)dictionarySubmission.wake();
     }
     lessonEditor=null;
     openLesson(id);
@@ -930,12 +1046,14 @@ function openLesson(id){
   document.scrollingElement?.scrollTo?.(0,0);
   $("#title").textContent=l.title; $("#subtitle").textContent="";
   renderLessonDetails();
+  if(isIncludedLesson(l))void refreshHostedCovers();
 }
 function renderLessonScreen(content,practicing=false){
   const back='<button id="backLessons" type="button">← Back to Lessons</button>';
   const actions=practicing?practiceToolbar(back,"shuffleLesson","lessonPinyinPractice",lessonPracticeOrder.length,lessonPinyinPractice):
     isIncludedLesson(activeLesson)?back:`<div class="row lesson-detail-toolbar">${back}${lessonActions(activeLesson)}</div>`;
-  $("#app").innerHTML=actions+`<section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
+  const coverSlot=!practicing&&isIncludedLesson(activeLesson)?includedCoverSlot(activeLesson):"";
+  $("#app").innerHTML=actions+`<section class="card lesson-detail" ${coverSlot}>${practicing?"":lessonCover(activeLesson)}${lessonProgress(activeLesson)}</section>`+content;
   $("#backLessons").onclick=()=>select("lessons",lessonTab);
   if(!practicing)return;
   $("#lessonPinyinPractice").onclick=()=>{
@@ -983,6 +1101,7 @@ function renderLessonDetails(){
     $("#addWord").onclick=openAddWordDialog;
     $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
     $("[data-add-words]").onclick=()=>openLessonEditor(lesson.id);
+    $("[data-edit-cover]").onclick=()=>openLessonEditor(lesson.id,false,true);
   }
 }
 let addWordResults=[],addWordLocal=[],addWordRequest=0,addWordTimer=null,addWordWorker=null,addWordManualMode=false;
@@ -2126,7 +2245,7 @@ document.querySelectorAll("nav button").forEach(b=>{
   b.onclick=()=>select(b.dataset.tab);
 });
 window.addEventListener("beforeunload",event=>{
-  if(!lessonEditor?.rows.length)return;
+  if(!lessonEditor?.rows.length&&!lessonCoverChanged()&&!lessonEditor?.coverRead)return;
   event.preventDefault();
   event.returnValue=true;
 });

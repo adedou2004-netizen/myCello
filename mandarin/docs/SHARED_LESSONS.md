@@ -69,7 +69,19 @@ grant execute on function public.get_man_published_lesson_catalog()
   to anon, authenticated;
 ```
 
-The catalog leaves hosted cover URLs empty until an approved server-side cover signer can issue short-lived URLs for objects attached to published lessons. The cover bucket stays private. The migration makes no changes to Storage policies.
+## Lesson covers
+
+- **My Lessons.** Choose an optional PNG, JPEG, or WebP when creating a lesson, or open **Edit Cover** from its menu. Saving attaches, replaces, or removes the image in the learner's browser snapshot and version 1 JSON backup. The app validates and sizes the image for local storage. Covers appear on the list and lesson detail. A cover-only edit retains the lesson ID, vocabulary, and practice history.
+- **Included Lessons.** Choose, replace, or remove a cover from the connected Admin editor. The Admin sends the image with the lesson edit. The server validates the request, uploads to the private `man_lesson_covers` bucket with a unique path, and uses the existing atomic lesson save RPC for the cover reference and ordered vocabulary. Replacement and removal preserve previously stored assets. Local learner preview keeps its existing explicit loopback gate.
+- **Save failures.** A confirmed database rejection deletes only the new object for that attempt via the Storage API. A missing response can hide a successful commit, so the server looks up the saved reference. If it still cannot confirm the outcome, or cannot confirm cleanup, Admin shows the exact private object path. Before removing a retained object, let the interrupted request settle, confirm that no lesson references the path, and obtain approval for that specific deletion. [Supabase Storage deletion](https://supabase.com/docs/guides/storage/management/delete-objects)
+- **Hosted learner.** The published catalog still returns `cover_url: null`. The client calls `lesson-covers` separately with the project's browser key. The signer accepts the configured learner origins and signs only valid paths read from currently published lessons. It accepts no object paths from callers. URLs expire after five minutes and stay in memory. Missing images and signer failures leave the catalog and practice usable. The cover access matches the catalog's existing anonymous published-read policy.
+
+### Production approval for hosted covers
+
+1. Approve deploying the `lesson-covers` Edge Function with its production learner origin allowlist and project-managed keys. Verify the browser's publishable key and CORS preflight against the function's gateway configuration. Any gateway adjustment applies only to `lesson-covers`. [Supabase authorization headers](https://supabase.com/docs/guides/functions/auth-headers)
+2. Approve publishing the learner Pages build with hosted dictionary processing disabled. Verify the cover on the published learner and confirm that missing images leave lessons usable, draft or future lessons receive no signed cover, and the bucket stays private. Use existing approved cover data or obtain separate approval for a production test upload.
+
+The existing lesson path column, save RPC, and private bucket support this feature. This change requires no database migration or Storage policy change.
 
 ## Future development task
 

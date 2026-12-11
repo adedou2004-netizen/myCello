@@ -439,4 +439,13 @@ button.primary.review-start:disabled { background: #e9edf2; color: #475569; bord
 .lesson-pending-words li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }
 .lesson-pending-actions { display: flex; gap: 4px; }
 .lesson-pending-actions button { min-height: 44px; padding: 4px 8px; color: var(--mandarin-navy); }
-.included-lesson-cover { display: block; width: 100%; max-height: 132px; object-fit: cover; border-radius: 8px; }
+.lesson-card-label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; overflow-wrap: anywhere; }
+.lesson-card-label .lesson-progress span { white-space: normal; }
+.lesson-note[role="status"]:empty { display: none; }
+.lesson-cover-image { display: block; width: 100%; max-height: 132px; object-fit: cover; border-radius: 8px; }
+.lesson-open:has(> .lesson-cover-image) { grid-template-columns: minmax(0, min(30%, 104px)) minmax(0, 1fr); align-items: center; gap: 8px; }
+.lesson-open > .lesson-cover-image { aspect-ratio: 4 / 3; }
+.lesson-detail > .lesson-cover-image { margin-bottom: 8px; }
+.personal-cover-editor { margin-top: 12px; }
+.personal-cover-editor input { max-width: 100%; }
+.personal-cover-editor .lesson-cover-image { width: min(100%, 180px); margin: 8px 0; }
