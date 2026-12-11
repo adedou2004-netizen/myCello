@@ -1,0 +1,1414 @@
+-- myCello Mandarin | Production snapshot after the legacy TRUNCATE correction
+-- Verified 2026-12-10 (America/Toronto) | Supabase dbqrenlvinqheyjppxby | PostgreSQL 17.4
+-- Source baseline 64270cdedc5dfd6b89d17cdb14a00fbe6d60b0ae plus uncommitted working tree.
+-- Applied and verified migration 20261210131253_revoke_legacy_mandarin_truncate.
+-- Documentation only. The DDL transcription is entirely commented. Use versioned migrations for changes
+-- and a separately verified backup for restoration. No user rows, object bodies, secrets, bucket
+-- configuration, shared-service DDL, role definitions, or default privilege definitions are included.
+-- Shared dependencies: existing public schema and roles anon, authenticated, service_role and postgres,
+-- auth.users(id), auth.uid(), and PostgreSQL built-ins including gen_random_uuid(). The public
+-- namespace was visible in catalog deparsing. Same-schema references printed bare by PostgreSQL are public.
+-- RLS policies on storage.objects, shared account triggers/functions, and ACL exceptions are in schema.md.
+-- Grants below describe current ACLs and do not reset grants a target could inherit. No application
+-- trigger, sequence or identity columns were found on these 14 tables. Routines are definitions only.
+-- The recorded lesson save routine contains membership replacement logic inside its commented body.
+--
+--
+-- CREATE TABLE public.man_entries (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid DEFAULT auth.uid() NOT NULL,
+--   hanzi text NOT NULL,
+--   traditional_hanzi text,
+--   pinyin text,
+--   meaning_en text NOT NULL,
+--   entry_type text NOT NULL,
+--   part_of_speech text[],
+--   hsk_level smallint,
+--   sound_clue text,
+--   audio_path text,
+--   usage_note_en text,
+--   admin_notes text,
+--   verification_status text DEFAULT 'unverified'::text NOT NULL,
+--   verified_at timestamp with time zone,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.man_entry_components (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   entry_id uuid NOT NULL,
+--   component_entry_id uuid NOT NULL,
+--   position integer NOT NULL,
+--   role text,
+--   explanation_en text,
+--   verification_status text DEFAULT 'needs_review'::text NOT NULL,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.man_entry_research (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   entry_id uuid NOT NULL,
+--   verified_origin_en text,
+--   sources jsonb DEFAULT '[]'::jsonb NOT NULL,
+--   imported_research jsonb,
+--   verification_status text DEFAULT 'unverified'::text NOT NULL,
+--   verified_at timestamp with time zone,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.man_included_lesson_words (
+--   lesson_id uuid NOT NULL,
+--   entry_id uuid NOT NULL,
+--   position integer NOT NULL
+-- );
+--
+-- CREATE TABLE public.man_included_lessons (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   title text NOT NULL,
+--   source_label text,
+--   sort_order integer DEFAULT 0 NOT NULL,
+--   published_at timestamp with time zone,
+--   lesson_cover_image_path text
+-- );
+--
+-- CREATE TABLE public.man_vocabulary_submissions (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   owner_id uuid NOT NULL,
+--   submission_key text NOT NULL,
+--   original_vocabulary jsonb NOT NULL,
+--   proposed_vocabulary jsonb NOT NULL,
+--   status text DEFAULT 'pending'::text NOT NULL,
+--   verification jsonb DEFAULT '{}'::jsonb NOT NULL,
+--   linguistic_evidence jsonb DEFAULT '{}'::jsonb NOT NULL,
+--   central_entry_id uuid,
+--   submitted_at timestamp with time zone DEFAULT now() NOT NULL,
+--   reviewed_by uuid,
+--   reviewed_at timestamp with time zone,
+--   resolved_by uuid,
+--   resolved_at timestamp with time zone,
+--   corrected_at timestamp with time zone,
+--   decision_note text,
+--   resolution jsonb DEFAULT '{}'::jsonb NOT NULL,
+--   review_history jsonb DEFAULT '[]'::jsonb NOT NULL,
+--   revision integer DEFAULT 1 NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_character_examples (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   character text NOT NULL,
+--   simplified text NOT NULL,
+--   pinyin text,
+--   sound_clue text,
+--   meaning_en text NOT NULL,
+--   meaning_fr text,
+--   position integer DEFAULT 1 NOT NULL,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_entries (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid NOT NULL,
+--   entry_type text NOT NULL,
+--   simplified text NOT NULL,
+--   traditional text,
+--   pinyin text,
+--   sound_clue text,
+--   meaning_en text NOT NULL,
+--   meaning_fr text,
+--   radical text,
+--   components text,
+--   phonetic_component text,
+--   stroke_count integer,
+--   independent_use text,
+--   notes text,
+--   source text,
+--   tags text[] DEFAULT '{}'::text[] NOT NULL,
+--   character_image_path text,
+--   meaning_image_path text,
+--   mnemonic_image_path text,
+--   audio_path text,
+--   stroke_source text DEFAULT 'hanzi_writer'::text NOT NULL,
+--   first_learned_at timestamp with time zone DEFAULT now() NOT NULL,
+--   last_used_at timestamp with time zone,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_entry_links (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid NOT NULL,
+--   parent_entry_id uuid NOT NULL,
+--   child_entry_id uuid NOT NULL,
+--   relationship text NOT NULL,
+--   position integer,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_exposures (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid NOT NULL,
+--   entry_id uuid NOT NULL,
+--   exposure_type text NOT NULL,
+--   context_note text,
+--   used_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_review_events (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid NOT NULL,
+--   entry_id uuid NOT NULL,
+--   skill_type text NOT NULL,
+--   result text NOT NULL,
+--   response_ms integer,
+--   hint_used boolean DEFAULT false NOT NULL,
+--   reviewed_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.mandarin_review_states (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   user_id uuid NOT NULL,
+--   entry_id uuid NOT NULL,
+--   skill_type text NOT NULL,
+--   strength numeric(5,2) DEFAULT 0 NOT NULL,
+--   interval_days integer DEFAULT 0 NOT NULL,
+--   correct_streak integer DEFAULT 0 NOT NULL,
+--   last_result text,
+--   last_response_ms integer,
+--   last_reviewed_at timestamp with time zone,
+--   next_review_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.memory_palace_cards (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   subject_type text NOT NULL,
+--   subject_text text NOT NULL,
+--   storage_path text NOT NULL,
+--   title text,
+--   note text,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- CREATE TABLE public.vocabulary_cards (
+--   id uuid DEFAULT gen_random_uuid() NOT NULL,
+--   entry_id uuid,
+--   subject_type text NOT NULL,
+--   subject_text text NOT NULL,
+--   pinyin text,
+--   sense text,
+--   storage_bucket text,
+--   vocabulary_card_path text NOT NULL,
+--   title text,
+--   note text,
+--   review_status text DEFAULT 'pending'::text NOT NULL,
+--   is_shared boolean DEFAULT false NOT NULL,
+--   legacy_card_id uuid,
+--   created_at timestamp with time zone DEFAULT now() NOT NULL,
+--   updated_at timestamp with time zone DEFAULT now() NOT NULL
+-- );
+--
+-- -- public.man_entries
+-- ALTER TABLE public.man_entries OWNER TO postgres;
+--
+-- ALTER TABLE public.man_entries ADD CONSTRAINT man_entries_entry_type_check CHECK ((entry_type = ANY (ARRAY['character'::text, 'expression'::text, 'radical'::text, 'sentence'::text])));
+--
+-- ALTER TABLE public.man_entries ADD CONSTRAINT man_entries_hsk_level_check CHECK (((hsk_level IS NULL) OR (hsk_level > 0)));
+--
+-- ALTER TABLE public.man_entries ADD CONSTRAINT man_entries_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.man_entries ADD CONSTRAINT man_entries_verification_status_check CHECK ((verification_status = ANY (ARRAY['unverified'::text, 'needs_review'::text, 'verified'::text])));
+--
+-- ALTER TABLE public.man_entries ADD CONSTRAINT man_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX man_entries_user_hanzi_idx ON public.man_entries USING btree (user_id, hanzi);
+--
+-- CREATE INDEX man_entries_user_pinyin_idx ON public.man_entries USING btree (user_id, pinyin);
+--
+-- CREATE INDEX man_entries_user_type_idx ON public.man_entries USING btree (user_id, entry_type);
+--
+-- ALTER TABLE public.man_entries ENABLE ROW LEVEL SECURITY;
+--
+-- COMMENT ON COLUMN public.man_entries.user_id IS 'Preserved owner access control. Shared publication requires a separate explicit publishing design.';
+--
+-- COMMENT ON COLUMN public.man_entries.entry_type IS 'Target values: character, expression, radical. The existing 16 sentence records retain sentence temporarily pending explicit classification review.';
+--
+-- GRANT DELETE ON TABLE public.man_entries TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.man_entries TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.man_entries TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.man_entries TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.man_entries TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_entries TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entries TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_entries TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_entries TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_entries TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entries TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_entries TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_entries TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_entries TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entries TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_entries TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_entries TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_entries TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entries TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_entries TO service_role;
+--
+-- CREATE POLICY man_entries_delete_own ON public.man_entries AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY man_entries_insert_own ON public.man_entries AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY man_entries_select_own ON public.man_entries AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY man_entries_update_own ON public.man_entries AS PERMISSIVE FOR UPDATE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.man_entry_components
+-- ALTER TABLE public.man_entry_components OWNER TO postgres;
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_entry_id_position_key UNIQUE (entry_id, "position");
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_position_check CHECK (("position" >= 1));
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_role_check CHECK ((role = ANY (ARRAY['semantic'::text, 'phonetic'::text, 'both'::text, 'visual_mnemonic'::text])));
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_verification_status_check CHECK ((verification_status = ANY (ARRAY['unverified'::text, 'needs_review'::text, 'verified'::text])));
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_component_entry_id_fkey FOREIGN KEY (component_entry_id) REFERENCES public.man_entries(id);
+--
+-- ALTER TABLE public.man_entry_components ADD CONSTRAINT man_entry_components_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.man_entries(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX man_entry_components_component_idx ON public.man_entry_components USING btree (component_entry_id);
+--
+-- ALTER TABLE public.man_entry_components ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.man_entry_components TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.man_entry_components TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.man_entry_components TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_components TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_components TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entry_components TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_components TO service_role;
+--
+-- CREATE POLICY man_entry_components_owner ON public.man_entry_components AS PERMISSIVE FOR ALL TO authenticated USING ((EXISTS ( SELECT 1
+--    FROM man_entries e
+--   WHERE ((e.id = man_entry_components.entry_id) AND (e.user_id = ( SELECT auth.uid() AS uid)))))) WITH CHECK (((EXISTS ( SELECT 1
+--    FROM man_entries e
+--   WHERE ((e.id = man_entry_components.entry_id) AND (e.user_id = ( SELECT auth.uid() AS uid))))) AND (EXISTS ( SELECT 1
+--    FROM man_entries c
+--   WHERE ((c.id = man_entry_components.component_entry_id) AND (c.user_id = ( SELECT auth.uid() AS uid)))))));
+--
+-- -- public.man_entry_research
+-- ALTER TABLE public.man_entry_research OWNER TO postgres;
+--
+-- ALTER TABLE public.man_entry_research ADD CONSTRAINT man_entry_research_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.man_entry_research ADD CONSTRAINT man_entry_research_sources_check CHECK ((jsonb_typeof(sources) = 'array'::text));
+--
+-- ALTER TABLE public.man_entry_research ADD CONSTRAINT man_entry_research_verification_status_check CHECK ((verification_status = ANY (ARRAY['unverified'::text, 'needs_review'::text, 'verified'::text])));
+--
+-- ALTER TABLE public.man_entry_research ADD CONSTRAINT man_entry_research_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.man_entries(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX man_entry_research_entry_idx ON public.man_entry_research USING btree (entry_id);
+--
+-- ALTER TABLE public.man_entry_research ENABLE ROW LEVEL SECURITY;
+--
+-- COMMENT ON COLUMN public.man_entry_research.imported_research IS 'Unverified legacy text retained for reconciliation. Not approved etymology. Unresolved component tokens stay here and in the immutable archive.';
+--
+-- GRANT DELETE ON TABLE public.man_entry_research TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.man_entry_research TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.man_entry_research TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_research TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_research TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_entry_research TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_entry_research TO service_role;
+--
+-- CREATE POLICY man_entry_research_owner ON public.man_entry_research AS PERMISSIVE FOR ALL TO authenticated USING ((EXISTS ( SELECT 1
+--    FROM man_entries e
+--   WHERE ((e.id = man_entry_research.entry_id) AND (e.user_id = ( SELECT auth.uid() AS uid)))))) WITH CHECK ((EXISTS ( SELECT 1
+--    FROM man_entries e
+--   WHERE ((e.id = man_entry_research.entry_id) AND (e.user_id = ( SELECT auth.uid() AS uid))))));
+--
+-- -- public.man_included_lesson_words
+-- ALTER TABLE public.man_included_lesson_words OWNER TO postgres;
+--
+-- ALTER TABLE public.man_included_lesson_words ADD CONSTRAINT man_included_lesson_words_lesson_id_position_key UNIQUE (lesson_id, "position");
+--
+-- ALTER TABLE public.man_included_lesson_words ADD CONSTRAINT man_included_lesson_words_pkey PRIMARY KEY (lesson_id, entry_id);
+--
+-- ALTER TABLE public.man_included_lesson_words ADD CONSTRAINT man_included_lesson_words_position_check CHECK (("position" > 0));
+--
+-- ALTER TABLE public.man_included_lesson_words ADD CONSTRAINT man_included_lesson_words_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.man_entries(id) ON DELETE RESTRICT;
+--
+-- ALTER TABLE public.man_included_lesson_words ADD CONSTRAINT man_included_lesson_words_lesson_id_fkey FOREIGN KEY (lesson_id) REFERENCES public.man_included_lessons(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX man_included_lesson_words_entry_id_idx ON public.man_included_lesson_words USING btree (entry_id);
+--
+-- ALTER TABLE public.man_included_lesson_words ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_included_lesson_words TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_included_lesson_words TO service_role;
+--
+-- -- public.man_included_lessons
+-- ALTER TABLE public.man_included_lessons OWNER TO postgres;
+--
+-- ALTER TABLE public.man_included_lessons ADD CONSTRAINT man_included_lessons_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.man_included_lessons ADD CONSTRAINT man_included_lessons_title_check CHECK ((btrim(title) <> ''::text));
+--
+-- ALTER TABLE public.man_included_lessons ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_included_lessons TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_included_lessons TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_included_lessons TO service_role;
+--
+-- -- public.man_vocabulary_submissions
+-- ALTER TABLE public.man_vocabulary_submissions OWNER TO postgres;
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_check CHECK (((status = ANY (ARRAY['approved'::text, 'merged'::text])) = (central_entry_id IS NOT NULL)));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_check1 CHECK (((status = ANY (ARRAY['approved'::text, 'merged'::text, 'rejected'::text])) = ((resolved_by IS NOT NULL) AND (resolved_at IS NOT NULL))));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_check2 CHECK (((corrected_at IS NULL) OR (status = 'approved'::text)));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_original_vocabulary_check CHECK ((jsonb_typeof(original_vocabulary) = 'object'::text));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_owner_id_submission_key_key UNIQUE (owner_id, submission_key);
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_proposed_vocabulary_check CHECK ((jsonb_typeof(proposed_vocabulary) = 'object'::text));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_resolution_check CHECK ((jsonb_typeof(resolution) = 'object'::text));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_review_history_check CHECK ((jsonb_typeof(review_history) = 'array'::text));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_revision_check CHECK ((revision > 0));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'ready'::text, 'attention'::text, 'approved'::text, 'merged'::text, 'rejected'::text])));
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_central_entry_id_fkey FOREIGN KEY (central_entry_id) REFERENCES public.man_entries(id) ON DELETE RESTRICT;
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES auth.users(id) ON DELETE RESTRICT;
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
+--
+-- ALTER TABLE public.man_vocabulary_submissions ADD CONSTRAINT man_vocabulary_submissions_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES auth.users(id) ON DELETE RESTRICT;
+--
+-- CREATE INDEX man_vocabulary_submissions_status_date_idx ON public.man_vocabulary_submissions USING btree (status, submitted_at DESC);
+--
+-- ALTER TABLE public.man_vocabulary_submissions ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT INSERT ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT SELECT ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.man_vocabulary_submissions TO postgres;
+--
+-- GRANT DELETE ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT INSERT ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT SELECT ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.man_vocabulary_submissions TO service_role;
+--
+-- -- public.mandarin_character_examples
+-- ALTER TABLE public.mandarin_character_examples OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_character_examples ADD CONSTRAINT mandarin_character_examples_character_simplified_key UNIQUE ("character", simplified);
+--
+-- ALTER TABLE public.mandarin_character_examples ADD CONSTRAINT mandarin_character_examples_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_character_examples ADD CONSTRAINT mandarin_character_examples_position_check CHECK (("position" > 0));
+--
+-- ALTER TABLE public.mandarin_character_examples ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT INSERT ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT SELECT ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_character_examples TO anon;
+--
+-- GRANT DELETE ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_character_examples TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_character_examples TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_character_examples TO service_role;
+--
+-- CREATE POLICY mandarin_character_examples_public_read ON public.mandarin_character_examples AS PERMISSIVE FOR SELECT TO anon, authenticated USING (true);
+--
+-- -- public.mandarin_entries
+-- ALTER TABLE public.mandarin_entries OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_entries ADD CONSTRAINT mandarin_entries_entry_type_check CHECK ((entry_type = ANY (ARRAY['character'::text, 'word'::text, 'sentence'::text, 'expression'::text])));
+--
+-- ALTER TABLE public.mandarin_entries ADD CONSTRAINT mandarin_entries_independent_use_check CHECK (((independent_use IS NULL) OR (independent_use = ANY (ARRAY['yes'::text, 'sometimes'::text, 'component_only'::text]))));
+--
+-- ALTER TABLE public.mandarin_entries ADD CONSTRAINT mandarin_entries_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_entries ADD CONSTRAINT mandarin_entries_stroke_count_check CHECK (((stroke_count IS NULL) OR (stroke_count >= 0)));
+--
+-- ALTER TABLE public.mandarin_entries ADD CONSTRAINT mandarin_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX mandarin_entries_user_pinyin_idx ON public.mandarin_entries USING btree (user_id, pinyin);
+--
+-- CREATE INDEX mandarin_entries_user_type_idx ON public.mandarin_entries USING btree (user_id, entry_type);
+--
+-- ALTER TABLE public.mandarin_entries ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entries TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entries TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_entries TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entries TO service_role;
+--
+-- CREATE POLICY mandarin_entries_delete_own ON public.mandarin_entries AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_entries_insert_own ON public.mandarin_entries AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_entries_select_own ON public.mandarin_entries AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_entries_update_own ON public.mandarin_entries AS PERMISSIVE FOR UPDATE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.mandarin_entry_links
+-- ALTER TABLE public.mandarin_entry_links OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_parent_entry_id_child_entry_id_relatio_key UNIQUE (parent_entry_id, child_entry_id, relationship);
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_relationship_check CHECK ((relationship = ANY (ARRAY['contains'::text, 'example_of'::text, 'component_of'::text, 'related'::text])));
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_child_entry_id_fkey FOREIGN KEY (child_entry_id) REFERENCES public.mandarin_entries(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_parent_entry_id_fkey FOREIGN KEY (parent_entry_id) REFERENCES public.mandarin_entries(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_entry_links ADD CONSTRAINT mandarin_entry_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_entry_links ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entry_links TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entry_links TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_entry_links TO service_role;
+--
+-- CREATE POLICY mandarin_links_delete_own ON public.mandarin_entry_links AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_links_insert_own ON public.mandarin_entry_links AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_links_select_own ON public.mandarin_entry_links AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_links_update_own ON public.mandarin_entry_links AS PERMISSIVE FOR UPDATE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.mandarin_exposures
+-- ALTER TABLE public.mandarin_exposures OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_exposures ADD CONSTRAINT mandarin_exposures_exposure_type_check CHECK ((exposure_type = ANY (ARRAY['lesson'::text, 'conversation'::text, 'reading'::text, 'writing'::text, 'listening'::text, 'sentence'::text, 'other'::text])));
+--
+-- ALTER TABLE public.mandarin_exposures ADD CONSTRAINT mandarin_exposures_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_exposures ADD CONSTRAINT mandarin_exposures_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.mandarin_entries(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_exposures ADD CONSTRAINT mandarin_exposures_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX mandarin_exposures_entry_idx ON public.mandarin_exposures USING btree (entry_id, used_at DESC);
+--
+-- ALTER TABLE public.mandarin_exposures ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_exposures TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_exposures TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_exposures TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_exposures TO service_role;
+--
+-- CREATE POLICY mandarin_exposures_delete_own ON public.mandarin_exposures AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_exposures_insert_own ON public.mandarin_exposures AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_exposures_select_own ON public.mandarin_exposures AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_exposures_update_own ON public.mandarin_exposures AS PERMISSIVE FOR UPDATE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.mandarin_review_events
+-- ALTER TABLE public.mandarin_review_events OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_review_events ADD CONSTRAINT mandarin_review_events_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_review_events ADD CONSTRAINT mandarin_review_events_response_ms_check CHECK (((response_ms IS NULL) OR (response_ms >= 0)));
+--
+-- ALTER TABLE public.mandarin_review_events ADD CONSTRAINT mandarin_review_events_result_check CHECK ((result = ANY (ARRAY['fast_independent'::text, 'slow_independent'::text, 'self_corrected'::text, 'hinted'::text, 'recognized_not_read'::text, 'read_not_understood'::text, 'incorrect'::text])));
+--
+-- ALTER TABLE public.mandarin_review_events ADD CONSTRAINT mandarin_review_events_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.mandarin_entries(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_review_events ADD CONSTRAINT mandarin_review_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX mandarin_review_events_entry_idx ON public.mandarin_review_events USING btree (entry_id, reviewed_at DESC);
+--
+-- ALTER TABLE public.mandarin_review_events ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_events TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_events TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_review_events TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_events TO service_role;
+--
+-- CREATE POLICY mandarin_events_delete_own ON public.mandarin_review_events AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_events_insert_own ON public.mandarin_review_events AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_events_select_own ON public.mandarin_review_events AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.mandarin_review_states
+-- ALTER TABLE public.mandarin_review_states OWNER TO postgres;
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_correct_streak_check CHECK ((correct_streak >= 0));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_entry_id_skill_type_key UNIQUE (entry_id, skill_type);
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_interval_days_check CHECK ((interval_days >= 0));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_last_response_ms_check CHECK (((last_response_ms IS NULL) OR (last_response_ms >= 0)));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_last_result_check CHECK (((last_result IS NULL) OR (last_result = ANY (ARRAY['fast_independent'::text, 'slow_independent'::text, 'self_corrected'::text, 'hinted'::text, 'recognized_not_read'::text, 'read_not_understood'::text, 'incorrect'::text]))));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_skill_type_check CHECK ((skill_type = ANY (ARRAY['character_to_meaning'::text, 'character_to_pronunciation'::text, 'character_to_pinyin'::text, 'pinyin_to_character'::text, 'sound_to_character'::text, 'meaning_to_character'::text, 'picture_to_character'::text, 'character_to_picture'::text, 'write_character'::text, 'sentence_reading'::text, 'sentence_use'::text])));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_strength_check CHECK (((strength >= (0)::numeric) AND (strength <= (100)::numeric)));
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.mandarin_entries(id) ON DELETE CASCADE;
+--
+-- ALTER TABLE public.mandarin_review_states ADD CONSTRAINT mandarin_review_states_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+--
+-- CREATE INDEX mandarin_review_states_due_idx ON public.mandarin_review_states USING btree (user_id, next_review_at);
+--
+-- ALTER TABLE public.mandarin_review_states ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_states TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_states TO postgres;
+--
+-- GRANT DELETE ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT INSERT ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT SELECT ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.mandarin_review_states TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.mandarin_review_states TO service_role;
+--
+-- CREATE POLICY mandarin_states_delete_own ON public.mandarin_review_states AS PERMISSIVE FOR DELETE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_states_insert_own ON public.mandarin_review_states AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_states_select_own ON public.mandarin_review_states AS PERMISSIVE FOR SELECT TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- CREATE POLICY mandarin_states_update_own ON public.mandarin_review_states AS PERMISSIVE FOR UPDATE TO authenticated USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+--
+-- -- public.memory_palace_cards
+-- ALTER TABLE public.memory_palace_cards OWNER TO postgres;
+--
+-- ALTER TABLE public.memory_palace_cards ADD CONSTRAINT memory_palace_cards_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.memory_palace_cards ADD CONSTRAINT memory_palace_cards_subject_type_check CHECK ((subject_type = ANY (ARRAY['character'::text, 'expression'::text])));
+--
+-- ALTER TABLE public.memory_palace_cards ADD CONSTRAINT memory_palace_cards_subject_type_subject_text_key UNIQUE (subject_type, subject_text);
+--
+-- ALTER TABLE public.memory_palace_cards ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT DELETE ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT INSERT ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT MAINTAIN ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT REFERENCES ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT SELECT ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT TRIGGER ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT UPDATE ON TABLE public.memory_palace_cards TO anon;
+--
+-- GRANT DELETE ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT INSERT ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT MAINTAIN ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT REFERENCES ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT SELECT ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT TRIGGER ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT UPDATE ON TABLE public.memory_palace_cards TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT INSERT ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT SELECT ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.memory_palace_cards TO postgres;
+--
+-- GRANT DELETE ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT INSERT ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT SELECT ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.memory_palace_cards TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.memory_palace_cards TO service_role;
+--
+-- CREATE POLICY "Memory palace cards are readable" ON public.memory_palace_cards AS PERMISSIVE FOR SELECT TO anon, authenticated USING (true);
+--
+-- -- public.vocabulary_cards
+-- ALTER TABLE public.vocabulary_cards OWNER TO postgres;
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_check CHECK (((NOT is_shared) OR (review_status = 'approved'::text)));
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_check1 CHECK (
+-- CASE
+--     WHEN (storage_bucket IS NULL) THEN (vocabulary_card_path ~~ 'https://%'::text)
+--     ELSE ((length(btrim(storage_bucket)) > 0) AND (vocabulary_card_path !~ '(^/|://|(^|/)\.\.?(/|$))'::text))
+-- END);
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_legacy_card_id_key UNIQUE (legacy_card_id);
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_pkey PRIMARY KEY (id);
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_review_status_check CHECK ((review_status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])));
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_subject_text_check CHECK ((btrim(subject_text) <> ''::text));
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_vocabulary_card_path_check CHECK ((btrim(vocabulary_card_path) <> ''::text));
+--
+-- ALTER TABLE public.vocabulary_cards ADD CONSTRAINT vocabulary_cards_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.man_entries(id) ON DELETE SET NULL;
+--
+-- CREATE UNIQUE INDEX vocabulary_cards_entry_image_idx ON public.vocabulary_cards USING btree (entry_id, storage_bucket, vocabulary_card_path) NULLS NOT DISTINCT WHERE (entry_id IS NOT NULL);
+--
+-- ALTER TABLE public.vocabulary_cards ENABLE ROW LEVEL SECURITY;
+--
+-- GRANT SELECT ON TABLE public.vocabulary_cards TO authenticated;
+--
+-- GRANT DELETE ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT INSERT ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT MAINTAIN ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT REFERENCES ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT SELECT ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT TRIGGER ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT TRUNCATE ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT UPDATE ON TABLE public.vocabulary_cards TO postgres;
+--
+-- GRANT DELETE ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT INSERT ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT MAINTAIN ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT REFERENCES ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT SELECT ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT TRIGGER ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT TRUNCATE ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT UPDATE ON TABLE public.vocabulary_cards TO service_role;
+--
+-- GRANT SELECT (id) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (subject_type) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (subject_text) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (pinyin) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (sense) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (storage_bucket) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (vocabulary_card_path) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (title) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (note) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (review_status) ON TABLE public.vocabulary_cards TO anon;
+--
+-- GRANT SELECT (is_shared) ON TABLE public.vocabulary_cards TO anon;
+--
+-- CREATE POLICY vocabulary_cards_read_own ON public.vocabulary_cards AS PERMISSIVE FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+--    FROM man_entries e
+--   WHERE ((e.id = vocabulary_cards.entry_id) AND (e.user_id = ( SELECT auth.uid() AS uid))))));
+--
+-- CREATE POLICY vocabulary_cards_read_shared ON public.vocabulary_cards AS PERMISSIVE FOR SELECT TO anon, authenticated USING ((is_shared AND (review_status = 'approved'::text)));
+--
+-- -- public.get_man_published_lesson_catalog() | Owner postgres | Effective explicit ACL postgres=X/postgres, service_role=X/postgres, anon=X/postgres, authenticated=X/postgres
+-- CREATE OR REPLACE FUNCTION public.get_man_published_lesson_catalog()
+--  RETURNS jsonb
+--  LANGUAGE sql
+--  STABLE SECURITY DEFINER
+--  SET search_path TO ''
+-- AS $function$
+--   select jsonb_build_object('lessons', coalesce(jsonb_agg(
+--     jsonb_build_object(
+--       'id', l.id, 'title', l.title, 'source_label', l.source_label,
+--       'sort_order', l.sort_order, 'published_at', l.published_at,
+--       'cover_url', null,
+--       'members', coalesce((
+--         select jsonb_agg(jsonb_build_object(
+--           'entry_id', m.entry_id, 'position', m.position,
+--           'word', jsonb_build_object(
+--             'id', e.id, 'hanzi', e.hanzi, 'traditional_hanzi', e.traditional_hanzi,
+--             'pinyin', e.pinyin, 'meaning_en', e.meaning_en, 'entry_type', e.entry_type,
+--             'sound_clue', e.sound_clue, 'audio_path', e.audio_path
+--           )
+--         ) order by m.position)
+--         from public.man_included_lesson_words m
+--         join public.man_entries e on e.id = m.entry_id
+--         where m.lesson_id = l.id
+--       ), '[]'::jsonb)
+--     ) order by l.sort_order, l.title, l.id
+--   ), '[]'::jsonb))
+--   from public.man_included_lessons l
+--   where l.published_at <= now();
+-- $function$;
+--
+-- -- public.review_man_vocabulary_submission(p_id uuid, p_revision integer, p_admin_id uuid, p_action text, p_draft jsonb, p_word jsonb, p_verification jsonb, p_linguistic_evidence jsonb, p_expected jsonb, p_target_id uuid, p_note text, p_resolution jsonb) | Owner postgres | Effective explicit ACL postgres=X/postgres, service_role=X/postgres
+-- CREATE OR REPLACE FUNCTION public.review_man_vocabulary_submission(p_id uuid, p_revision integer, p_admin_id uuid, p_action text, p_draft jsonb, p_word jsonb, p_verification jsonb, p_linguistic_evidence jsonb, p_expected jsonb, p_target_id uuid, p_note text, p_resolution jsonb)
+--  RETURNS jsonb
+--  LANGUAGE plpgsql
+--  SET search_path TO ''
+-- AS $function$
+-- declare
+--   submission public.man_vocabulary_submissions;
+--   desired_status text;
+--   linked_id uuid;
+--   current_candidates jsonb;
+--   word_hanzi text := p_word ->> 'hanzi';
+--   word_traditional text := p_word ->> 'traditional_hanzi';
+--   decision_time timestamptz := clock_timestamp();
+-- begin
+--   select * into submission from public.man_vocabulary_submissions where id = p_id for update;
+--   if not found or p_admin_id is distinct from submission.owner_id then
+--     raise exception 'Vocabulary submission is unavailable for this administrator' using errcode = '42501';
+--   end if;
+--
+--   desired_status := case p_action
+--     when 'verify' then case when p_verification -> 'valid' is distinct from 'true'::jsonb then 'attention'
+--       when p_linguistic_evidence -> 'confirmed' = 'true'::jsonb then 'ready' else 'pending' end
+--     when 'approve' then 'approved' when 'correct' then 'approved'
+--     when 'merge' then 'merged' when 'reject' then 'rejected' end;
+--   if desired_status is null then raise exception 'Invalid review action' using errcode = '22023'; end if;
+--   if submission.status in ('approved', 'merged', 'rejected') and submission.status = desired_status
+--     and (desired_status <> 'approved' or (submission.corrected_at is not null) = (p_action = 'correct'))
+--     and (desired_status <> 'merged' or submission.central_entry_id = p_target_id) then
+--     return to_jsonb(submission);
+--   end if;
+--   if submission.revision is distinct from p_revision or submission.status in ('approved', 'merged', 'rejected') then
+--     raise exception 'Submission changed. Reload it before recording a decision.' using errcode = '40001';
+--   end if;
+--
+--   if desired_status in ('approved', 'merged') then
+--     if p_linguistic_evidence -> 'confirmed' is distinct from 'true'::jsonb then
+--       raise exception 'Linguistic verification must be confirmed' using errcode = '22023';
+--     end if;
+--     -- Server validation uses the shared tone-aware matcher. Recheck its snapshot while serializing publication.
+--     perform pg_advisory_xact_lock(173216240, 1);
+--     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'hanzi', hanzi, 'traditional_hanzi', traditional_hanzi,
+--       'pinyin', pinyin, 'meaning_en', meaning_en, 'entry_type', entry_type) order by id), '[]'::jsonb)
+--     into current_candidates from public.man_entries
+--     where user_id = submission.owner_id and (normalize(btrim(hanzi)) in (word_hanzi, word_traditional)
+--       or normalize(btrim(traditional_hanzi)) in (word_hanzi, word_traditional));
+--     if current_candidates is distinct from (select coalesce(jsonb_agg(value order by value ->> 'id'), '[]'::jsonb)
+--       from jsonb_array_elements(p_expected)) then
+--       raise exception 'Dictionary changed. Verify the current matches before publishing.' using errcode = '40001';
+--     end if;
+--   end if;
+--
+--   if desired_status = 'approved' and (p_word ->> 'entry_type') = 'sentence' then
+--     raise exception 'Sentences cannot be published from the learner submission queue' using errcode = '22023';
+--   end if;
+--   if desired_status in ('approved', 'merged') and p_target_id is not null then
+--     if not exists (select 1 from jsonb_array_elements(current_candidates) candidate where candidate ->> 'id' = p_target_id::text)
+--       or (desired_status = 'merged' and nullif(btrim(p_note), '') is null)
+--       or (desired_status = 'approved' and (p_action <> 'correct' or p_verification -> 'formatValid' is distinct from 'true'::jsonb
+--         or p_verification ->> 'equivalentId' is distinct from p_target_id::text)) then
+--       raise exception 'An existing equivalent match is required' using errcode = '22023';
+--     end if;
+--     linked_id := p_target_id;
+--     if desired_status = 'merged' and p_resolution -> 'enrich' = 'true'::jsonb then
+--       update public.man_entries set
+--         traditional_hanzi = coalesce(nullif(traditional_hanzi, ''), nullif(word_traditional, '')),
+--         pinyin = coalesce(nullif(pinyin, ''), p_word ->> 'pinyin'),
+--         meaning_en = case when nullif(btrim(meaning_en), '') is null then p_word ->> 'meaning_en' else meaning_en end,
+--         part_of_speech = case when coalesce(cardinality(part_of_speech), 0) = 0
+--           then array(select jsonb_array_elements_text(p_word -> 'part_of_speech')) else part_of_speech end,
+--         hsk_level = coalesce(hsk_level, (p_word ->> 'hsk_level')::smallint),
+--         sound_clue = coalesce(nullif(sound_clue, ''), nullif(p_word ->> 'sound_clue', '')),
+--         usage_note_en = coalesce(nullif(usage_note_en, ''), nullif(p_word ->> 'usage_note_en', '')),
+--         updated_at = decision_time
+--       where id = linked_id;
+--     end if;
+--   elsif desired_status = 'approved' then
+--     if p_verification -> 'valid' is distinct from 'true'::jsonb then
+--       raise exception 'Programmatic validation failed' using errcode = '22023';
+--     end if;
+--     insert into public.man_entries (user_id, hanzi, traditional_hanzi, pinyin, meaning_en, entry_type,
+--       part_of_speech, hsk_level, sound_clue, usage_note_en, verification_status, verified_at)
+--     values (submission.owner_id, word_hanzi, nullif(word_traditional, ''), p_word ->> 'pinyin', p_word ->> 'meaning_en',
+--       p_word ->> 'entry_type', array(select jsonb_array_elements_text(p_word -> 'part_of_speech')),
+--       (p_word ->> 'hsk_level')::smallint, nullif(p_word ->> 'sound_clue', ''), nullif(p_word ->> 'usage_note_en', ''),
+--       'verified', decision_time)
+--     returning id into linked_id;
+--   elsif desired_status = 'merged' then
+--     raise exception 'An existing equivalent match is required' using errcode = '22023';
+--   elsif desired_status = 'rejected' and (coalesce(p_resolution ->> 'reason', '') not in (
+--     'invalid_hanzi', 'nonexistent_word', 'incorrect_combination', 'unverifiable_meaning', 'cannot_correct', 'other')
+--     or (p_resolution ->> 'reason' = 'other' and coalesce(btrim(p_resolution ->> 'explanation'), '') = '')) then
+--     raise exception 'A supported rejection reason is required' using errcode = '22023';
+--   end if;
+--
+--   update public.man_vocabulary_submissions set
+--     proposed_vocabulary = case when desired_status = 'approved' then p_word else p_draft end,
+--     status = desired_status, verification = p_verification, linguistic_evidence = p_linguistic_evidence,
+--     reviewed_by = p_admin_id, reviewed_at = decision_time,
+--     resolved_by = case when desired_status in ('approved', 'merged', 'rejected') then p_admin_id end,
+--     resolved_at = case when desired_status in ('approved', 'merged', 'rejected') then decision_time end,
+--     central_entry_id = linked_id, corrected_at = case when p_action = 'correct' then decision_time end,
+--     decision_note = nullif(p_note, ''), resolution = p_resolution, revision = revision + 1,
+--     review_history = review_history || jsonb_build_array(jsonb_build_object(
+--       'action', p_action, 'status', desired_status, 'reviewed_by', p_admin_id, 'reviewed_at', decision_time,
+--       'vocabulary', p_draft, 'verification', p_verification, 'linguistic_evidence', p_linguistic_evidence,
+--       'central_entry_id', linked_id, 'note', p_note, 'resolution', p_resolution))
+--   where id = submission.id returning * into submission;
+--   return to_jsonb(submission);
+-- end;
+-- $function$;
+--
+-- -- public.save_man_included_lesson(p_lesson_id uuid, p_title text, p_source_label text, p_sort_order integer, p_cover text, p_published boolean, p_entry_ids uuid[], p_original jsonb) | Owner postgres | Effective explicit ACL postgres=X/postgres, service_role=X/postgres
+-- CREATE OR REPLACE FUNCTION public.save_man_included_lesson(p_lesson_id uuid, p_title text, p_source_label text, p_sort_order integer, p_cover text, p_published boolean, p_entry_ids uuid[], p_original jsonb)
+--  RETURNS jsonb
+--  LANGUAGE plpgsql
+--  SET search_path TO ''
+-- AS $function$
+-- declare
+--   current_lesson public.man_included_lessons%rowtype;
+--   current_members jsonb;
+--   current_ids uuid[];
+--   saved_id uuid := p_lesson_id;
+-- begin
+--   if saved_id is null or p_entry_ids is null or p_published is null
+--      or array_position(p_entry_ids, null::uuid) is not null
+--      or cardinality(p_entry_ids) <> (select count(distinct word_id) from unnest(p_entry_ids) as words(word_id)) then
+--     raise exception 'Invalid or duplicate lesson membership' using errcode = '22023';
+--   end if;
+--
+--   if p_original is null then
+--     insert into public.man_included_lessons (id, title, source_label, sort_order, published_at, lesson_cover_image_path)
+--     values (saved_id, p_title, p_source_label, p_sort_order, case when p_published then now() end, p_cover);
+--   else
+--     select * into current_lesson from public.man_included_lessons where id = saved_id for update;
+--     if not found then
+--       raise exception 'Lesson no longer exists' using errcode = '40001';
+--     end if;
+--     select coalesce(jsonb_agg(jsonb_build_object('entry_id', entry_id, 'position', position) order by position), '[]'::jsonb),
+--            coalesce(array_agg(entry_id order by position), '{}'::uuid[])
+--       into current_members, current_ids
+--       from public.man_included_lesson_words where lesson_id = saved_id;
+--
+--     if current_members is distinct from p_original->'members'
+--        or current_lesson.title is distinct from p_original->>'title'
+--        or current_lesson.source_label is distinct from p_original->>'source_label'
+--        or current_lesson.sort_order is distinct from (p_original->>'sort_order')::integer
+--        or current_lesson.published_at is distinct from (p_original->>'published_at')::timestamptz
+--        or current_lesson.lesson_cover_image_path is distinct from p_original->>'lesson_cover_image_path' then
+--       raise exception 'Lesson changed since it was opened' using errcode = '40001';
+--     end if;
+--
+--     update public.man_included_lessons
+--       set title = p_title, source_label = p_source_label, sort_order = p_sort_order,
+--           published_at = case when p_published then coalesce(current_lesson.published_at, now()) end,
+--           lesson_cover_image_path = p_cover
+--       where id = saved_id;
+--   end if;
+--
+--   if p_entry_ids is distinct from coalesce(current_ids, '{}'::uuid[]) then
+--     delete from public.man_included_lesson_words where lesson_id = saved_id;
+--     insert into public.man_included_lesson_words (lesson_id, entry_id, position)
+--       select saved_id, words.entry_id, words.ordinality::integer
+--       from unnest(p_entry_ids) with ordinality as words(entry_id, ordinality);
+--   end if;
+--   return jsonb_build_object('id', saved_id);
+-- end;
+-- $function$;
+--
+-- -- public.stage_man_learner_vocabulary(p_owner_id uuid, p_word jsonb, p_identity_hanzi text, p_reading text) | Owner postgres | Effective explicit ACL postgres=X/postgres, service_role=X/postgres
+-- CREATE OR REPLACE FUNCTION public.stage_man_learner_vocabulary(p_owner_id uuid, p_word jsonb, p_identity_hanzi text, p_reading text)
+--  RETURNS uuid
+--  LANGUAGE plpgsql
+--  SET search_path TO ''
+-- AS $function$
+-- declare
+--   word jsonb;
+--   submission_id uuid;
+--   deduplication_key text;
+-- begin
+--   if not exists (select 1 from public.man_entries where user_id = p_owner_id)
+--     or exists (select 1 from public.man_entries where user_id <> p_owner_id)
+--     or coalesce(length(p_identity_hanzi), 0) not between 1 and 16
+--     or coalesce(length(p_reading), 0) not between 1 and 100
+--     or coalesce(length(p_word ->> 'hanzi'), 0) not between 1 and 16
+--     or coalesce(length(p_word ->> 'traditional_hanzi'), 0) > 16
+--     or coalesce(length(p_word ->> 'pinyin'), 0) not between 1 and 100
+--     or coalesce(length(p_word ->> 'meaning_en'), 0) not between 1 and 240
+--     or (p_word ->> 'entry_type') is distinct from
+--       (case when length(p_word ->> 'hanzi') = 1 then 'character' else 'expression' end)
+--   then
+--     raise exception 'Invalid learner vocabulary submission' using errcode = '22023';
+--   end if;
+--
+--   word := jsonb_build_object('hanzi', p_word ->> 'hanzi', 'traditional_hanzi', p_word ->> 'traditional_hanzi',
+--     'pinyin', p_word ->> 'pinyin', 'meaning_en', p_word ->> 'meaning_en', 'entry_type', p_word ->> 'entry_type');
+--   deduplication_key := jsonb_build_array(p_identity_hanzi, p_reading, lower(p_word ->> 'meaning_en'))::text;
+--   insert into public.man_vocabulary_submissions (owner_id, submission_key, original_vocabulary, proposed_vocabulary)
+--   values (p_owner_id, deduplication_key, word, word)
+--   on conflict (owner_id, submission_key) do nothing
+--   returning id into submission_id;
+--   if submission_id is null then
+--     select id into strict submission_id from public.man_vocabulary_submissions
+--     where owner_id = p_owner_id and submission_key = deduplication_key;
+--   end if;
+--   return submission_id;
+-- end;
+-- $function$;

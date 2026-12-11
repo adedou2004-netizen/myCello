@@ -1,0 +1,204 @@
+diff --git a/src/app/api/auth/supabase-session/route.ts b/src/app/api/auth/supabase-session/route.ts
+--- a/src/app/api/auth/supabase-session/route.ts
++++ b/src/app/api/auth/supabase-session/route.ts
+@@ -21,16 +21,30 @@
+       return NextResponse.json({ error: 'This Google or email sign-in could not be verified.' }, { status: 401 });
+     }
+ 
+-    const result = await pool.query<User>(
++    const expectedOrigin = process.env.MAMIE_ENROLLMENT_ORIGIN;
++    const mayEnroll = process.env.MAMIE_SELF_ENROLLMENT_ENABLED === 'true' &&
++      Boolean(expectedOrigin?.startsWith('https://')) && request.headers.get('origin') === expectedOrigin;
++    const body = await request.json().catch(() => null);
++
++    const findParent = () => pool.query<User>(
+       `SELECT u.id, u.email, u.username, COALESCE(u.is_admin, false) AS is_admin
+        FROM public.users u
+        JOIN public.memberships m ON m.auth_user_id = u.auth_user_id
+        WHERE u.auth_user_id = $1`,
+       [authUser.id]
+     );
+-    const user = result.rows[0];
++    let user = (await findParent()).rows[0];
++    if (!user && mayEnroll && body?.enroll === true &&
++      request.headers.get('content-type')?.split(';')[0].trim() === 'application/json') {
++      const { error: enrollmentError } = await supabase.rpc('enroll_mamie_parent', { p_auth_user_id: authUser.id });
++      if (enrollmentError?.code === '23505') {
++        return NextResponse.json({ error: 'This email is linked to a legacy profile. Contact support to preserve your account.' }, { status: 409 });
++      }
++      if (enrollmentError) return NextResponse.json({ error: 'Enrollment is temporarily unavailable.' }, { status: 503 });
++      user = (await findParent()).rows[0];
++    }
+     if (!user) {
+-      return NextResponse.json({ error: 'Mamie Lemonde access is required for this account.' }, { status: 403 });
++      return NextResponse.json({ error: 'Mamie Lemonde access is required for this account.', enrollmentAvailable: mayEnroll }, { status: 403 });
+     }
+ 
+     const response = NextResponse.json({ success: true });
+diff --git a/src/app/auth/callback/page.tsx b/src/app/auth/callback/page.tsx
+--- a/src/app/auth/callback/page.tsx
++++ b/src/app/auth/callback/page.tsx
+@@ -7,32 +7,61 @@
+ export default function AuthCallbackPage() {
+   const router = useRouter();
+   const [error, setError] = useState('');
++  const [canEnroll, setCanEnroll] = useState(false);
++  const [enrolling, setEnrolling] = useState(false);
++
++  async function finish(enroll: boolean, isActive: () => boolean = () => true) {
++    const { data, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
++    if (sessionError || !data.session) throw Error('We could not complete sign-in. Please try again.');
++    if (!isActive()) return;
++    const response = await fetch('/api/auth/supabase-session', {
++      method: 'POST',
++      headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
++      body: JSON.stringify({ enroll }),
++    });
++    const result = await response.json();
++    if (!isActive()) return;
++    if (response.status === 403 && result.enrollmentAvailable === true && !enroll) {
++      setCanEnroll(true);
++      return;
++    }
++    if (!response.ok) throw Error(result.error || 'We could not complete sign-in.');
++    const next = new URLSearchParams(window.location.search).get('next');
++    const destination = next?.startsWith('/') ? new URL(next, window.location.origin) : null;
++    router.replace(destination?.origin === window.location.origin
++      ? destination.pathname + destination.search + destination.hash : '/dashboard');
++    router.refresh();
++  }
+ 
+   useEffect(() => {
+     let active = true;
+-    async function finish() {
+-      const supabase = getSupabaseBrowserClient();
+-      const { data, error: sessionError } = await supabase.auth.getSession();
+-      if (sessionError || !data.session) {
+-        if (active) setError('We could not complete sign-in. Please try again.');
+-        return;
+-      }
+-      const response = await fetch('/api/auth/supabase-session', {
+-        method: 'POST',
+-        headers: { Authorization: `Bearer ${data.session.access_token}` },
+-      });
+-      const result = await response.json();
+-      if (!response.ok) {
+-        if (active) setError(result.error || 'We could not complete sign-in.');
+-        return;
+-      }
+-      const next = new URLSearchParams(window.location.search).get('next');
+-      router.replace(next?.startsWith('/') ? next : '/dashboard');
+-      router.refresh();
+-    }
+-    finish().catch(() => { if (active) setError('We could not complete sign-in. Please try again.'); });
++    finish(false, () => active).catch(() => {
++      if (active) setError('We could not complete sign-in. Please try again.');
++    });
+     return () => { active = false; };
+   }, [router]);
+ 
+-  return <main className="flex min-h-screen items-center justify-center bg-violet-50 p-6"><div className="rounded-2xl bg-white p-8 text-center shadow-xl"><p className="font-bold text-[#11183f]">{error || 'Signing you in…'}</p>{error ? <a href="/signin" className="mt-4 inline-block font-bold text-violet-700 underline">Return to sign in</a> : null}</div></main>;
++  async function enroll() {
++    setEnrolling(true);
++    setError('');
++    try { await finish(true); }
++    catch (error) {
++      setError(error instanceof Error ? error.message : 'We could not create your account.');
++      setEnrolling(false);
++    }
++  }
++
++  return <main className="flex min-h-screen items-center justify-center bg-violet-50 p-6">
++    <div className="rounded-2xl bg-white p-8 text-center shadow-xl">
++      {canEnroll ? <>
++        <h1 className="font-bold text-[#11183f]">Create your free Mamie Lemonde parent account</h1>
++        <p>Your shared sign-in will be linked to a separate parent account.</p>
++        <button type="button" onClick={enroll} disabled={enrolling} className="mt-4 font-bold text-violet-700">
++          {enrolling ? 'Creating your account…' : 'Create parent account'}
++        </button>
++      </> : <p className="font-bold text-[#11183f]">{error || 'Signing you in…'}</p>}
++      {canEnroll && error ? <p role="alert">{error}</p> : null}
++      {error ? <a href="/signin" className="mt-4 inline-block font-bold text-violet-700 underline">Return to sign in</a> : null}
++    </div>
++  </main>;
+ }
+diff --git a/scripts/test-membership-isolation.cjs b/scripts/test-membership-isolation.cjs
+--- a/scripts/test-membership-isolation.cjs
++++ b/scripts/test-membership-isolation.cjs
+@@ -5,8 +5,8 @@
+ const assert = require('node:assert/strict');
+ const { test } = require('node:test');
+ 
+-function fixture(route, { authUser, rows = [], unavailable = false } = {}) {
+-  const queries = [], cookies = [];
++function fixture(route, { authUser, rows = [], unavailable = false, enrollmentEnabled = false, conflict = false } = {}) {
++  const queries = [], cookies = [], enrollments = [];
+   const query = async (sql, params) => {
+     queries.push({ sql, params });
+     if (unavailable) throw Error('fixture storage unavailable');
+@@ -16,11 +16,20 @@
+     NextResponse: { json: (body, { status = 200 } = {}) => ({
+       body, status, cookies: { set: (...args) => cookies.push(args) },
+     }) },
+-    createClient: () => ({ auth: { getUser: async () => ({ data: { user: authUser }, error: null }) } }),
++    createClient: () => ({
++      auth: { getUser: async () => ({ data: { user: authUser }, error: null }) },
++      rpc: async (name, args) => {
++        assert.equal(name, 'enroll_mamie_parent');
++        enrollments.push({ ...args });
++        if (conflict) return { error: { code: '23505' } };
++        rows = [{ id: 'enrolled-parent', is_admin: false }];
++        return { error: null };
++      },
++    }),
+     createToken: user => 'app-session-for-' + user.id,
+     comparePassword: async (password, hash) => password === 'fixture-password' && hash === 'fixture-hash',
+     pool: { query }, query,
+-    process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_ROLE_KEY: 'fixture-server', NODE_ENV: 'production' } },
++    process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_ROLE_KEY: 'fixture-server', NODE_ENV: 'production', MAMIE_SELF_ENROLLMENT_ENABLED: enrollmentEnabled ? 'true' : '', MAMIE_ENROLLMENT_ORIGIN: 'https://example.test' } },
+     console: { error() {} },
+   };
+   const path = join(__dirname, '..', 'src', 'app', 'api', 'auth', route, 'route.ts');
+@@ -28,11 +37,11 @@
+     .replace(/^import .*;$/gm, '')
+     .replace(/^export /gm, '');
+   const post = runInNewContext(source + '\nPOST;', globals);
+-  const request = new Request('https://example.test', {
+-    method: 'POST', headers: { Authorization: 'Bearer fixture-verified-user', 'Content-Type': 'application/json' },
+-    body: JSON.stringify({ email: 'fixture@example.test', password: 'fixture-password' }),
++  const makeRequest = (body, origin) => new Request('https://example.test', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture-verified-user', 'Content-Type': 'application/json', Origin: origin },
++    body: JSON.stringify({ email: 'fixture@example.test', password: 'fixture-password', ...body }),
+   });
+-  return { post: () => post(request), queries, cookies };
++  return { post: (body = {}, origin = 'https://example.test') => post(makeRequest(body, origin)), queries, cookies, enrollments };
+ }
+ 
+ const verified = { id: 'shared-auth-id', email: 'fixture@example.test', role: 'authenticated', email_confirmed_at: '2026-12-08' };
+@@ -77,3 +86,26 @@
+   assert.equal((await passwordless.post()).status, 401);
+   assert.deepEqual(passwordless.cookies, []);
+ });
++
++
++test('a confirmed user joins Mamie only after explicit confirmation from its configured origin', async () => {
++  const app = fixture('supabase-session', { authUser: verified, enrollmentEnabled: true });
++  const preflight = await app.post({ enroll: false });
++  assert.equal(preflight.status, 403);
++  assert.equal(preflight.body.enrollmentAvailable, true);
++  assert.deepEqual(app.enrollments, []);
++  assert.equal((await app.post({ enroll: true }, 'https://other.example.test')).status, 403);
++  assert.deepEqual(app.enrollments, []);
++  assert.equal((await app.post({ enroll: true })).status, 200);
++  assert.deepEqual(app.enrollments, [{ p_auth_user_id: 'shared-auth-id' }]);
++  assert.equal(app.cookies[0][1], 'app-session-for-enrolled-parent');
++});
++
++test('Mamie enrollment is off by default and an email conflict issues no session', async () => {
++  const closed = fixture('supabase-session', { authUser: verified });
++  assert.equal((await closed.post({ enroll: true })).status, 403);
++  assert.deepEqual(closed.enrollments, []);
++  const conflict = fixture('supabase-session', { authUser: verified, enrollmentEnabled: true, conflict: true });
++  assert.equal((await conflict.post({ enroll: true })).status, 409);
++  assert.deepEqual(conflict.cookies, []);
++});

@@ -510,6 +510,8 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     vm = require("node:vm");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mycello-studio-")),
     s = fixture();
+  s.pronunciation_profile = "fr";
+  s.entries[0].pronunciation_hint = "Existing private clue";
   s.entries.push({ id: "mountain", hanzi: "山", pinyin: "shān", meaning_en: "mountain" });
   Object.assign(s.entries[0], {
     mnemonic: "Invented scene",
@@ -590,15 +592,9 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     q.value = "ping2guo3";
     q.dispatchEvent(new w.Event("input"));
     assert.equal(w.document.querySelectorAll("tbody tr").length, 1);
-    const profile = w.document.querySelector('[name="pronunciationProfile"][value="fr"]');
-    profile.click();
-    await until(() => w.document.querySelector("#message").textContent.includes("Saved"));
-    w.document.querySelector("#generateHint").click();
-    assert.notEqual(w.document.querySelector("#hint").value, "");
-    w.document.querySelector("#hintForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+    assert.equal(w.document.querySelector('[name="pronunciationProfile"]'), null);
+    assert.equal(w.document.querySelector("#hintForm"), null);
     const persisted = async () => JSON.parse(await fs.readFile(path.join(dir, "dictionary.json"), "utf8"));
-    await until(async () => (await persisted()).entries[0].pronunciation_hint);
-    assert.equal((await persisted()).pronunciation_profile, "fr");
     w.document.querySelector("#openStudio").click();
     const imagePrompt = await vm.runInContext('completeCardRequest("apple")', dom.getInternalVMContext());
     assert.match(imagePrompt, /Simplified Hanzi: 苹果/);
@@ -621,6 +617,8 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
       await fs.readFile(path.join(dir, "dictionary.json"), "utf8"),
     );
     assert.equal(saved.cards.at(-1).review_status, "approved");
+    assert.equal(saved.pronunciation_profile, "fr");
+    assert.equal(saved.entries[0].pronunciation_hint, "Existing private clue");
     w.document.querySelector("#closeStudio").click();
     const reset = w.document.querySelector("#search");
     reset.value = "";
@@ -697,7 +695,7 @@ test("actual learning app restores IndexedDB when compatibility JSON is absent a
   w.HTMLElement.prototype.scrollIntoView = () => {};
   const run = (c) => vm.runInContext(c, dom.getInternalVMContext());
   try {
-    for (const f of ["capture-core.js", "admin/core.js", "progress-store.js", "dictionary-submission.js", "dictionary-settings.js"])
+    for (const f of ["capture-core.js", "admin/core.js", "progress-store.js", "learning-stats.js", "dictionary-submission.js", "dictionary-settings.js"])
       run(await fs.readFile(path.join(__dirname, "..", f), "utf8"));
     run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
     run(await fs.readFile(path.join(__dirname, "../capture.js"), "utf8"));

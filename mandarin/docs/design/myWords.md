@@ -2,9 +2,7 @@
 
 Specification status: Draft — not yet approved or complete.
 
-![My Words design](./myWords.png)
-
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
+The original My Words design image is not present in the repository. PNG upload remains pending. The following is a starter specification based on prior documented decisions, not a completed visual audit.
 
 ## Purpose
 Personal vocabulary and learning statistics.
@@ -19,7 +17,7 @@ Search, vocabulary list, recognition/pronunciation/writing statistics; exact lay
 Show actual counts and next review; select a word independently of due queue.
 
 ## Data
-Personal vocabulary, quiz outcomes and SRS state. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
+Personal vocabulary, quiz outcomes and SRS state. See [DATABASE](../DATABASE_SCHEMA.md) and [ARCHITECTURE](../ARCHITECTURE.md).
 
 ## Navigation
 Word details and bottom navigation.

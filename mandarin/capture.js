@@ -93,16 +93,14 @@ function captureRender(lessonId=captureLessonId){
   <p class="muted">The complete confirmed text is preserved as the source. Dictionary suggestions are editable; a character may have a different reading in context.</p>
   <div class="${captureLessonId?'hidden':''}"><label for="capLesson">Add to lesson</label><div class="row"><select id="capLesson" style="flex:1"><option value="">Dictionary only</option>${db.lessons.map(l=>`<option value="${captureEsc(l.id)}">${captureEsc(l.title)}</option>`).join('')}</select><button id="capNewLesson">New lesson</button></div></div>
   <p class="muted">New vocabulary enters global SRS after three successful lesson passes.</p><div class="actions"><button id="capSave" class="primary" disabled>Save selected text</button></div></div></div>
-  <div class="card"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved"></div>
-  <details><summary>Backup and recovery</summary><p class="muted">Export your dictionary, lessons, examples, and review history. Import restores a backup; export first to keep your current data.</p><div class="actions"><button id="capExport">Export backup</button><button id="capImport">Restore backup</button></div><input type="file" accept="application/json,.json" id="capBackupFile" class="hidden"></details>
+  <div class="card capture-feedback"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved"></div>
   <details id="capDiagnostics" class="hidden"><summary>Development diagnostics</summary><p>The crop above is the exact OCR input. Diagnostics remain in this tab.</p><pre id="capDebug"></pre></details></div></section>`;
-  for(const [id,fn] of Object.entries({capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureUpdateVerified();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capExport:captureExport,capImport:()=>cap('capBackupFile').click(),capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
+  for(const [id,fn] of Object.entries({capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureUpdateVerified();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
   if(captureLessonId){
     cap('capBackToLesson').onclick=captureBackToLesson;
     cap('capLesson').value=captureLessonId;
   }
   cap('capFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await captureReadFile(file);};
-  cap('capBackupFile').onchange=e=>captureImport(e.target.files[0]);
   cap('capText').oninput=()=>{captureSession.edit(cap('capText').value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();};
   cap('capText').addEventListener('click',captureRememberCursor);
   cap('capText').addEventListener('keyup',captureRememberCursor);
@@ -391,8 +389,11 @@ async function captureSave(){
     captureCollect();
     const lessonId=captureLessonId||cap('capLesson').value;
     const result=C.saveVocabulary(db,{verified:captureSession.verified,text:captureSelection.text,surface:captureSession.text,start:captureSelection.start,end:captureSelection.end,kind:cap('capKind').value,existingId:cap('capExisting').value,pinyin:cap('capPinyin').value,meaning:cap('capMeaning').value,meaningFr:cap('capMeaningFr').value,translation:cap('capTranslation').value,sourcePinyin:cap('capSourcePinyin').value,sourceTitle:cap('capSource').value,note:cap('capNote').value,lessonId,origin:captureOrigin},captureId);
-    captureCommitVocabulary(result,!result.existed,cap('capKind').value==='sentence');const lesson=db.lessons.find(l=>l.id===lessonId);captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+result.target.simplified+' · '+(result.target.pinyin||'pinyin missing')+' · '+(result.target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device and added to Dictionary → Needs review.');
-    const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(result.target.id);const review=document.createElement('button');review.textContent='Dictionary · Needs review';review.onclick=()=>{dictionaryFilter='pending';select('library');};cap('capSaved').replaceChildren(button,review);
+    captureCommitVocabulary(result,!result.existed,cap('capKind').value==='sentence');
+    const lesson=db.lessons.find(l=>l.id===lessonId),target=result.target;
+    captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+target.simplified+' · '+(target.pinyin||'pinyin missing')+' · '+(target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device. '+dictionaryLabels[dictionaryStates()(target)]+'.');
+    const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(target.id);
+    const review=document.createElement('button');review.textContent='Open My Words';review.onclick=()=>{study=null;dictionaryFilter=dictionaryStates()(entry(target.id)||target);select('library');};cap('capSaved').replaceChildren(button,review);
     if(captureLessonId){
       const back=document.createElement('button');
       back.textContent='Back to lesson';
@@ -407,14 +408,30 @@ function captureExport(){
   captureCollect();const data={format:'myCello-backup',version:1,exportedAt:new Date().toISOString(),database:db,captureDraft:{text:captureSession.text,verified:captureSession.verified,selection:captureSelection,form:captureForm}};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='myCello-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function captureImport(file){
-  if(!file)return;
-  try{const backup=JSON.parse(await file.text());if(backup.format==='myCello-vocabulary-bundle'){captureImportBundle(backup);return;}if(backup.format!=='myCello-backup'||backup.version!==1)throw Error('Unsupported backup format.');const next=C.validateDB(backup.database);
-    if(!confirm('Restore this backup and replace the dictionary on this device? Export your current data first if you want to keep it.'))return;
-    // Retain the previous bytes before an explicitly requested restore.
-    const previous=localStorage.getItem(KEY);if(previous)localStorage.setItem(KEY+'-before-restore',previous);
-    const json=JSON.stringify(next);localStorage.setItem(KEY,json);storageLoadError=null;storageBaseline=json;db=next;persistLearning();captureCollect();captureRender();captureMessage('Backup restored. Previous dictionary bytes were retained on this device.');
-  }catch(e){captureMessage('Backup was not restored: '+e.message,true);}
+async function captureImport(file, isCurrent = () => true) {
+  if (!file) return;
+  const text = await file.text();
+  if (!isCurrent()) return;
+  const backup = JSON.parse(text);
+  if (backup?.format === 'myCello-vocabulary-bundle') {
+    captureImportBundle(backup);
+    return 'Vocabulary and lessons imported. Existing learning progress preserved; new words enter SRS after three successful lesson passes.';
+  }
+  if (backup?.format !== 'myCello-backup' || backup.version !== 1) throw Error('Unsupported backup format.');
+  const next = LearningStats.restore(C.validateDB(backup.database));
+  if (!confirm('Restore this backup and replace the dictionary on this device? Export your current data first if you want to keep it.')) return;
+  // Retain the previous bytes before an explicitly requested restore.
+  const previous = localStorage.getItem(KEY);
+  if (previous) localStorage.setItem(KEY + '-before-restore', previous);
+  const json = JSON.stringify(next);
+  localStorage.setItem(KEY, json);
+  storageLoadError = null;
+  storageBaseline = json;
+  db = next;
+  dictionarySubmission.reset();
+  persistLearning();
+  captureCollect();
+  return previous ? 'Backup restored. Previous data was retained on this device.' : 'Backup restored on this device.';
 }
 function captureLeave(){
   if(!captureMounted)return;capturePersistDraft();captureMounted=false;captureStopCamera();captureCancel();capturePreviewEpoch++;
@@ -438,5 +455,5 @@ function captureImportBundle(bundle){
     next.entries.push({...incoming,status:'new',srsEligible:false});mapping.set(incoming.id,incoming.id);
   }
   for(const lesson of bundle.lessons){if(!lesson.id||!lesson.title||!Array.isArray(lesson.items)||lesson.items.some(id=>!mapping.has(id)))throw Error('Invalid bundle lesson.');const items=lesson.items.map(id=>mapping.get(id)),existing=next.lessons.find(l=>l.id===lesson.id);if(existing){if(existing.title!==lesson.title)throw Error('Lesson ID conflict.');existing.items=[...new Set([...existing.items,...items])];}else next.lessons.push({...lesson,items});}
-  C.validateDB(next);captureCommit(next);captureRender();captureMessage('Vocabulary and lessons imported. Existing learning progress preserved; new words enter SRS after three successful lesson passes.');
+  C.validateDB(next);captureCommit(next);
 }

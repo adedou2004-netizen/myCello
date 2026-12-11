@@ -1,13 +1,17 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const {JSDOM}=require('jsdom');const {IDBFactory}=require('fake-indexeddb');const fs=require('node:fs');const path=require('node:path');
 const vm=require('node:vm');
 const dir=path.join(__dirname,'..');const tick=()=>new Promise(r=>setTimeout(r,30));
-function app(storage,openCapture=true,url="https://capture.test/"){
- const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g,'');
+function app(storage,openCapture=true,url="https://capture.test/",configure,accountCallback="",hostedQueue=false){
+ const html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g,'')
+   .replace('const dictionaryAccountCallback="";','const dictionaryAccountCallback='+JSON.stringify(accountCallback)+';')
+   .replace('const dictionaryRegistrationEnabled=false;','const dictionaryRegistrationEnabled='+Boolean(accountCallback)+';')
+   .replace('const dictionaryHostedQueueEnabled=false;','const dictionaryHostedQueueEnabled='+hostedQueue+';');
  const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
  const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);
- for(const file of ['capture-core.js','admin/core.js','shared-lessons.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
+ for(const file of ['capture-core.js','admin/core.js','learning-stats.js','shared-lessons.js','dictionary-auth.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
+ configure?.(w,run);
  run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
  run(`const testUUID=(group,index)=>'00000000-0000-4000-8000-'+group+String(index).padStart(11,'0');
  const testCatalog={lessons:courseLessons.map((lesson,index)=>({
@@ -18,6 +22,710 @@ function app(storage,openCapture=true,url="https://capture.test/"){
  return {dom,w,$:id=>w.document.getElementById(id),run};
 }
 const manual=(a,text)=>{a.$('capManual').click();a.$('capText').value=text;a.$('capText').dispatchEvent(new a.w.Event('input'));a.$('capConfirm').click();};
+
+const hostedOrigin = "https://adedou2004-netizen.github.io";
+const authStorageKey = "myCelloVocabularyAuthV1";
+const learnerA = "10000000-0000-4000-8000-000000000001";
+const learnerB = "10000000-0000-4000-8000-000000000002";
+const centralWord = "20000000-0000-4000-8000-000000000001";
+const receiptId = "30000000-0000-4000-8000-000000000001";
+
+function learnerFixture() {
+  return {
+    entries:[{id:"known-local",simplified:"竹",pinyin:"zhú",meaning:"bamboo",pronunciationHint:"fixture hint"}],
+    lessons:[{id:"private",title:"Fixture lesson",kind:"book",items:["known-local"],draft:true}],
+    examples:[{entryId:"known-local",surface:"fixture example"}],
+    palace:{pin:{entryId:"known-local",note:"fixture pin"}}, reviews:{"known-local":{next:105}},
+    lessonPractice:{"known-local":{passes:2}},
+  };
+}
+
+test("Hear records one result per question, keeps review intact, and Stats and recovery read actual events", async () => {
+  const base = learnerFixture();
+  base.entries.push({id:"long",simplified:"明天下午一起去图书馆",pinyin:"míngtiān xiàwǔ yìqǐ qù túshūguǎn",meaning:"Go to the library tomorrow afternoon",type:"expression"});
+  require("../dictionary-submission.js").enqueue(base,base.entries[0],"lookup");
+  base.sharedLessonSessions = { course: { order: ["known-local"], index: 0 } };
+  const a = app(base, false);
+  let restored;
+  try {
+    const chooseMode = mode => a.w.document.querySelector(`[data-mode="${mode}"]`).click();
+    a.run('Math.random=()=>0; select("quiz")');
+    let playbackWorks = false, spoken;
+    a.w.SpeechSynthesisUtterance = class { constructor(text) { this.text=text; } };
+    a.w.speechSynthesis = { cancel(){},speak(voice){ spoken=voice.text; if(playbackWorks) voice.onstart(); else voice.onerror(); } };
+    const tile = text => [...a.w.document.querySelectorAll('[data-choice]')].find(button=>button.textContent===text);
+    const correct = tile("竹"), wrong = tile("明天下午一起去图书馆");
+    assert.ok(correct && wrong);
+    for (const button of [correct, wrong]) {
+      assert.match(button.textContent,/^\p{Script=Han}+$/u);
+      assert.equal(button.getAttribute("aria-label"),null);
+      assert.equal(button.title,"");
+    }
+    assert.equal(a.$("app").textContent.includes("zhú"),false);
+    assert.equal(a.$("app").textContent.includes("bamboo"),false);
+    assert.ok(a.$("nextQuiz").disabled);
+    a.$("play").click();
+    assert.match(a.$("quizMsg").textContent,/Audio could not play/);
+    correct.click();
+    assert.equal(a.run("db.learningActivity"),undefined);
+    playbackWorks = true;
+    a.$("play").click();
+    assert.equal(spoken,"竹");
+    wrong.click();
+    assert.match(a.$("quizMsg").textContent,/Incorrect.*竹.*zhú.*bamboo/);
+    correct.onclick();
+    a.$("play").click();
+    assert.equal(a.run("db.learningActivity.events.length"),1);
+    a.$("nextQuiz").click();
+    a.$("play").click();
+    tile("竹").click();
+    assert.match(a.$("quizMsg").textContent,/Correct.*zhú/);
+    chooseMode("stats");
+    const sections=[...a.$("app").querySelectorAll(".settings-section")];
+    assert.equal(sections.length,5);
+    assert.ok(sections.every(section=>section.querySelector("button").getAttribute("aria-expanded")==="false"));
+    for (const id of ["vocabulary", "performance", "progress"]) a.$(`stats-${id}-button`).click();
+    assert.equal(a.$("app").querySelectorAll('[aria-expanded="true"]').length,3);
+    assert.match(a.$("stats-performance").textContent,/2 graded · 1 correct · 1 incorrect · 50%/);
+    assert.match(a.$("stats-progress").textContent,/1 individually recognized/);
+    a.$("statsGoal").value="250";
+    a.$("statsGoalForm").dispatchEvent(new a.w.Event("submit",{cancelable:true}));
+    assert.match(a.$("statsGoalStatus").textContent,/saved/);
+    chooseMode("speak");
+    assert.ok(a.$("speakCheck"));
+    let microphoneDenied=true, stopped=0;
+    const stream={getTracks:()=>[{stop:()=>stopped++}]};
+    a.w.navigator.mediaDevices={getUserMedia:async()=>{
+      if(microphoneDenied)throw new a.w.DOMException("Permission denied","NotAllowedError");
+      return stream;
+    }};
+    a.w.MediaRecorder=class {
+      static isTypeSupported(){return true;}
+      start(){this.state="recording";}
+      stop(){
+        this.state="inactive";
+        this.ondataavailable({data:new a.w.Blob(["fixture audio"])});
+        this.onstop();
+      }
+    };
+    a.w.Audio=class { pause(){} };
+    await a.$("speakCheck").onclick();
+    assert.match(a.$("quizMsg").textContent,/permission denied/);
+    assert.equal(a.run("db.learningActivity.events.length"),2);
+    microphoneDenied=false;
+    await a.$("speakCheck").onclick();
+    a.$("stopSpeak").click();
+    assert.match(a.$("quizMsg").textContent,/Recording captured/);
+    assert.equal(a.$("playMySpeech").disabled,false);
+    assert.equal(stopped,1);
+    let writer, animated=0;
+    a.w.HanziWriter={create:()=>({quiz: options=>{writer=options;},cancelQuiz(){},animateCharacter(options){animated++;options.onComplete();}})};
+    chooseMode("draw");
+    a.$("watch").click();
+    writer.onComplete();
+    writer.onComplete();
+    assert.equal(animated,1);
+    assert.match(a.$("quizMsg").textContent,/Correct stroke order/);
+    const saved = JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.deepEqual(saved.learningActivity.events.map(({context, skill, outcome})=>[context,skill,outcome]),
+      [["quiz","hear","incorrect"],["quiz","hear","correct"],["quiz","speak","ungraded"],["quiz","draw","correct"]]);
+    for (const field of ["entries","reviews","lessonPractice","lessons","examples","palace","sharedLessonSessions","dictionarySubmissions"])
+      assert.deepEqual(saved[field],base[field]);
+
+    a.w.Blob=Blob;
+    let exported;
+    a.w.URL.createObjectURL=blob=>{exported=blob;return "blob:fixture";};
+    a.w.HTMLAnchorElement.prototype.click=()=>{};
+    a.run("captureExport()");
+    const backup=JSON.parse(await exported.text());
+    assert.deepEqual(backup.database,saved);
+    restored=app(saved,false);
+    restored.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click();$("#stats-performance-button").click()');
+    assert.match(restored.$("stats-performance").textContent,/2 graded · 1 correct · 1 incorrect/);
+    backup.database.learningActivity.events.push(saved.learningActivity.events[0]);
+    restored.w.backupFixture={text:async()=>JSON.stringify(backup)};
+    await restored.run("captureImport(backupFixture)");
+    assert.deepEqual(JSON.parse(restored.w.localStorage.getItem("mandarinAppV2")),saved);
+    assert.deepEqual(JSON.parse(restored.w.localStorage.getItem("mandarinAppV2-before-restore")),saved);
+  } finally { a.dom.window.close(); restored?.dom.window.close(); }
+});
+
+function mockHostedDictionary(appOrigin = hostedOrigin) {
+  const { vocabularyIntake } = require("../supabase/functions/vocabulary-intake/handler.mjs");
+  const requests = [], stageWrites = [], submissions = new Map();
+  const token = id => id === learnerA ? "fixture.access.first" : "fixture.access.second";
+  const mock = { requests, stageWrites, submissions, loseNextSubmission:false, rejectRefresh:false };
+  const owner = "40000000-0000-4000-8000-000000000001";
+  const handler = vocabularyIntake({
+    projectUrl:"https://mock.supabase.test",publishableKey:"fixture-public",secretKey:"fixture-secret",intakeEnabled:true,
+    hostedOrigins:[appOrigin],accountOrigin:appOrigin,pilotSubject:appOrigin===hostedOrigin?undefined:learnerA,
+    request:async (url, options) => {
+      const route = new URL(url).pathname;
+      if (route === "/auth/v1/user") {
+        const id = [learnerA, learnerB].find(user => options.headers.Authorization === "Bearer " + token(user));
+        return id ? Response.json({id,role:"authenticated",email_confirmed_at:"2026-12-08"}) : new Response(null,{status:401});
+      }
+      if (route === "/rest/v1/rpc/get_man_intake_owner")
+        return Response.json(JSON.parse(options.body).p_auth_user_id === learnerA ? owner : null);
+      if (route === "/rest/v1/rpc/get_man_account_status") return Response.json("enrolled");
+      if (route === "/rest/v1/man_entries")
+        return Response.json([{id:centralWord,user_id:owner,hanzi:"竹",pinyin:"zhú",meaning_en:"bamboo",entry_type:"character"}]);
+      if (route === "/rest/v1/man_vocabulary_submissions") return Response.json([{id:receiptId,status:mock.decided?"rejected":"pending"}]);
+      assert.equal(route, "/rest/v1/rpc/stage_man_learner_vocabulary");
+      const word = JSON.parse(options.body);
+      stageWrites.push(word);
+      // Stand in for the deployed RPC's unique submission key and conflict return.
+      const signature = JSON.stringify([word.p_owner_id,word.p_identity_hanzi,word.p_reading,word.p_word.meaning_en.toLowerCase()]);
+      if (!submissions.has(signature)) submissions.set(signature, receiptId);
+      return Response.json(submissions.get(signature));
+    },
+  });
+  mock.fetch = async (url, options) => {
+    const path = new URL(url, hostedOrigin).pathname;
+    if (path === "/auth/v1/token") {
+      const body = JSON.parse(options.body);
+      if (body.refresh_token && mock.rejectRefresh) return new Response(null,{status:400});
+      const id = body.email === "second@example.test" ? learnerB : learnerA;
+      return Response.json({user:{id,email:body.email},access_token:token(id),refresh_token:"fixture-refresh",expires_in:900});
+    }
+    if (path === "/auth/v1/logout") return new Response(null,{status:204});
+    if (path !== "/functions/v1/vocabulary-intake") return new Response(null,{status:404});
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const response = await handler(new Request(url,{method:"POST",headers:{...options.headers,Origin:appOrigin},body:options.body}));
+    if (body.mode === "new" && mock.loseNextSubmission) {
+      mock.loseNextSubmission = false;
+      throw Error("fixture connection interrupted after staging");
+    }
+    return response;
+  };
+  return mock;
+}
+
+function hostedApp(data, mock, {allowClaim = false, session} = {}) {
+  return app(data,false,hostedOrigin,(w,run) => {
+    w.fetch = mock.fetch;
+    w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+    w.HTMLDialogElement.prototype.close=function(){this.open=false};
+    if (session) w.sessionStorage.setItem(authStorageKey,session);
+    if (allowClaim) run(`{
+      const create = DictionarySubmission.create;
+      DictionarySubmission.create = options => create({...options, allowClaim:true});
+    }`);
+  },"",allowClaim || Boolean(session));
+}
+
+async function signInFixture(a, email = "first@example.test") {
+  const form = a.$("dictionarySignIn");
+  form.elements.email.value = email;
+  form.elements.password.value = "fixture-password";
+  await form.onsubmit({preventDefault(){}});
+}
+
+async function until(check, description) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (check()) return;
+    await tick();
+  }
+  assert.fail(description);
+}
+
+test("dedicated pilot previews and links locally and processes only explicitly selected words", async () => {
+  const origin = "https://mandarin-pilot.test";
+  const mock = mockHostedDictionary(origin);
+  const saved = learnerFixture();
+  saved.lessons[0].draft=false;
+  saved.entries.push({id:"new-word",simplified:"纸伞",pinyin:"zhǐsǎn",meaning:"paper umbrella"},
+    {id:"old-job",simplified:"猫",pinyin:"māo",meaning:"cat"},
+    {id:"legacy-receipt",simplified:"字",dictionaryReceipt:"private-legacy-receipt",dictionaryResolution:{status:"pending"}});
+  const worker = require("../dictionary-submission.js");
+  worker.enqueue(saved,saved.entries[0],"lookup");
+  worker.enqueue(saved,saved.entries[1],"new");
+  worker.enqueue(saved,saved.entries[2],"historical");
+  const open = (data,session) => app(data,false,origin,w=>{
+    w.fetch=mock.fetch;
+    if(session)w.sessionStorage.setItem(authStorageKey,session);
+  },origin+"/",true);
+  const a = open(saved);
+  let reloaded;
+  const vocabRequests = () => mock.requests.filter(body => body.mode !== "account");
+  try {
+    const signedOut = a.w.localStorage.getItem("mandarinAppV2");
+    a.run('select("today")');
+    a.$("startReview").click();
+    assert.match(a.$("app").querySelector(".glyph").textContent,/竹/);
+    a.run('select("lessons");openLesson("private")');
+    a.$("startPractice").click();
+    assert.match(a.$("app").querySelector(".glyph").textContent,/竹/);
+    a.run('select("library")');
+    assert.match(a.$("app").textContent,/bamboo/);
+    a.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click()');
+    assert.ok(a.$("stats-vocabulary-button"));
+    a.$("appSettings").click();
+    assert.equal(a.w.document.querySelector(".dictionary-google"),null);
+    a.$("settings-dictionary-button").click();
+    assert.match(a.$("dictionaryDeviceJobs").textContent,/bamboo.*paper umbrella.*Older bulk job/s);
+    assert.match(a.$("dictionaryQueueCounts").textContent,/New submissions: 1 waiting.*Older bulk jobs: 1 waiting/);
+    assert.match(a.$("dictionaryDeviceReceiptList").textContent,/original source/);
+    assert.deepEqual(vocabRequests(),[]);
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"),signedOut);
+
+    await signInFixture(a);
+    assert.equal(a.$("linkDictionaryDevice").hidden,false);
+    const confirm = a.w.confirm;
+    a.w.confirm=()=>false;
+    await a.$("linkDictionaryDevice").onclick();
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"),signedOut);
+    a.w.confirm=confirm;
+    await a.$("linkDictionaryDevice").onclick();
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),{...saved,dictionarySyncOwner:learnerA});
+    a.w.dispatchEvent(new a.w.Event("online"));
+    a.w.dispatchEvent(new a.w.Event("focus"));
+    assert.deepEqual(vocabRequests(),[]);
+    assert.equal(a.$("dictionaryDeviceJobs").querySelectorAll("input").length,2);
+
+    const selectWord=(view,id)=>view.$("dictionaryDeviceJobs").querySelector(`input[value="${id}"]`).click();
+    selectWord(a,"known-local");
+    await a.$("processDictionarySelection").onclick();
+    await until(()=>a.run("entry('known-local').centralDictionaryId")===centralWord,"lookup was not linked");
+    assert.deepEqual(vocabRequests().map(body=>body.mode),["scan"]);
+    assert.equal(mock.stageWrites.length,0);
+    const savedAfterLookup=JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.equal(savedAfterLookup.dictionarySubmissions.length,2);
+
+    reloaded=open(savedAfterLookup,a.w.sessionStorage.getItem(authStorageKey));
+    reloaded.$("appSettings").click();
+    reloaded.$("settings-dictionary-button").click();
+    await tick();
+    assert.equal(reloaded.$("processDictionarySelection").disabled,true);
+    assert.deepEqual(vocabRequests().map(body=>body.mode),["scan"]);
+    selectWord(reloaded,"new-word");
+    await reloaded.$("processDictionarySelection").onclick();
+    await until(()=>reloaded.run("entry('new-word').dictionaryResolution?.status")==="pending","submission was not staged");
+    assert.deepEqual(vocabRequests().map(body=>body.mode),["scan","new"]);
+    assert.equal(mock.submissions.size,1);
+    const snapshot=JSON.parse(reloaded.w.localStorage.getItem("mandarinAppV2"));
+    for (const key of ["reviews","lessonPractice","examples","lessons","palace"]) assert.deepEqual(snapshot[key],saved[key]);
+    assert.equal(snapshot.entries.find(entry=>entry.id==="known-local").pronunciationHint,"fixture hint");
+    assert.equal(snapshot.dictionarySubmissions[0].mode,"historical");
+
+    reloaded.run(`const testingReceipt=JSON.parse(JSON.stringify(db));
+      testingReceipt.entries.push({id:"incompatible",simplified:"门",dictionaryReceiptOwner:${JSON.stringify(learnerA)},
+        dictionaryReceipt:"invalid-legacy-receipt",dictionaryResolution:{status:"pending"}});
+      captureCommit(testingReceipt);`);
+    mock.decided=true;
+    await reloaded.$("refreshDictionaryDecisions").onclick();
+    assert.equal(reloaded.run("entry('new-word').dictionaryResolution.status"),"rejected");
+    assert.equal(reloaded.run("entry('incompatible').dictionaryReceiptHold"),"invalid-receipt");
+    assert.equal(reloaded.run("entry('incompatible').dictionaryReceipt"),"invalid-legacy-receipt");
+    assert.doesNotMatch(JSON.stringify(vocabRequests()),/private-legacy-receipt|fixture hint|fixture pin|fixture example/);
+  } finally {a.dom.window.close();reloaded?.dom.window.close();}
+});
+
+test("hosted sign-in never claims or drains unlinked browser data", async () => {
+  const mock = mockHostedDictionary();
+  const a = hostedApp(learnerFixture(), mock);
+  try {
+    a.run(`DictionarySubmission.enqueue(db,db.entries[0],"lookup"); captureCommit(db)`);
+    const snapshot = a.w.localStorage.getItem("mandarinAppV2");
+    a.$("appSettings").click();
+    assert.match(a.$("dictionaryQueueStatus").textContent,/disabled on this hosted build/);
+    await signInFixture(a);
+    assert.match(a.$("dictionaryQueueStatus").textContent,/Pending jobs stay in this browser/);
+    assert.match(a.$("dictionaryBuild").textContent,/settings-invitations.*queue-stage2.*auth-invitations/);
+    assert.throws(() => a.run("dictionarySubmission.claim()"), /cannot be linked/);
+    await tick();
+    assert.deepEqual(mock.requests,[]);
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"),snapshot);
+  } finally { a.dom.window.close(); }
+});
+
+test("Settings preserves the current learning view and resets its accordion on each entry", () => {
+  const a = app(learnerFixture(), false);
+  try {
+    a.run('select("lessons"); openLesson("private")');
+    const lessonContent = a.$("app").firstElementChild;
+    const panels = ["account", "backup", "dictionary", "pronunciation"];
+    const toggle = key => a.$(`settings-${key}-button`).click();
+    const assertOpen = key => {
+      for (const panel of panels) {
+        const button = a.$(`settings-${panel}-button`);
+        const content = a.$(button.getAttribute("aria-controls"));
+        assert.equal(button.getAttribute("aria-expanded"), String(panel === key));
+        assert.equal(content.hidden, panel !== key);
+      }
+    };
+    a.$("appSettings").click();
+    assert.equal(a.$("settingsTitle").textContent, "Settings");
+    assert.equal(a.$("appInfo").open, false);
+    assert.equal(a.$("app").hidden, true);
+    assert.equal(a.$("appSettings").disabled, true);
+    assert.equal(a.w.document.activeElement, a.$("settingsTitle"));
+    assertOpen("account");
+    for (const first of panels) for (const second of panels) {
+      if (first === second) continue;
+      if (a.$(`settings-${first}-button`).getAttribute("aria-expanded") === "false") toggle(first);
+      toggle(second);
+      assertOpen(second);
+    }
+    toggle("dictionary");
+    assertOpen(null);
+    a.$("settingsBack").click();
+    assert.equal(a.$("settingsPage").hidden, true);
+    assert.equal(a.$("app").firstElementChild, lessonContent);
+    assert.equal(a.run("activeLesson.id"), "private");
+    assert.equal(a.w.document.activeElement, a.$("appSettings"));
+    a.$("appSettings").click();
+    assertOpen("account");
+    a.w.document.querySelector('nav [data-tab="library"]').click();
+    assert.equal(a.$("settingsPage").hidden, true);
+    assert.equal(a.run("tab"), "library");
+  } finally { a.dom.window.close(); }
+});
+
+test("Settings keeps unsaved pronunciation edits local and owns the backup controls", () => {
+  const a = app(learnerFixture(), false);
+  try {
+    const original = a.w.localStorage.getItem("mandarinAppV2");
+    a.$("appSettings").click();
+    a.$("settings-pronunciation-button").click();
+    a.$("personalRules").value = "zhú = synthetic clue";
+    a.$("settings-dictionary-button").click();
+    assert.equal(a.$("settingsDictionaryPending").textContent, "0 pending");
+    a.$("settings-pronunciation-button").click();
+    assert.equal(a.$("personalRules").value, "zhú = synthetic clue");
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"), original);
+    a.$("savePersonalRules").click();
+    assert.equal(a.run('personalGeneratedHint({pinyin:"zhù"})'), "synthetic clue");
+    assert.equal(a.run('displaySound(entry("known-local"))'), "fixture hint");
+    a.$("resetPersonalRules").click();
+    assert.equal(a.run("db.personalPronunciationRules"), undefined);
+    a.$("settings-backup-button").click();
+    assert.equal(a.$("settingsPage").hidden, false);
+    assert.equal(a.$("settings-backup-panel").hidden, false);
+    assert.ok(a.$("settingsBackupExport"));
+    assert.ok(a.$("settingsBackupRestore"));
+    assert.equal(a.$("settingsBackupLink"), null);
+    a.w.document.querySelector('nav [data-tab="capture"]').click();
+    assert.ok(a.$("capOpen"));
+    assert.ok(a.$("capManual"));
+    assert.ok(a.$("capFile"));
+    assert.ok(a.$("capDiagnostics").classList.contains("hidden"));
+    assert.doesNotMatch(a.$("app").textContent,/Backup and recovery|Restore From Backup/);
+  } finally { a.dom.window.close(); }
+});
+
+test("Settings backup round-trips the snapshot, keeps recovery feedback in place, and excludes session tokens", async () => {
+  const saved = learnerFixture();
+  saved.personalPronunciationRules = [{key:"zhu",hint:"fixture rule"}];
+  saved.memoryPalaces = [{id:"home",name:"Home",image:"data:image/png;base64,YQ==",pins:[{id:"pin",wordId:"known-local",x:.4,y:.3}]}];
+  saved.dictionarySyncOwner = learnerA;
+  saved.entries[0].dictionaryReceipt = "fixture-receipt";
+  saved.entries[0].dictionaryReceiptOwner = learnerA;
+  require("../dictionary-submission.js").enqueue(saved,saved.entries[0],"lookup");
+  const a = app(saved, false);
+  try {
+    a.run('select("lessons"); openLesson("private")');
+    a.w.sessionStorage.setItem(authStorageKey, "synthetic-session-token");
+    let downloads = 0, exported, prompts = 0, confirmed = false, pickerOpens = 0;
+    a.w.Blob = Blob;
+    a.w.URL.createObjectURL = blob => { exported = blob; return "blob:fixture"; };
+    a.w.HTMLAnchorElement.prototype.click = () => downloads++;
+    a.w.confirm = () => { prompts++; return confirmed; };
+    const openBackup = () => { a.$("appSettings").click(); a.$("settings-backup-button").click(); };
+    openBackup();
+    a.$("settingsBack").click();
+    openBackup();
+    a.$("settings-backup-button").click();
+    a.$("settings-backup-button").click();
+    a.$("settingsBackupExport").click();
+    assert.equal(downloads, 1);
+    assert.match(a.$("settingsBackupStatus").textContent,/download started/);
+    const exportedText = await exported.text();
+    assert.doesNotMatch(exportedText, /synthetic-session-token/);
+    const backup = JSON.parse(exportedText);
+    assert.equal(backup.format, "myCello-backup");
+    assert.equal(backup.version, 1);
+    assert.deepEqual(backup.database, saved);
+
+    const picker = a.$("settingsBackupFile");
+    picker.click = () => pickerOpens++;
+    a.$("settingsBackupRestore").click();
+    assert.equal(pickerOpens, 1);
+    const current = structuredClone(saved);
+    current.lessons[0].title = "Before restore";
+    current.personalPronunciationRules = [{key:"zhu",hint:"pre-restore rule"}];
+    a.run(`captureCommit(${JSON.stringify(current)})`);
+    const choose = async text => {
+      Object.defineProperty(picker, "files", { configurable:true, value:text === undefined ? [] : [{text:async () => text}] });
+      await picker.onchange();
+      assert.equal(a.$("settingsPage").hidden, false);
+      assert.equal(a.$("settings-backup-panel").hidden, false);
+    };
+    await choose(undefined);
+    await choose("{ broken");
+    assert.match(a.$("settingsBackupStatus").textContent, /was not restored/);
+    await choose(JSON.stringify({format:"myCello-backup",version:1,database:{}}));
+    assert.match(a.$("settingsBackupStatus").textContent, /was not restored/);
+    assert.equal(prompts, 0);
+    await choose(exportedText);
+    assert.match(a.$("settingsBackupStatus").textContent, /Restore canceled/);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")), current);
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2-before-restore"), null);
+    confirmed = true;
+    await choose(exportedText);
+    assert.equal(prompts, 2);
+    assert.match(a.$("settingsBackupStatus").textContent, /Backup restored/);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")), saved);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2-before-restore")), current);
+    assert.equal(a.w.sessionStorage.getItem(authStorageKey), "synthetic-session-token");
+    a.$("settingsBack").click();
+    assert.equal(a.run("activeLesson.id"), "private");
+    assert.equal(a.$("title").textContent, "Fixture lesson");
+    assert.equal(a.run("activeLesson === db.lessons[0]"), true);
+  } finally { a.dom.window.close(); }
+});
+
+test("Settings keeps stable disclosure state and inputs during ordinary account refresh", async () => {
+  const a = hostedApp(learnerFixture(), mockHostedDictionary());
+  try {
+    a.$("appSettings").click();
+    const form = a.$("dictionarySignIn");
+    form.elements.email.value = "typed@example.test";
+    form.elements.password.value = "synthetic draft";
+    a.run("dictionaryAccountChanged()");
+    assert.equal(a.$("dictionarySignIn"), form);
+    assert.equal(form.elements.password.value, "synthetic draft");
+    a.$("settings-dictionary-button").click();
+    assert.equal(form.elements.password.value, "");
+    a.run("dictionaryAccountChanged()");
+    assert.equal(a.$("settings-dictionary-button").getAttribute("aria-expanded"), "true");
+    await a.run('dictionaryAuth.signIn("first@example.test","fixture-password")');
+    assert.equal(a.$("settings-account-label").textContent, "My account");
+    assert.equal(a.$("settings-dictionary-button").getAttribute("aria-expanded"), "true");
+  } finally { a.dom.window.close(); }
+});
+
+test("dedicated account Settings confirms registration and joins without claiming saved vocabulary", async () => {
+ const data = learnerFixture();
+ require("../dictionary-submission.js").enqueue(data,data.entries[0],"lookup");
+ const origin = "https://mycello.example.test/";
+ const paths = [];
+ const a = app(data,false,origin,(w) => {
+   Object.defineProperty(w,"crypto",{value:crypto});
+   w.TextEncoder = TextEncoder;
+   Object.defineProperty(w.navigator,"locks",{value:{request:(_name,run)=>Promise.resolve().then(run)}});
+   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+   w.fetch=async (address, options) => {
+     const path = new URL(address,origin).pathname;
+     if (path === "/auth/v1/signup") {
+       paths.push("signup");
+       return Response.json({});
+     }
+     if (path === "/auth/v1/token") {
+       paths.push("confirm");
+       return Response.json({user:{id:learnerA},access_token:"fixture.access.first",refresh_token:"fixture-refresh",expires_in:900});
+     }
+     if (path === "/functions/v1/vocabulary-intake") {
+       const body = JSON.parse(options.body);
+       paths.push(body.mode);
+       return Response.json(body.mode === "account" ? {membership:"invited",canEnroll:true} : {enrolled:true});
+     }
+     return new Response(null,{status:404});
+   };
+ },origin);
+ try {
+   a.$("appSettings").click();
+   assert.ok(a.$("dictionaryRemember"));
+   const form = a.$("dictionaryAccount").querySelector("details form");
+   form.elements.email.value = "learner@example.test";
+   form.elements.newPassword.value = "fixture-password";
+   await form.onsubmit({preventDefault(){},submitter:form.querySelector('[value="confirm"]')});
+   assert.deepEqual(paths,["signup"]);
+   assert.equal(form.elements.newPassword.value,"");
+   await a.run('dictionaryAuth.completeEmailFlow("confirm","fixture-code")');
+   await tick();
+   assert.deepEqual(paths,["signup","confirm","account"]);
+   const join = [...a.$("dictionaryAccount").querySelectorAll("button")].find(button => button.textContent === "Accept invitation");
+   assert.equal(join.hidden,false);
+   await join.onclick();
+   assert.deepEqual(paths,["signup","confirm","account","enroll"]);
+   assert.equal(a.run("dictionarySubmission.access()"),"unclaimed");
+   assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+ } finally { a.dom.window.close(); }
+});
+
+test("restored profile keeps 14 linked jobs, receipts, pronunciation and learning data through account lifecycle", async () => {
+ const origin = "https://mandarin.example.test/";
+ const data = learnerFixture();
+ data.personalPronunciationRules = [{key:"zhu",hint:"synthetic pronunciation"}];
+ data.memoryPalaces = [{id:"home",name:"Fixture",image:"data:image/png;base64,YQ==",pins:[{id:"pin",wordId:"known-local",x:.4,y:.3}]}];
+ data.dictionarySyncOwner = learnerA;
+ data.dictionaryReceiptMarker = "fixture";
+ for (let index = 0; index < 14; index++) {
+   const entry = {id:"pending-"+index,simplified:String.fromCodePoint(0x4e00+index),pinyin:"zhú",meaning:"synthetic "+index,type:"character"};
+   data.entries.push(entry);
+   require("../dictionary-submission.js").enqueue(data,entry,"new");
+ }
+ data.entries[0].dictionaryReceipt = "synthetic-receipt";
+ data.entries[0].dictionaryReceiptOwner = learnerA;
+ data.entries[0].dictionaryResolution = {status:"pending"};
+ const requests = [];
+ const setup = w => {
+   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+   w.fetch = async (address, options) => {
+     const url = new URL(address);
+     if (url.pathname.endsWith("/logout")) return new Response(null,{status:204});
+     if (url.pathname.endsWith("/token")) {
+       const first = JSON.parse(options.body).email.startsWith("first");
+       return Response.json({user:{id:first?learnerA:learnerB}, access_token:"synthetic.access",refresh_token:"synthetic-refresh",expires_in:900});
+     }
+     if (url.pathname.includes("/functions/")) {
+       const {mode} = JSON.parse(options.body);
+       requests.push(mode);
+       assert.ok(["account","enroll"].includes(mode));
+       return Response.json(mode === "account" ? {membership:"invited",canEnroll:true} : {enrolled:true});
+     }
+     return new Response(null,{status:404});
+   };
+ };
+ const init = () => app(data,false,origin,setup,origin);
+ const a = init();
+ let reload;
+ try {
+   a.$("appSettings").click();
+   assert.equal(a.$("personalRules").value,"zhu = synthetic pronunciation");
+   assert.equal(a.run('personalGeneratedHint({pinyin:"zhú"})'),"synthetic pronunciation");
+   assert.equal(a.run('displaySound(entry("known-local"))'),"fixture hint");
+   await a.run('dictionaryAuth.signIn("first@example.test","synthetic")');
+   await tick();
+   const accept = [...a.$("dictionaryAccount").querySelectorAll("button")].find(button => button.textContent === "Accept invitation");
+   await accept.onclick();
+   assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+   reload = app(data,false,origin,w => { setup(w); w.sessionStorage.setItem(authStorageKey,a.w.sessionStorage.getItem(authStorageKey)); },origin);
+   assert.equal(reload.run("dictionaryAuth.account().id"),learnerA);
+   await a.run("dictionaryAuth.signOut()");
+   await a.run('dictionaryAuth.signIn("second@example.test","synthetic")');
+   await tick();
+   assert.deepEqual(requests,["account","enroll","account"]);
+   assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+   assert.deepEqual(JSON.parse(reload.w.localStorage.getItem("mandarinAppV2")),data);
+   let backupFile;
+   a.w.Blob = Blob;
+   a.w.URL.createObjectURL = blob => { backupFile = blob; return "blob:fixture"; };
+   a.w.HTMLAnchorElement.prototype.click = () => {};
+   a.run("captureExport()");
+   const backupText = await backupFile.text();
+   assert.equal(JSON.parse(backupText).version,1);
+   assert.doesNotMatch(backupText,/synthetic\.access|synthetic-refresh|myCelloVocabularyAuthV1/);
+   await reload.run("captureImport({text:async()=>"+JSON.stringify(backupText)+"})");
+   assert.deepEqual(JSON.parse(reload.w.localStorage.getItem("mandarinAppV2")),data);
+ } finally { a.dom.window.close(); reload?.dom.window.close(); }
+});
+
+test("isolated hosted queue preserves offline saves across account changes and retries without duplicate staging", async () => {
+  const mock = mockHostedDictionary();
+  mock.loseNextSubmission = true;
+  const a = hostedApp(learnerFixture(), mock, {allowClaim:true});
+  let reloaded;
+  try {
+    a.run("select('lessons');openLesson('private')");
+    a.$("addLessonWords").click();
+    manual(a,"竹");
+    a.run("captureSetSelection(0,1)");
+    a.$("capSave").click();
+    await tick();
+    manual(a,"紙傘");
+    a.run("captureSetSelection(0,2)");
+    a.$("capPinyin").value = "zhǐ sǎn";
+    a.$("capMeaning").value = "paper umbrella";
+    a.$("capTranslation").value = "fixture translation";
+    a.$("capNote").value = "fixture note";
+    a.$("capSave").click();
+    await tick();
+    const saved = JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.deepEqual(saved.dictionarySubmissions.map(job => job.mode),["lookup","new"]);
+    assert.deepEqual(mock.requests,[]);
+
+    a.$("appSettings").click();
+    assert.match(a.$("dictionaryQueueCounts").textContent,/Lookups: 1 waiting.*Submissions: 1 waiting/);
+    await signInFixture(a);
+    assert.deepEqual(mock.requests,[]);
+    a.run("dictionarySubmission.claim()");
+    await until(() => a.$("dictionaryQueueCounts").textContent.includes("Submissions: 0 waiting · 1 retrying"), "new job should be retrying");
+    assert.match(a.$("dictionaryQueueDetails").textContent,/Check the connection or retry/);
+    assert.equal(mock.submissions.size,1);
+    assert.equal(a.run("entry('known-local').centralDictionaryId"),centralWord);
+    assert.equal(mock.requests.filter(body => body.mode === "scan").length,1);
+
+    Object.defineProperty(a.w.navigator,"onLine",{configurable:true,value:false});
+    a.w.dispatchEvent(new a.w.Event("offline"));
+    assert.match(a.$("dictionaryQueueStatus").textContent,/Offline/);
+    a.$("dictionaryAccount").querySelector("button").click();
+    assert.match(a.$("dictionaryQueueStatus").textContent,/Signed out/);
+    await signInFixture(a,"second@example.test");
+    assert.match(a.$("dictionaryQueueStatus").textContent,/paused for this account/);
+    assert.throws(() => a.run("dictionarySubmission.claim()"),/cannot be linked/);
+    assert.equal(a.run("db.dictionarySubmissions.length"),1);
+    Object.defineProperty(a.w.navigator,"onLine",{configurable:true,value:true});
+    a.w.dispatchEvent(new a.w.Event("online"));
+    await tick();
+    assert.equal(mock.requests.filter(body => body.mode === "new").length,1);
+
+    a.$("dictionaryAccount").querySelector("button").click();
+    await signInFixture(a);
+    a.$("dictionaryQueueDetails").querySelector("button").click();
+    await until(() => a.run("db.dictionarySubmissions.length") === 0,"retry should acknowledge the staged word");
+    const synchronized = JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.match(a.$("dictionarySynchronized").textContent,/1 linked · 1 pending verification/);
+    assert.equal(mock.stageWrites.length,2);
+    assert.equal(mock.submissions.size,1);
+    assert.deepEqual(mock.stageWrites[0],mock.stageWrites[1]);
+    assert.deepEqual(Object.keys(mock.stageWrites[0].p_word).sort(),["entry_type","hanzi","meaning_en","pinyin","traditional_hanzi"]);
+    assert.doesNotMatch(JSON.stringify(mock.requests),/fixture (hint|example|pin|translation|note|lesson)/i);
+    for (const key of ["lessons","reviews","palace","examples","lessonPractice"]) assert.deepEqual(synchronized[key],saved[key]);
+    assert.deepEqual(synchronized.entries.map(entry => entry.id),saved.entries.map(entry => entry.id));
+    assert.equal(synchronized.entries.find(entry => entry.id === "known-local").pronunciationHint,"fixture hint");
+    assert.equal(synchronized.entries.find(entry => entry.dictionaryReceipt).dictionaryReceiptOwner,learnerA);
+
+    const session = a.w.sessionStorage.getItem(authStorageKey);
+    a.dom.window.close();
+    reloaded = hostedApp(synchronized,mock,{session});
+    reloaded.$("appSettings").click();
+    assert.match(reloaded.$("dictionaryAccount").textContent,/Signed in/);
+    assert.equal(reloaded.run("dictionarySubmission.access()"),"ready");
+    assert.equal(reloaded.run("db.dictionarySubmissions.length"),0);
+  } finally { reloaded?.dom.window.close(); a.dom.window.close(); }
+});
+
+test("refresh rejection updates open Settings and preserves jobs even when session storage is unavailable", async () => {
+  const mock = mockHostedDictionary();
+  mock.rejectRefresh = true;
+  const data = {...learnerFixture(),dictionarySyncOwner:learnerA};
+  require("../dictionary-submission.js").enqueue(data,data.entries[0],"lookup");
+  const session = JSON.stringify({id:learnerA,email:"first@example.test",access:"fixture.access.first",refresh:"fixture-refresh",expiresAt:0});
+  const a = hostedApp(data,mock,{session});
+  try {
+    a.$("appSettings").click();
+    await until(() => a.$("dictionarySignIn"),"refresh rejection should show sign-in");
+    assert.match(a.$("dictionaryAccount").textContent,/Sign in again/);
+    assert.equal(a.w.sessionStorage.getItem(authStorageKey),null);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+    assert.deepEqual(mock.requests,[]);
+
+    const setItem = a.w.Storage.prototype.setItem;
+    a.w.Storage.prototype.setItem = function(key, value) {
+      if (key === authStorageKey) throw Error("fixture session storage write failure");
+      return setItem.call(this,key,value);
+    };
+    Object.defineProperty(a.w.navigator,"onLine",{configurable:true,value:false});
+    await signInFixture(a);
+    assert.match(a.$("dictionaryAccount").textContent,/Session storage is unavailable/);
+    a.$("dictionaryAccount").querySelector("button").click();
+    assert.ok(a.$("dictionarySignIn"));
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+  } finally { a.dom.window.close(); }
+});
 
 test('both lesson save paths queue vocabulary locally and Settings previews recovery without submitting', async ()=>{
  const a=app({entries:[],lessons:[{id:'private',title:'Private Lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}},false,'http://127.0.0.1:8765/');
@@ -142,6 +850,8 @@ test('Review uses practice hints and navigation while grading the displayed due 
   assert.equal(a.$('cardCharacter').hidden,true);
   button('again').click();
   button('good').click();
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(db.learningActivity.events.map(e=>[e.entryId,e.context,e.outcome,e.hint]))')),
+    [['three','review','correct',false],['one','review','incorrect',true],['two','review','correct',true]]);
   assert.match(a.$('app').textContent,/caught up/);
   assert.match(a.$('app').querySelector('.lesson-progress').textContent,/3 of 3 reviewed/);
   a.$('reviewBack').click();
@@ -256,7 +966,7 @@ test('Lessons always opens the landing from Quiz and practice, while Back keeps 
  try{
   assertLanding();
   go('quiz');
-  assert.ok(a.$('app').querySelector('[data-choice]'));
+  assert.ok(a.$('app').querySelector('[data-mode="listen"]'));
   go('lessons');
   assertLanding();
   a.w.document.querySelector('[data-lesson="personal"]').click();
@@ -412,12 +1122,16 @@ test('lesson practice hides the answer until its hint and keeps the mode when mo
   a.$('lessonPrevious').click();
   assert.equal(a.$('cardCharacter').hidden,true);
   assert.equal(a.$('cardPinyin').textContent,'yī');
+  assert.equal(a.run('lessonHints.has(entry(lessonPracticeOrder[lessonAt]).id)'),true);
   a.$('shuffleLesson').click();
   assert.equal(a.$('cardCharacter').hidden,true);
   assert.equal(a.$('lessonPinyinPractice').getAttribute('aria-pressed'),'true');
   a.$('lessonPinyinPractice').click();
   assert.equal(a.$('cardReading').hidden,true);
   assert.equal(a.$('cardCharacter'),null);
+  action('next').click();
+  assert.equal(a.run('db.learningActivity.events[0].context'), 'lesson');
+  assert.equal(a.run('db.learningActivity.events[0].method'), 'self');
  }finally{a.dom.window.close()}
 });
 
@@ -706,7 +1420,8 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
   for(let i=0;i<3;i++)a.$('lessonNext').click();
   assert.equal(a.w.document.querySelector('.py').textContent,'ge rén');
   a.w.document.querySelector('nav [data-tab="library"]').click();
-  a.$('dictPending').click();
+  a.$('dictFilter').value='waiting';
+  a.$('dictFilter').dispatchEvent(new a.w.Event('change'));
   assert.match(a.$('app').textContent,/没有/);
  }finally{a.dom.window.close()}
 });
@@ -789,9 +1504,9 @@ test('capture saves personal entry, opens exact word, and persists dictionary re
  assert.match(a.$('capStatus').textContent,/Saved on this device/);
  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));const e=saved.entries.find(x=>x.simplified==='九月');assert.equal(e.dictionaryReview,'pending');assert.equal(e.sound,'dtsiuyue');
  a.w.document.querySelector('#capSaved button').click();assert.equal(a.$('dictPinyin').value,'jiǔyuè');assert.match(a.$('app').textContent,/九月/);assert.equal(a.run('currentEntry().id'),e.id);
- assert.equal(a.$('dictPronunciationHint').value,a.run('displaySound(currentEntry())'));
+ assert.equal(a.$('dictPronunciationHint').placeholder,a.run('displaySound(currentEntry())'));
  a.$('dictPronunciationHint').value='djiou-yué';a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));
- assert.match(a.$('dictStatus').textContent,/Marked reviewed/);
+ assert.match(a.$('dictStatus').textContent,/Saved on this device. Waiting to sync/);
  const after=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));assert.equal(after.entries.find(x=>x.id===e.id).meaning_fr,'septembre');assert.equal(after.entries.find(x=>x.id===e.id).srsEligible,false);assert.deepEqual(after.reviews,saved.reviews);
  const b=app(after);b.run("dictionaryFilter='pending';select('library')");assert.equal([...b.w.document.querySelectorAll('[data-open]')].some(x=>x.dataset.open===e.id),false);
  b.run(`openDictionaryEntry('${e.id}')`);assert.equal(b.$('dictMeaning').value,'September');assert.equal(b.$('dictPronunciationHint').value,'djiou-yué');assert.equal(b.$('cardSoundHint').textContent,'djiou-yué');
@@ -802,7 +1517,7 @@ test('an edited pronunciation hint overrides the built-in hint in lesson practic
  const a=app(undefined,false);
  try{
   a.run("openDictionaryEntry('s0')");
-  assert.equal(a.$('dictPronunciationHint').value,'ii');
+  assert.equal(a.$('dictPronunciationHint').placeholder,'ii');
   a.$('dictPronunciationHint').value='ee (high and steady)';
   a.$('dictSave').click();
   a.run("openLesson('L1')");
@@ -821,7 +1536,7 @@ test('pinyin corrections preserve the original pronunciation hint and personal e
  let b;
  try{
   a.run("openDictionaryEntry('word')");
-  assert.equal(a.$('dictPronunciationHint').value,'sing');
+  assert.equal(a.$('dictPronunciationHint').placeholder,'sing');
   a.$('dictPinyin').value='háng';
   a.$('dictSave').click();
   assert.equal(a.$('cardPinyin').textContent,'háng');
@@ -841,14 +1556,18 @@ test('pinyin corrections preserve the original pronunciation hint and personal e
   assert.equal(b.$('dictPronunciationHint').value,'HAng');
   b.$('dictPronunciationHint').value='';
   b.$('dictSave').click();
-  assert.equal(b.$('dictPronunciationHint').value,'sing');
+  assert.equal(b.$('dictPronunciationHint').placeholder,'sing');
   assert.equal(b.$('dictPinyin').value,'háng háng');
  }finally{a.dom.window.close();b?.dom.window.close()}
 });
 
-test('dictionary review recovers legacy captures and incomplete entries and refuses incomplete approval',()=>{
+test('dictionary classifies legacy and incomplete captures separately and requires fields to mark checked',()=>{
  const a=app();a.run("db.entries.push({id:'legacy',simplified:'九月',pinyin:'jiǔyuè',meaning:'September',srsEligible:false},{id:'missing',simplified:'工作',pinyin:'',meaning:''});db.examples.push({entryId:'legacy',surface:'九月',sourceType:'manual'});dictionaryFilter='pending';select('library')");
- assert.equal(a.w.document.querySelectorAll('[data-open]').length,2);
+ assert.equal(a.w.document.querySelectorAll('[data-open]').length,0);
+ a.run("dictionaryFilter='unverified';renderLibrary()");
+ assert.equal(a.w.document.querySelector('[data-open]').dataset.open,'legacy');
+ a.run("dictionaryFilter='clarification';renderLibrary()");
+ assert.equal(a.w.document.querySelector('[data-open]').dataset.open,'missing');
  a.run("openDictionaryEntry('missing')");a.$('dictForm').dispatchEvent(new a.w.Event('submit',{cancelable:true}));assert.match(a.$('dictStatus').textContent,/Not saved/);assert.notEqual(a.run("entry('missing').dictionaryReview"),'reviewed');a.dom.window.close();
 });
 test('correcting Chinese text updates lesson practice while preserving its saved record and source',()=>{

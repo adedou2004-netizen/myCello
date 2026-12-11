@@ -1,33 +1,26 @@
 # Settings
 
-Specification status: Draft — not yet approved or complete.
+Status: The accordion and direct Backup & recovery panel are implemented locally and covered by automated and Chromium viewport checks. The implementation specifications are [archived](../archive/SETTINGS_ACCORDION_SPEC.md) after completion. Product-owner visual acceptance remains pending in [SCREENS.md](../SCREENS.md). See the [visual reference](SETTINGS_VISUAL_REFERENCE.png).
 
-![Settings design](./settings.png)
-
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
 
 ## Purpose
 Configure learning preferences and backup/restore.
 
 ## Entry conditions
-Open from bottom navigation.
+Open from the shared header gear. Settings opens as a learner page with Back to the prior view. The existing six bottom destinations remain available.
 
 ## Interface elements
-Preferences and recovery controls; exact layout to confirm.
+Account, Backup & recovery, Dictionary synchronization, and Personal pronunciation rules share one accordion. The account starts expanded on every entry. See the archived [written implementation specification](../archive/SETTINGS_ACCORDION_SPEC.md) for the accepted interaction contract.
 
 ## Behavior
-Confirm pronunciation difficulty, pinyin options, backup and restore behavior.
-
-**Dictionary Synchronization** is part of the existing Settings dialog. It shows queued submissions, provides a read-only scan of active personal vocabulary or a personal backup, and displays central candidates for ambiguous matches. Historical submission requires verification-workflow enablement, a current scan, and specific learner approval. [Recovery and privacy rules](../ARCHITECTURE.md#recovery-and-verification)
+The accordion reuses the [account flow](authentication.md), dictionary status, and the personal pronunciation editor. Backup & recovery exposes export and restore directly. Restore validates the file before asking for confirmation to replace data. Feedback stays in Settings, and the prior learning view reads the restored data on Back without a reload. The hosted queue stays paused.
 
 ## Data
-Local preferences and backup inventory; see ARCHITECTURE.md. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
+The existing version 1 export contains the learning snapshot, including saved reviews, Memory Palaces, pronunciation rules, and queue and receipt metadata. Auth session storage is separate. The format includes limited Capture draft metadata, but restore does not rehydrate that draft or its photo. Existing vocabulary and lesson bundles still merge through the file chooser. See [architecture](../ARCHITECTURE.md#transfer-and-privacy).
 
 ## Navigation
 Return to learning screens.
 
 ## Acceptance criteria
-- [ ] Confirm visual reference and all controls.
-- [ ] Confirm behavior, data writes, navigation and error states.
-- [ ] Obtain explicit specification approval.
-- [ ] Verify implementation and real-device behavior where applicable.
+- [ ] Obtain owner visual approval for the local preview.
+- [ ] Verify on physical devices when the separate release checks are authorized.

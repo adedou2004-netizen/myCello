@@ -78,6 +78,9 @@ summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 }
 .panel-description { color: #334a76; font-size: 14px; margin: 0 0 12px; }
 .verification-page fieldset { border: 0; margin: 0; padding: 7px 0 0; min-width: 0; }
+.verification-auth { max-width: 520px; }
+.verification-auth form { max-width: 420px; }
+.verification-session { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-bottom: 12px; color: #334a76; font-size: 13px; }
 .verification-page form h3 { margin-top: 14px; }
 .verification-page form .actions { margin-top: 12px; }
 .verification-page dd { margin-left: 0; overflow-wrap: anywhere; }

@@ -43,7 +43,7 @@ Request persistent browser storage where supported and handle refusal normally. 
 
 ## 3. Shared Supabase records
 
-The table below uses logical names. See the [live schema reconciliation](design/storageSchema.md) for existing tables, the applied Included Lessons migration, and decisions still open.
+The table below uses logical names. See the [live schema reconciliation](../design/storageSchema.md) for existing tables, the applied Included Lessons migration, and decisions still open.
 
 | Logical table | Fields and purpose |
 | --- | --- |
@@ -247,7 +247,7 @@ Older compatible archives require explicit migrations. Preserve legacy schedules
 ## References
 
 - Prior source: Revision 3 of this same specification, November 25, 2026.
-- Visual reference: [Revised storage diagram](design/storageSchema.png).
+- Visual reference: the historical Revision 4 diagram is not included in the repository. See the current [production schema diagram](../schema.png) for the deployed catalog instead.
 - Anki FSRS explanation: https://docs.ankiweb.net/faqs/what-spaced-repetition-algorithm
 - Anki scheduling options: https://docs.ankiweb.net/manual/deck-options
 - TypeScript implementation documentation to inspect when pinning a version: https://open-spaced-repetition.github.io/ts-fsrs/

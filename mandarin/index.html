@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
-<link rel="stylesheet" href="./capture.css">
-<link rel="stylesheet" href="./lessons.css?v=lesson-forms1">
+<link rel="stylesheet" href="./capture.css?v=settings-backup1">
+<link rel="stylesheet" href="./lessons.css?v=settings-backup1">
 <link rel="stylesheet" href="./palaces.css?v=pinlabels1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
@@ -84,9 +85,11 @@ dialog::backdrop{background:#0008}
 <body>
 <header>
   <div class="brand"><span class="brand-logo"><img src="./design-references/mylexigo-logo.png" alt="myLexiGo"></span><span lang="en">Mandarin (<span lang="zh-Hans">中文</span>)</span><div class="brand-actions"><button id="appHelp" type="button">ⓘ Help</button><button id="appSettings" type="button" aria-label="Settings">⚙</button></div></div>
-  <div class="page-heading"><span id="pageIcon" aria-hidden="true"></span><div><h1 id="title" tabindex="-1">Loading Mandarin</h1><div class="sub" id="subtitle"></div></div></div>
+  <div class="page-heading" id="learningHeading"><span id="pageIcon" aria-hidden="true"></span><div><h1 id="title" tabindex="-1">Loading Mandarin</h1><div class="sub" id="subtitle"></div></div></div>
+  <div class="page-heading settings-heading" hidden><button id="settingsBack" type="button" aria-label="Back"></button><h1 id="settingsTitle" tabindex="-1">Settings</h1></div>
 </header>
 <main id="app" aria-busy="true"></main>
+<main id="settingsPage" aria-labelledby="settingsTitle" hidden></main>
 <nav aria-label="Main navigation">
 <button data-tab="today" disabled>Review</button>
 <button data-tab="library" disabled>My Words</button>
@@ -186,14 +189,17 @@ dialog::backdrop{background:#0008}
 </dialog>
 <dialog id="memoryAidDlg"><div class="dlghead"><strong id="memoryAidTitle">Memory Aid</strong><button id="memoryAidClose" type="button">Close</button></div><div class="dlgbody"><img id="memoryAidImg" alt="App-provided character memory aid" class="hidden"><p id="memoryAidNote"></p><p id="memoryAidStatus" class="muted"></p></div></dialog>
 <dialog id="palacePromptDlg" aria-labelledby="palacePromptTitle"><div class="dlghead"><strong id="palacePromptTitle">Create a vocabulary card</strong><button id="palacePromptClose" type="button">Close</button></div><div class="dlgbody"><p>Copy this into ChatGPT</p><div id="palacePromptWord" class="glyph"></div><label for="palacePromptText">Ready-to-use image-generation request</label><textarea id="palacePromptText" readonly rows="12" style="font-size:16px;font-weight:400"></textarea><button id="palacePromptCopy" class="primary" type="button">Copy this into ChatGPT</button><p id="palacePromptStatus" role="status" aria-live="polite"></p></div></dialog>
-<script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/dist/hanzi-writer.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7.3/dist/hanzi-writer.min.js"
+  integrity="sha384-xd6VpwMU5AxPFzG/nyhXrW70SSR2usiUNV8RrA0wlOjYlCrZyzZC6JiR/mT51pm2" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"
+  integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="./capture-core.js?v=lesson-again1"></script>
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
-<script src="./dictionary-auth.js"></script>
-<script src="./dictionary-submission.js"></script>
-<script src="./dictionary-settings.js"></script>
+<script src="./learning-stats.js?v=quiz-stats1"></script>
+<script src="./dictionary-auth.js?v=auth-invitations1"></script>
+<script src="./dictionary-submission.js?v=queue-stage1.1"></script>
+<script src="./dictionary-settings.js?v=settings-backup1"></script>
 <script src="./shared-lessons.js?v=shared-catalog2"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
@@ -219,7 +225,8 @@ for(let n=0;n<courseEntries.length;n+=10){
   const number=n/10+1, end=Math.min(courseEntries.length,n+10);
   courseLessons.push({id:"L"+number,title:"Lesson "+number+" · Characters "+(n+1)+"–"+end,kind:"course",source:"Mandarin 200",items:courseEntries.slice(n,end).map(e=>e.id)});
 }
-let tab=null, study=null, reviewOrder=[], reviewStarted=false, reviewAt=0, reviewAnswered=0, reviewPinyinPractice=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false, quiz=null;
+let tab=null, study=null, reviewOrder=[], reviewStarted=false, reviewAt=0, reviewAnswered=0, reviewPinyinPractice=false, lessonAt=0, lessonPracticeOrder=[], lessonPinyinPractice=false;
+const reviewHints=new Set(),lessonHints=new Set();
 let lessonTab="personal", activeLesson=null;
 const localAdminServer=["127.0.0.1","localhost"].includes(location.hostname);
 const sharedPreview=localAdminServer&&new URLSearchParams(location.search).get("sharedPreview")==="1";
@@ -251,27 +258,66 @@ async function restoreLearning(){
 }
 const learningReady=restoreLearning();
 const localDictionarySync=localAdminServer;
-const dictionaryAuth=location.origin==="https://adedou2004-netizen.github.io"&&typeof DictionaryAuth!=="undefined"?
-  DictionaryAuth.create({projectUrl:SUPABASE_URL,publicKey:SUPABASE_KEY,storage:sessionStorage}):null;
-const dictionarySyncConnected=()=>localDictionarySync||Boolean(dictionaryAuth?.account());
+// Set to the exact, dedicated HTTPS callback URL only after the account rollout is approved.
+const dictionaryAccountCallback="";
+const dictionaryRegistrationEnabled=false;
+const dictionaryHostedQueueEnabled=false;
+const dictionaryGoogleEnabled=false;
+const dictionaryAccountRelease=dictionaryAccountCallback&&
+  new URL(dictionaryAccountCallback).origin===location.origin&&
+  location.protocol==="https:"&&!location.hostname.endsWith(".github.io");
+const dictionaryAuth=(location.origin==="https://adedou2004-netizen.github.io"||dictionaryAccountRelease)&&typeof DictionaryAuth!=="undefined"?
+  DictionaryAuth.create({projectUrl:SUPABASE_URL,publicKey:SUPABASE_KEY,changed:dictionaryAccountChanged,storage:{
+    getItem:key=>sessionStorage.getItem(key),
+    setItem:(key,value)=>sessionStorage.setItem(key,value),
+    removeItem:key=>sessionStorage.removeItem(key),
+  },enrollmentRedirect:dictionaryAccountRelease?dictionaryAccountCallback:undefined,
+  durableStorage:dictionaryAccountRelease&&navigator.locks?{
+    getItem:key=>localStorage.getItem(key),
+    setItem:(key,value)=>localStorage.setItem(key,value),
+    removeItem:key=>localStorage.removeItem(key),
+  }:undefined,withLock:navigator.locks?fn=>navigator.locks.request("myCelloVocabularyAuth",fn):undefined}):null;
+window.addEventListener("storage",e=>{
+  if(e.key==="myCelloRememberedSessionV1"||e.key===null)dictionaryAuth?.checkPersistence();
+});
+window.addEventListener("pageshow",e=>{
+  if(e.persisted&&dictionaryAccountRelease&&!$("#settingsPage").hidden) refreshSettingsAccount(true);
+});
+const dictionarySyncConnected=()=>localDictionarySync||(dictionaryHostedQueueEnabled&&Boolean(dictionaryAuth?.account()));
 const dictionarySubmission=DictionarySubmission.create({
   getDatabase:()=>db,
   commit:next=>captureCommit(next),
-  send:(mode,values)=>{
+  send:(mode,values,maySend)=>{
     const init={method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(mode==="status"?{mode,receipts:values}:{mode,words:values}),signal:AbortSignal.timeout(30000)};
-    return localDictionarySync?fetch("/api/learner-dictionary-sync",init):dictionaryAuth.send(init);
+    return localDictionarySync?fetch("/api/learner-dictionary-sync",init):dictionaryAuth.send(init,maySend);
   },
   available:()=>dictionarySyncConnected()&&navigator.onLine&&!storageLoadError,
-  changed:updateDictionaryQueueStatus,
+  changed:()=>{
+    updateDictionaryQueueStatus();
+    if(tab!=="library"||!$("#settingsPage").hidden)return;
+    if(study&&entry(study)&&$("#dictStatus"))$("#dictStatus").textContent=dictionaryStatusText(entry(study));
+    else if(!$("#app").contains(document.activeElement))renderLibrary();
+  },
   readingKey:AdminCore.pinyinKey,
   account:()=>dictionaryAuth?.account()?.id||null,
+  requireOwner:Boolean(dictionaryAuth),
+  allowClaim:Boolean(dictionaryAccountRelease&&dictionaryHostedQueueEnabled),
+  manual:Boolean(dictionaryAccountRelease),
+  snapshotCurrent:()=>{
+    try{return !storageLoadError&&localStorage.getItem(KEY)===storageBaseline}catch{return false}
+  },
 });
 function refreshDictionaryDecisions(){
+  if(dictionaryAccountRelease)return;
   void dictionarySubmission.refreshStatuses().catch(error=>updateDictionaryQueueStatus(error.message));
 }
-window.addEventListener("online",()=>{dictionarySubmission.wake();refreshDictionaryDecisions()});
-window.addEventListener("offline",dictionarySubmission.wake);
+window.addEventListener("pagehide",()=>{if(dictionaryAccountRelease)dictionarySubmission.reset()});
+window.addEventListener("storage",event=>{
+  if(dictionaryAccountRelease&&(event.key===KEY||event.key===null))dictionarySubmission.reset();
+});
+window.addEventListener("online",()=>{dictionarySubmission.wake();updateDictionaryQueueStatus();refreshDictionaryDecisions()});
+window.addEventListener("offline",()=>{dictionarySubmission.wake();updateDictionaryQueueStatus()});
 window.addEventListener("focus",refreshDictionaryDecisions);
 function addSmileExample(data){
   if(!Array.isArray(data.examples)) data.examples=[];
@@ -295,7 +341,7 @@ function load(){
   return addSmileExample({entries,lessons,examples:[],reviews:{},palace:{}});
 }
 function save(){
-  if(storageLoadError) throw Error("Saved dictionary could not be read. Use Capture backup/recovery before saving.");
+  if(storageLoadError) throw Error("Saved dictionary could not be read. Use Settings → Backup & recovery before saving.");
   if(localStorage.getItem(KEY)!==storageBaseline) throw Error("Dictionary changed in another tab. Reload before saving.");
   const json=JSON.stringify(db);localStorage.setItem(KEY,json);storageBaseline=json;persistLearning();
 }
@@ -320,7 +366,7 @@ function displaySound(e){
 }
 function renderPersonalPronunciationRules(parent){
   const section=document.createElement("section");
-  section.innerHTML='<h2>Personal pronunciation rules</h2><p>One pinyin spelling or phrase per line, followed by = and your preferred sound clue. Tone marks are ignored for matching. Manual word clues always win. Rules apply to existing and new words automatically. Empty rules disable generated clues.</p><label for="personalRules">Your rules</label><textarea id="personalRules" rows="7" placeholder="Example: xiao = your clue"></textarea><button type="button" id="savePersonalRules">Save personal rules</button><button type="button" id="resetPersonalRules">Use previous built-in clues</button><p id="personalRulesStatus" role="status"></p>';
+  section.innerHTML='<p>One pinyin spelling or phrase per line, followed by = and your preferred sound clue. Tone marks are ignored for matching. Manual word clues always win. Rules apply to existing and new words automatically. Empty rules disable generated clues.</p><label for="personalRules">Your rules</label><textarea id="personalRules" rows="7" placeholder="Example: xiao = your clue"></textarea><div class="row"><button class="primary" type="button" id="savePersonalRules">Save personal rules</button><button type="button" id="resetPersonalRules">Use previous built-in clues</button></div><p id="personalRulesStatus" role="status"></p>';
   parent.append(section);
   const field=section.querySelector("#personalRules"),status=section.querySelector("#personalRulesStatus");
   field.value=(db.personalPronunciationRules||[]).map(rule=>rule.key+" = "+rule.hint).join("\n");
@@ -450,15 +496,17 @@ function renderDueCalendar(){
   $("#calPrev").onclick=()=>{calendarMonthOffset--;renderDueCalendar();$("#calPrev").focus()};
   $("#calNext").onclick=()=>{calendarMonthOffset++;renderDueCalendar();$("#calNext").focus()};
 }
-function grade(id,good){
+function grade(id,good,hint=null){
   const word=entry(id);
   if(DictionarySubmission.suspended(word)||(word&&canonicalReviewOwner(word)!==word.id))return;
-  const r=db.reviews[id]||{strength:2.5,interval:0,streak:0};
+  const r={...(db.reviews[id]||{strength:2.5,interval:0,streak:0})};
   r.streak=good?r.streak+1:0;
   if(!good){r.interval=1;r.strength=Math.max(1.3,r.strength-.2);r.next=Date.now()+86400000}
   else if(r.streak<3){r.interval=0;r.next=Date.now()+600000}
   else {r.interval=Math.max(1,Math.round((r.interval||1)*r.strength));r.next=Date.now()+r.interval*86400000}
-  db.reviews[id]=r; if(word) word.status=r.streak>=3?"review":"learning"; save();
+  const next={...db,reviews:{...db.reviews,[id]:r},entries:db.entries.map(e=>e.id===id?{...e,status:r.streak>=3?"review":"learning"}:e)};
+  captureCommit(word?LearningStats.record(next,{id:captureId(),at:Date.now(),entryId:id,hanzi:word.simplified,
+    context:"review",skill:"recall",outcome:good?"correct":"incorrect",method:"self",hint}):next);
 }
 function examplesFor(id){return db.examples.filter(x=>x.entryId===id)}
 let activeAudio=null;
@@ -1032,7 +1080,7 @@ function checkpointSharedLesson(){
   writeSharedLessonCheckpoint();
   try{save()}catch(error){db=previous;alert(error.message)}
 }
-function updateLessonWord(word,good,saveToWords=false){
+function updateLessonWord(word,good,saveToWords=false,hint=null){
   if(entry(lessonPracticeOrder[lessonAt])?.id!==word.id) return;
   const previous=db;
   const previousIndex=lessonAt, previousOrder=lessonPracticeOrder.slice();
@@ -1060,32 +1108,62 @@ function updateLessonWord(word,good,saveToWords=false){
       lessonAt++;
     }
   }
-  writeSharedLessonCheckpoint();
-  try{save()}catch(error){db=previous;lessonAt=previousIndex;lessonPracticeOrder=previousOrder;alert(error.message);return}
+  try{
+    if(!saveToWords)db=LearningStats.record(db,{id:captureId(),at:Date.now(),entryId:e.id,hanzi:e.simplified,
+      context:"lesson",skill:"recognition",outcome:good?"correct":"incorrect",method:"self",hint});
+    writeSharedLessonCheckpoint();
+    save();
+  }catch(error){db=previous;lessonAt=previousIndex;lessonPracticeOrder=previousOrder;alert(error.message);return}
+  if(!saveToWords)lessonHints.delete(e.id);
   showLesson();
 }
 function renderCapture(lessonId){captureRender(lessonId);}
 function stopPreview(){if(typeof captureLeave==='function') captureLeave();}
 let dictionaryFilter='all';
+const dictionaryLabels={
+  pending:"Pending verification",clarification:"Needs clarification",waiting:"Waiting to sync",retrying:"Retrying sync",
+  held:"Sync on hold","no-match":"No dictionary match",unverified:"Local check available",
+  linked:"Linked to dictionary",approved:"Verification completed",local:"Saved on this device",
+};
+function personalVocabulary(){
+  const personalWords=new Set(db.lessons.filter(l=>!isIncludedLesson(l)).flatMap(l=>l.items));
+  return db.entries.filter(e=>isEnrolled(e)||personalWords.has(e.id)||e.dictionaryReview||
+    (e.source!=="course"&&!e.id.startsWith("course:")));
+}
+function dictionaryStates(){
+  const jobs=new Map(DictionarySubmission.pending(db).map(job=>[job.localId,job]));
+  return word=>DictionarySubmission.verificationState(word,jobs.get(word.id),CaptureCore.needsDictionaryReview(db,word));
+}
+function dictionaryStatusText(word){
+  const state=dictionaryStates()(word);
+  const job=DictionarySubmission.pending(db).find(item=>item.localId===word.id);
+  const message=state==="pending"?"An administrator reviews the submitted vocabulary.":
+    job?.hold==="ambiguous"?"Choose the intended reading and meaning before linking. Connected accounts can scan saved vocabulary in Settings.":
+    state==="clarification"?"Check the captured word and fill in any missing pinyin or English meaning.":
+    state==="waiting"||state==="held"||state==="retrying"?"See Dictionary synchronization in Settings for queue details.":"";
+  return `${dictionaryLabels[state]}.${message?" "+message:""}`;
+}
 function renderLibrary(){
   const q=($("#libQ")?.value||"").toLowerCase();
-  const personalWords=new Set(db.lessons.filter(l=>!isIncludedLesson(l)).flatMap(l=>l.items));
-  const words=db.entries.filter(e=>isEnrolled(e)||personalWords.has(e.id)||e.dictionaryReview||
-    (e.source!=="course"&&!e.id.startsWith("course:")));
-  const pending=words.filter(e=>CaptureCore.needsDictionaryReview(db,e));
-  const list=words.filter(e=>(dictionaryFilter!=='pending'||pending.includes(e))&&(typeof AdminCore!=="undefined"?AdminCore.search([{hanzi:e.simplified,pinyin:e.pinyin,meaning_en:e.meaning,meaning_fr:e.meaning_fr}],q).length>0:(e.simplified+(e.pinyin||"")+(e.meaning||"")+(e.meaning_fr||"")).toLowerCase().includes(q)));
-  $("#app").innerHTML=`<div class="card"><p class="muted">Personal dictionary · saved on this device. Export a backup in Capture to keep a copy. Account sync is not available.</p><div class="row"><button id="dictAll" aria-pressed="${dictionaryFilter==='all'}">All words (${words.length})</button><button id="dictPending" aria-pressed="${dictionaryFilter==='pending'}">Needs review (${pending.length})</button></div><p class="muted">Check captured words here. Dictionary review does not change SRS progress.</p></div><label for="libQ">Search your dictionary</label><input id="libQ" placeholder="Character, pinyin or meaning" value="${escapeHTML(q)}"><p class="muted">Showing ${list.length} words.</p>`+list.map(e=>`<button class="listbtn card" data-open="${escapeHTML(e.id)}"><strong lang="zh-Hans" style="font-size:40px">${escapeHTML(e.simplified)}</strong> ${e.traditional&&e.traditional!==e.simplified?escapeHTML(e.traditional):""}<div class="muted">${escapeHTML(e.type||"character")} · ${escapeHTML(e.pinyin||"pinyin missing")} · ${escapeHTML(displaySound(e))} · ${escapeHTML(e.meaning||"meaning missing")}</div>${pending.includes(e)?'<div>Needs review</div>':''}</button>`).join('')+(list.length?'':'<p>No words in this list.</p>');
+  const words=personalVocabulary();
+  const state=dictionaryStates();
+  const states=new Map(words.map(word=>[word.id,state(word)]));
+  const counts={};
+  for(const key of states.values())counts[key]=(counts[key]||0)+1;
+  const list=words.filter(e=>(dictionaryFilter==="all"||dictionaryFilter===states.get(e.id))&&
+    (AdminCore.search([{hanzi:e.simplified,pinyin:e.pinyin,meaning_en:e.meaning,meaning_fr:e.meaning_fr}],q).length>0));
+  $("#app").innerHTML=`<div class="card"><p class="muted">Your personal words are saved in this browser. Shared dictionary verification and scheduled learning review are separate.</p><label for="dictFilter">Dictionary status</label><select id="dictFilter"><option value="all">All words (${words.length})</option>${Object.entries(dictionaryLabels).filter(([key])=>counts[key]||key===dictionaryFilter).map(([key,label])=>`<option value="${key}">${label} (${counts[key]||0})</option>`).join("")}</select></div><label for="libQ">Search your dictionary</label><input id="libQ" placeholder="Character, pinyin or meaning" value="${escapeHTML(q)}"><p class="muted">Showing ${list.length} words.</p>`+list.map(e=>`<button class="listbtn card" data-open="${escapeHTML(e.id)}"><strong lang="zh-Hans" style="font-size:40px">${escapeHTML(e.simplified)}</strong> ${e.traditional&&e.traditional!==e.simplified?escapeHTML(e.traditional):""}<div class="muted">${escapeHTML(e.type||"character")} · ${escapeHTML(e.pinyin||"pinyin missing")} · ${escapeHTML(displaySound(e))} · ${escapeHTML(e.meaning||"meaning missing")}</div><div>${dictionaryLabels[states.get(e.id)]}</div></button>`).join('')+(list.length?'':'<p>No words in this list.</p>');
   $("#libQ").oninput=()=>{const pos=$("#libQ").selectionStart;renderLibrary();$("#libQ").focus();$("#libQ").setSelectionRange(pos,pos)};
-  $("#dictAll").onclick=()=>{dictionaryFilter='all';renderLibrary()};
-  $("#dictPending").onclick=()=>{dictionaryFilter='pending';renderLibrary()};
+  $("#dictFilter").value=dictionaryFilter;
+  $("#dictFilter").onchange=event=>{dictionaryFilter=event.target.value;renderLibrary();$("#dictFilter").focus()};
   document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openDictionaryEntry(b.dataset.open));
 }
 function openDictionaryEntry(id){
   select('library');study=id;
   const e=entry(id);if(!e)return;
-  $("#title").textContent="Dictionary review";
+  $("#title").textContent="Dictionary entry";
   $("#subtitle").textContent="Check your saved word and its source.";
-  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" lang="zh-Latn" autocapitalize="none" autocomplete="off" spellcheck="false" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Personal pronunciation clue (optional)</label><input id="dictPronunciationHint" value="${escapeHTML(e.pronunciationHint||"")}" placeholder="${escapeHTML(personalGeneratedHint(e))}" autocomplete="off" spellcheck="false"><small>Leave blank to use your automated rules.</small><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark reviewed</button></div><p id="dictStatus" role="status" aria-live="polite">${CaptureCore.needsDictionaryReview(db,e)?'Needs review':'Reviewed'} · saved on this device.</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
+  $("#app").innerHTML=`<button id="dictBack">Back to dictionary</button><div class="card"><h2>Personal dictionary entry</h2><form id="dictForm"><label for="dictHanzi">Chinese word or phrase</label><input id="dictHanzi" lang="zh-Hans" spellcheck="false" value="${escapeHTML(e.simplified)}" required><label for="dictPinyin">Pinyin with tone marks</label><input id="dictPinyin" lang="zh-Latn" autocapitalize="none" autocomplete="off" spellcheck="false" value="${escapeHTML(e.pinyin||'')}" required><label for="dictMeaning">English meaning</label><input id="dictMeaning" value="${escapeHTML(e.meaning||'')}" required><label for="dictPronunciationHint">Pronunciation hint</label><input id="dictPronunciationHint" value="${escapeHTML(e.pronunciationHint||"")}" placeholder="${escapeHTML(personalGeneratedHint(e))}" autocomplete="off" spellcheck="false"><div class="row"><button id="dictSave" type="button">Save changes</button><button type="submit" class="primary">Save and mark checked</button></div><p id="dictStatus" role="status" aria-live="polite">${dictionaryStatusText(e)}</p></form></div><div id="dictPreview">${card(e,'')}</div><div class="card"><h2>Saved source context</h2>${examplesFor(id).map(x=>`<p lang="zh-Hans" style="font-size:28px;white-space:pre-wrap">${escapeHTML(x.surface)}</p><p>${escapeHTML(x.meaning||'')}</p><p class="muted">${escapeHTML(x.source||'')} ${escapeHTML(x.note||'')}</p>`).join('')||'<p>No source context saved.</p>'}</div>`;
   bindCard(e);
   $("#dictBack").onclick=()=>{study=null;select('library')};
   function commitReview(reviewed){
@@ -1099,9 +1177,9 @@ function openDictionaryEntry(id){
       const enteredHint=$("#dictPronunciationHint").value.trim();
       const savedHint=target.pronunciationHint||"";
       const pronunciationHint=enteredHint;
-      if(reviewed&&(!py||!meaning))throw Error('Add pinyin and an English meaning before marking reviewed.');
+      if(reviewed&&(!py||!meaning))throw Error('Add pinyin and an English meaning before marking checked.');
       const readingChanged=target.simplified!==simplified||target.pinyin!==py;
-      const changed=readingChanged||target.meaning!==meaning;
+      const changed=readingChanged||target.meaning!==meaning||savedHint!==pronunciationHint;
       const previousDefault=CaptureCore.defaultPronunciationHint(target);
       if(target.simplified!==simplified&&target.type!=="sentence"){
         if(/^\p{Script=Han}$/u.test(simplified))target.type="character";
@@ -1126,7 +1204,7 @@ function openDictionaryEntry(id){
       $("#dictPronunciationHint").placeholder=personalGeneratedHint(target);
       $("#dictPreview").innerHTML=card(target,'');
       bindCard(target);
-      $("#dictStatus").textContent='Saved on this device. '+(CaptureCore.needsDictionaryReview(db,target)?'Still in Needs review.':'Marked reviewed.');
+      $("#dictStatus").textContent='Saved on this device. '+dictionaryStatusText(target);
     }catch(error){$("#dictStatus").textContent='Not saved: '+error.message;}
   }
   $("#dictSave").onclick=()=>commitReview(false);
@@ -1174,7 +1252,7 @@ function showRecordLevel(stream){
   tick();
  }catch(e){const m=$("#speakMeter");if(m)m.hidden=true}
 }
-async function beginSpeechRecording(){
+async function beginSpeechRecording(recordResult){
  if(speakRecorder&&speakRecorder.state==="recording")return;
  const msg=$("#quizMsg");
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
@@ -1186,7 +1264,7 @@ async function beginSpeechRecording(){
  if(msg)msg.textContent="Asking for microphone access…";
  try{
   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-  if(!document.getElementById("speakCheck") || quizMode!=="speak" || tab!=="quiz"){
+  if(!msg?.isConnected || quizMode!=="speak" || tab!=="quiz"){
    stream.getTracks().forEach(track=>track.stop());return;
   }
   speakStream=stream;
@@ -1195,9 +1273,11 @@ async function beginSpeechRecording(){
   const recorder=format?new MediaRecorder(stream,{mimeType:format}):new MediaRecorder(stream);
   speakRecorder=recorder;
   speakChunks=[];
+  let recordingFailed=false;
   recorder.ondataavailable=event=>{if(event.data?.size)speakChunks.push(event.data)};
-  recorder.onerror=()=>{if(msg)msg.textContent="Microphone recording failed. Check the browser permissions.";finishSpeechRecording()};
+  recorder.onerror=()=>{recordingFailed=true;if(msg)msg.textContent="Microphone recording failed. Check the browser permissions.";finishSpeechRecording()};
   recorder.onstop=()=>{
+    if(speakRecorder!==recorder)return;
     const blob=new Blob(speakChunks,{type:recorder.mimeType||"audio/webm"});
     speakStream?.getTracks().forEach(track=>track.stop());
     speakStream=null;
@@ -1205,12 +1285,13 @@ async function beginSpeechRecording(){
     speakLevelFrame=null;
     if(speakLevelContext){speakLevelContext.close().catch(()=>{});speakLevelContext=null}
     updateRecordButtons(false);
-    if(blob.size>0 && $("#playMySpeech")){
+    if(!recordingFailed&&blob.size>0 && $("#playMySpeech")){
       speakAudioUrl=URL.createObjectURL(blob);
       speakAudio=new Audio(speakAudioUrl);
       $("#playMySpeech").disabled=false;
       if(msg)msg.textContent="Recording captured ("+Math.round(blob.size/1024)+" KB). Tap Play mine to hear it, or record again.";
-    }else if(msg)msg.textContent="No audio was captured. Check your microphone and try again.";
+      try{recordResult?.()}catch(error){if(msg)msg.textContent+=" "+error.message;}
+    }else if(msg&&!recordingFailed)msg.textContent="No audio was captured. Check your microphone and try again.";
     speakChunks=[];
     speakRecorder=null;
   };
@@ -1231,39 +1312,261 @@ function playMySpeech(){
  speakAudio.currentTime=0;
  speakAudio.play().catch(()=>{const m=$("#quizMsg");if(m)m.textContent="Playback blocked. Tap Play mine again."});
 }
+let hearQuestion=null, hearPlayback=0, hearAudio=null;
+
+function quizAttempt(id, target, skill, outcome, method, hint=false){
+  const next=LearningStats.record(db,{id,at:Date.now(),entryId:target.id,hanzi:target.simplified,
+    context:"quiz",skill,outcome,method,hint});
+  if(next!==db)captureCommit(next);
+}
+
+function stopHearAudio(){
+  hearPlayback++;
+  if(hearAudio){hearAudio.pause();hearAudio=null}
+  window.speechSynthesis?.cancel();
+}
+
+function renderHear(modes){
+  if(!hearQuestion){
+    const pool=db.entries.filter(e=>e.pinyin&&e.type!=="sentence"&&/^\p{Script=Han}+$/u.test(e.simplified)&&!DictionarySubmission.suspended(e));
+    if(!pool.length){
+      $("#app").innerHTML=`<div class="card">${modes}<p>Save a word with pinyin to practise listening.</p></div>`;
+      return;
+    }
+    const distinct=new Map(pool.map(word=>[word.simplified,word]));
+    if(distinct.size===1)for(const word of courseEntries)if(!distinct.has(word.simplified))distinct.set(word.simplified,word);
+    const target=pool[Math.floor(Math.random()*pool.length)];
+    distinct.delete(target.simplified);
+    const others=[...distinct.values()];
+    shuffleOrder(others);
+    const options=[target,...others.slice(0,3)];
+    shuffleOrder(options);
+    hearQuestion={id:captureId(),target,options,heard:false,answer:null};
+  }
+  const question=hearQuestion;
+  const {target,options}=question;
+  $("#app").innerHTML=`<div class="card">${modes}<p>Play the audio, then choose the word you heard.</p>
+    <button class="primary" id="play" type="button">Hear the word</button>
+    <div class="quiz-answer-grid" role="group" aria-label="Answer choices">${options.map((choice,i)=>
+      `<button class="quiz-answer glyph" lang="zh-Hans" type="button" data-choice="${i}" ${[...choice.simplified].length>4?"data-long":""} disabled>${escapeHTML(choice.simplified)}</button>`).join("")}</div>
+    <p id="quizMsg" role="status" aria-live="polite"></p><button id="nextQuiz" type="button" disabled>Next</button></div>`;
+  const message=$("#quizMsg"),choices=[...$("#app").querySelectorAll("[data-choice]")];
+  function reflectAnswer(){
+    choices.forEach((button,i)=>{
+      button.disabled=!question.heard||question.answer!==null;
+      if(question.answer===i)button.dataset.selected="true";
+      if(question.answer!==null&&options[i]===target)button.dataset.correct="true";
+    });
+    $("#nextQuiz").disabled=question.answer===null;
+    if(question.answer!==null){
+      message.replaceChildren(document.createTextNode(options[question.answer]===target?"Correct. ":"Incorrect. Correct answer: "));
+      for(const [value,lang] of [[target.simplified,"zh-Hans"],[target.pinyin,"zh-Latn"],[target.meaning||"Meaning unavailable","en"]]){
+        if(!value)continue;
+        if(message.lastChild.nodeType===1)message.append(" · ");
+        const part=document.createElement("span");
+        part.lang=lang;part.textContent=value;message.append(part);
+      }
+    }
+  }
+  $("#play").onclick=async()=>{
+    stopHearAudio();
+    const current=hearPlayback;
+    const stillHere=()=>current===hearPlayback&&message.isConnected;
+    const playing=()=>{
+      if(!stillHere())return;
+      question.heard=true;
+      $("#play").textContent="Replay audio";
+      if(question.answer===null)message.textContent="";
+      reflectAnswer();
+    };
+    const failed=()=>{
+      if(stillHere()){
+        if(question.answer===null) message.textContent="Audio could not play. Tap Hear the word to retry.";
+        else message.append(" Audio could not play. Try replaying.");
+      }
+    };
+    const url=DictionarySubmission.canonicalId(target)?SharedLessons.audioUrl(target.centralAudioPath||target.audio_path,SUPABASE_URL):null;
+    if(url){
+      try{hearAudio=new Audio(url);await hearAudio.play();playing();return;}
+      catch{if(!stillHere())return;}
+    }
+    try{
+      const voice=new SpeechSynthesisUtterance(target.simplified);
+      voice.lang="zh-CN";voice.rate=.75;voice.onstart=playing;voice.onerror=failed;
+      speechSynthesis.speak(voice);
+    }catch{failed();}
+  };
+  choices.forEach((button,i)=>button.onclick=()=>{
+    if(!button.isConnected||!question.heard||question.answer!==null)return;
+    try{
+      quizAttempt(question.id,target,"hear",options[i]===target?"correct":"incorrect","choice");
+      question.answer=i;
+      reflectAnswer();
+      $("#nextQuiz").focus();
+    }catch(error){message.textContent=error.message;}
+  });
+  $("#nextQuiz").onclick=()=>{
+    if(question.answer===null)return;
+    hearQuestion=null;
+    renderQuiz();
+    $("#play")?.focus();
+  };
+  reflectAnswer();
+}
+
+const statsSections=[
+  ["vocabulary","Vocabulary overview","Saved words and learning status"],
+  ["progress","Learning progress","Hanzi encountered, recognized and toward your goal"],
+  ["performance","Quiz performance","Recorded results for Hear, Speak and Draw"],
+  ["review","Review & retention","Scheduled reviews and observed recall"],
+  ["practice","Words needing practice","Words with repeated recorded mistakes"],
+];
+const skillLabels={hear:"Hear",speak:"Speak",draw:"Draw",review:"Review",lesson:"Lesson practice"};
+const accuracyText=value=>value===null?"No graded answers yet":new Intl.NumberFormat(undefined,{style:"percent",maximumFractionDigits:1}).format(value);
+let statsPeriod="all";
+
+function renderStats(modes){
+  $("#app").innerHTML=modes+statsSections.map(([key,title,summary])=>`
+    <section class="card settings-section">
+      <h2><button type="button" class="settings-toggle" id="stats-${key}-button" aria-expanded="false"
+          aria-controls="stats-${key}" aria-labelledby="stats-${key}-label" aria-describedby="stats-${key}-summary">
+        <span class="settings-toggle-text"><span id="stats-${key}-label">${title}</span>
+          <span id="stats-${key}-summary" class="settings-summary">${summary}</span></span>
+        <span class="settings-chevron">${screenIcon("disclosure")}</span>
+      </button></h2>
+      <div class="settings-panel" id="stats-${key}" role="region" aria-labelledby="stats-${key}-label" hidden></div>
+    </section>`).join("");
+  for(const [key] of statsSections){
+    const button=$(`#stats-${key}-button`),panel=$(`#stats-${key}`);
+    button.onclick=()=>{
+      panel.hidden=!panel.hidden;
+      button.setAttribute("aria-expanded",String(!panel.hidden));
+      if(!panel.hidden)renderStatsPanel(key,panel);
+    };
+  }
+}
+
+function renderStatsPanel(key,panel){
+  if(storageLoadError){
+    panel.textContent="Learning data could not be loaded. Open Settings → Backup & recovery to check your saved data.";
+    return;
+  }
+  const summary=LearningStats.summarize({database:db,words:personalVocabulary().filter(e=>!DictionarySubmission.suspended(e)),
+    learned:e=>e.srsEligible!==false&&(["review","known"].includes(e.status)||e.practicePasses>=3||db.lessonPractice?.[e.id]?.passes>=3),
+    dictionaryStatus:dictionaryStates(),due:dueIds().length,period:statsPeriod});
+  const {vocabulary:v,review:r}=summary;
+  if(key==="vocabulary"){
+    panel.innerHTML=`<ul><li>Saved vocabulary <strong>${v.saved}</strong></li><li>Learned <strong>${v.learned}</strong></li>
+      <li>Still learning <strong>${v.learning}</strong></li><li>Unclassified <strong>${v.unclassified}</strong></li>
+      <li>Pending verification <strong>${v.pending}</strong></li></ul>
+      <p>Learned uses recorded lesson graduation or established Review or Known status. Incomplete entries may be unclassified. Pending verification can overlap learning status.</p>`;
+  }
+  if(key==="progress"){
+    const {recognized,encountered,goal,history}=summary;
+    const dateLabel=day=>new Date(day).toLocaleDateString();
+    const points=history.map(({day,count})=>`<li>${dateLabel(day)} <meter min="0" max="${recognized}" value="${count}" aria-label="Cumulative recognized Hanzi"></meter> ${count}</li>`);
+    panel.innerHTML=`<p><strong>${encountered}</strong> unique Hanzi encountered in saved words</p>
+      <p>${recognized?`<strong>${recognized}</strong> individually recognized at least once`:"Individual recognition is not yet measured."}</p>
+      <p>Recognition counts successful unaided Hear answers for single Hanzi. Compounds and attempts with unknown hint use do not qualify.</p>
+      ${recognized?`<label for="statsGoalProgress">Goal progress ${recognized} / ${goal}</label><progress id="statsGoalProgress" value="${Math.min(recognized,goal)}" max="${goal}"></progress>
+        <details><summary>Recognition by date</summary><ol class="stats-history">${points.join("")}</ol></details>`:""}
+      <form id="statsGoalForm"><label for="statsGoal">Hanzi goal on this device</label>
+        <div class="row"><input id="statsGoal" type="number" required min="1" max="100000" step="1" value="${goal}"><button type="submit">Save goal</button></div>
+        <p id="statsGoalStatus" role="status"></p></form>`;
+    $("#statsGoalForm").onsubmit=event=>{
+      event.preventDefault();
+      try{
+        captureCommit(LearningStats.setGoal(db,$("#statsGoal").valueAsNumber));
+        renderStatsPanel(key,panel);
+        $("#statsGoal").focus();
+        $("#statsGoalStatus").textContent="Goal saved on this device.";
+      }catch(error){$("#statsGoalStatus").textContent=error.message;}
+    };
+  }
+  if(key==="performance"){
+    panel.innerHTML=`<label for="statsPeriod">Result period</label><select id="statsPeriod">
+      <option value="today">Today</option><option value="week">7 days</option><option value="all">All time</option></select>
+      <p>Tracking began when this version was first used for practice. Speak recordings are ungraded. Draw scores completed stroke order with a guide.</p>
+      ${Object.entries(summary.performance).map(([skill,tally])=>`<h3>${skillLabels[skill]}</h3><p>
+        ${tally.graded} graded · ${tally.correct} correct · ${tally.incorrect} incorrect · ${accuracyText(tally.accuracy)}<br>
+        ${tally.ungraded} ungraded · ${tally.skipped} skipped</p>`).join("")}`;
+    $("#statsPeriod").value=statsPeriod;
+    $("#statsPeriod").onchange=event=>{statsPeriod=event.target.value;renderStatsPanel(key,panel);$("#statsPeriod").focus();};
+  }
+  if(key==="review"){
+    panel.innerHTML=`<ul><li>Due now <strong>${r.due}</strong></li><li>Reviews recorded today <strong>${r.graded}</strong></li>
+      <li>Self-assessed accuracy today <strong>${accuracyText(r.accuracy)}</strong></li>
+      <li>Review streak <strong>${r.hasHistory?`${r.streak} local calendar days`:"Not yet measured"}</strong></li>
+      <li>Observed delayed recall <strong>${r.observed.graded?`${accuracyText(r.observed.accuracy)} of ${r.observed.graded} self-assessments`:"Not yet measured"}</strong></li></ul>
+      <p>Due now includes overdue words and words ready to begin review under the current interval scheduler. Delayed recall requires an unaided recorded review at least 24 hours after a prior recorded review for the same word.</p>`;
+  }
+  if(key==="practice"){
+    const mistakes=summary.mistakes.map(({word,total,byActivity})=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong>
+      ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}<br>${total} incorrect · ${Object.entries(byActivity).map(([skill,count])=>`${skillLabels[skill]} ${count}`).join(" · ")}</li>`);
+    panel.innerHTML=`<p>Words appear after at least two recorded mistakes across quiz, lessons or review.</p>
+      ${mistakes.length?`<ol>${mistakes.slice(0,10).join("")}</ol>`:"<p>No repeated mistakes recorded yet.</p>"}
+      ${mistakes.length>10?`<details><summary>Show ${mistakes.length-10} more</summary><ol start="11">${mistakes.slice(10).join("")}</ol></details>`:""}`;
+  }
+}
+
 function renderQuiz(){
   stopSpeechListening();
-  const pool=db.entries.filter(e=>e.pinyin&&[...e.simplified].length===1&&!DictionarySubmission.suspended(e));
-  const target=pool[Math.floor(Math.random()*pool.length)];
-  if(!target){$("#app").innerHTML='<p class="card">Capture a word to begin the quiz.</p>';return}
-  quiz=target.id;
-  const modes=`<div class="row" style="margin-bottom:10px"><button data-mode="listen" class="${quizMode==="listen"?"on":""}">Hear</button><button data-mode="speak" class="${quizMode==="speak"?"on":""}">Speak</button><button data-mode="draw" class="${quizMode==="draw"?"on":""}">Draw</button></div>`;
+  stopHearAudio();
+  const modes=`<div class="row quiz-modes" role="group" aria-label="Quiz mode">${[["listen","Hear"],["speak","Speak"],["draw","Draw"],["stats","Stats"]].map(([mode,label])=>
+    `<button type="button" data-mode="${mode}" aria-pressed="${quizMode===mode}" class="${quizMode===mode?"on":""}">${label}</button>`).join("")}</div>`;
+  if(quizMode==="listen"){
+    renderHear(modes);
+  }else if(quizMode==="stats"){
+    renderStats(modes);
+  }else{
+    const pool=db.entries.filter(e=>e.pinyin&&[...e.simplified].length===1&&!DictionarySubmission.suspended(e));
+    const target=pool[Math.floor(Math.random()*pool.length)];
+    if(!target)$("#app").innerHTML=`<div class="card">${modes}<p>Capture a word to begin the quiz.</p></div>`;
+    else renderSpokenOrWrittenQuiz(modes,target);
+  }
+  $("#app").querySelectorAll("[data-mode]").forEach(button=>button.onclick=()=>{
+    if(quizMode===button.dataset.mode)return;
+    quizMode=button.dataset.mode;
+    renderQuiz();
+    $("#app").querySelector('[aria-pressed="true"]')?.focus();
+  });
+}
+
+function renderSpokenOrWrittenQuiz(modes,target){
+  const attemptId=captureId();
   if(quizMode==="speak"){
-    $("#app").innerHTML=`<div class="card">${modes}<div class="glyph">${target.simplified}</div><div class="py">${target.pinyin}</div><div class="fr">Fr-En sound · ${escapeHTML(displaySound(target))}</div><div class="row"><button class="primary" id="speakCheck" type="button">● Record</button><button id="stopSpeak" type="button" class="hidden">■ Stop</button><button id="playMySpeech" type="button" disabled>▶ Play mine</button><button id="referenceSpeech" type="button">▶ Dictionary</button></div><progress id="speakMeter" max="100" value="0" hidden style="width:100%;height:12px;margin-top:12px" aria-label="Microphone input level"></progress><p id="quizMsg" class="muted" role="status" aria-live="polite">Tap Record, speak, then Stop. Your sound stays in this browser tab.</p><button id="nextQuiz" type="button">Next</button></div>`;
-    $("#speakCheck").onclick=beginSpeechRecording;
+    $("#app").innerHTML=`<div class="card">${modes}<div class="glyph">${escapeHTML(target.simplified)}</div><div class="py">${escapeHTML(target.pinyin)}</div><div class="fr">Fr-En sound · ${escapeHTML(displaySound(target))}</div><div class="row"><button class="primary" id="speakCheck" type="button">● Record</button><button id="stopSpeak" type="button" class="hidden">■ Stop</button><button id="playMySpeech" type="button" disabled>▶ Play mine</button><button id="referenceSpeech" type="button">▶ Dictionary</button></div><progress id="speakMeter" max="100" value="0" hidden style="width:100%;height:12px;margin-top:12px" aria-label="Microphone input level"></progress><p id="quizMsg" class="muted" role="status" aria-live="polite">Tap Record, speak, then Stop. Your sound stays in this browser tab.</p><button id="nextQuiz" type="button">Next</button></div>`;
+    $("#speakCheck").onclick=()=>beginSpeechRecording(()=>quizAttempt(captureId(),target,"speak","ungraded","recording",null));
     $("#stopSpeak").onclick=finishSpeechRecording;
     $("#playMySpeech").onclick=playMySpeech;
     $("#referenceSpeech").onclick=()=>speak(target.simplified);
-  } else if(quizMode==="draw"){
-    $("#app").innerHTML=`<div class="card">${modes}<div class="py">${target.pinyin}</div><div class="fr">Fr-En sound · ${escapeHTML(displaySound(target))}</div><button data-act="english" id="showEn" type="button">Show English</button><div id="englishAnswer" class="mean hidden">${target.meaning}</div><div id="writer"></div><div class="row center"><button id="watch" type="button">Watch</button><button id="nextQuiz" type="button">Next</button></div><p id="quizMsg" class="muted">Draw the character.</p></div>`;
-    $("#showEn").onclick=()=>{$("#englishAnswer").classList.toggle("hidden")};
+  }else{
+    $("#app").innerHTML=`<div class="card">${modes}<div class="py">${escapeHTML(target.pinyin)}</div><div class="fr">Fr-En sound · ${escapeHTML(displaySound(target))}</div><button data-act="english" id="showEn" type="button">Show English</button><div id="englishAnswer" class="mean hidden">${escapeHTML(target.meaning)}</div><div id="writer"></div><div class="row center"><button id="watch" type="button">Watch</button><button id="nextQuiz" type="button">Next</button></div><p id="quizMsg" class="muted" role="status">Draw the character.</p></div>`;
+    $("#showEn").onclick=()=>$("#englishAnswer").classList.toggle("hidden");
+    const message=$("#quizMsg");
     try{
-      const writer=HanziWriter.create("writer",target.simplified,{width:300,height:300,padding:12,showOutline:true,showCharacter:false});
-      writer.quiz({onComplete:()=>{$("#quizMsg").textContent="Correct stroke order."; grade(target.id,true)}});
-      $("#watch").onclick=()=>{writer.cancelQuiz(); writer.animateCharacter({onComplete:()=>writer.quiz()})};
-    }catch(e){$("#quizMsg").textContent="Drawing data is not available for "+target.simplified;}
-  } else {
-    const opts=[target].concat(pool.filter(e=>e.id!==target.id).sort(()=>Math.random()-.5).slice(0,3)).sort(()=>Math.random()-.5);
-    $("#app").innerHTML=`<div class="card">${modes}<div class="muted">Listening quiz</div><button class="primary" id="play">Hear the word</button><div class="chips" style="margin-top:12px">${opts.map(e=>`<button class="chip" data-choice="${e.id}">${escapeHTML(e.simplified)}<div class="muted">${escapeHTML(e.pinyin)}</div></button>`).join("")}</div><p id="quizMsg" class="muted"></p><button id="nextQuiz" type="button">Next</button></div>`;
-    $("#play").onclick=()=>speak(target.simplified);
-    document.querySelectorAll("[data-choice]").forEach(b=>b.onclick=()=>{const ok=b.dataset.choice===quiz; $("#quizMsg").textContent=ok?"Correct.":"Not this one. The word was "+target.simplified+" "+target.pinyin; grade(target.id,ok)});
+      const width=Math.min(300,$("#writer").clientWidth||300);
+      const writer=HanziWriter.create("writer",target.simplified,{width,height:width,padding:12,showOutline:true,showCharacter:false,
+        onLoadCharDataError:()=>{message.textContent="Drawing data is unavailable. Try another character.";}});
+      const start=()=>writer.quiz({onComplete:()=>{
+        if(!message.isConnected)return;
+        try{
+          quizAttempt(attemptId,target,"draw","correct","stroke-order",true);
+          message.textContent="Correct stroke order.";
+        }catch(error){message.textContent=error.message;}
+      }});
+      start();
+      $("#watch").onclick=()=>{writer.cancelQuiz();writer.animateCharacter({onComplete:()=>{if(message.isConnected)start();}})};
+    }catch{message.textContent="Drawing data is not available for "+target.simplified;}
   }
-  document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{quizMode=b.dataset.mode; renderQuiz()});
-  const next=$("#nextQuiz"); if(next) next.onclick=renderQuiz;
+  $("#nextQuiz").onclick=renderQuiz;
 }
 function bindCard(e){
+  const hints=tab==="today"?reviewHints:tab==="lesson"?lessonHints:null;
   $("#app").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
+    if(!b.isConnected)return;
     const act=b.dataset.act;
+    if(["hear","english","pinyin","character","examples","vocabularyCard"].includes(act))hints?.add(e.id);
     if(act==="hear") {
       const audio=DictionarySubmission.canonicalId(e)?SharedLessons.audioUrl(e.centralAudioPath||e.audio_path,SUPABASE_URL):null;
       if(audio){
@@ -1280,12 +1583,13 @@ function bindCard(e){
     }
     if(act==="examples"||act==="vocabularyCard") showHint(act,e);
     if(act==="again"||act==="good"){
-      grade(e.id,act==="good");
+      try{grade(e.id,act==="good",reviewHints.has(e.id))}catch(error){alert(error.message);return;}
+      reviewHints.delete(e.id);
       reviewOrder=reviewOrder.filter(id=>id!==e.id);
       reviewAnswered++;
       renderToday();
     }
-    if(act==="lessonAgain"||act==="next") updateLessonWord(e,act==="next");
+    if(act==="lessonAgain"||act==="next") updateLessonWord(e,act==="next",false,lessonHints.has(e.id));
   });
 }
 const WORD_ART={
@@ -1534,13 +1838,21 @@ const screenIcons={
   palaces:'<path d="m2 9 10-6 10 6H2Zm1 12h18M6 10v8m4-8v8m4-8v8m4-8v8"/>',
   quiz:'<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v4H9zm0 9 2 2 4-4"/>',
   myLessons:'<circle cx="12" cy="7" r="4"/><path d="M3 21v-2a8 8 0 0 1 8-5h2a8 8 0 0 1 8 5v2z"/>',
-  includedLessons:'<path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>'
+  includedLessons:'<path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>',
+  back:'<path d="m14 6-6 6 6 6"/>',
+  disclosure:'<path d="m6 9 6 6 6-6"/>',
+  backup:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+  synchronization:'<path d="M20 5v5h-5M4 19v-5h5m-4.5-4a8 8 0 0 1 13-4L20 10M4 14l2.5 4a8 8 0 0 0 13-4"/>',
+  pronunciation:'<path d="M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>'
 };
 function screenIcon(which){
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${screenIcons[which]}</svg>`;
 }
 function select(which,collection="personal",captureLessonId=null){
-  study=null;stopSpeechListening();
+  if(which==="settings"){openSettings();return;}
+  closeSettings();
+   study=null;stopSpeechListening();
+   if(tab==="quiz")stopHearAudio();
   reviewStarted=false;
   activeLesson=null;
   tab=which;
@@ -1549,7 +1861,7 @@ function select(which,collection="personal",captureLessonId=null){
     if(b.dataset.tab===which) b.setAttribute("aria-current","page");
     else b.removeAttribute("aria-current");
   });
-  const titles={today:["Review","Practice and remember your words"],lessons:["Lessons","Create or use ready-made lessons"],capture:["Capture","Save once, then link it to a lesson."],library:["My Words","Your saved vocabulary"],palaces:["Memory Palace",""],quiz:["Quiz","Hear it, then match the character."]};
+  const titles={today:["Review","Practice and remember your words"],lessons:["Lessons","Create or use ready-made lessons"],capture:["Capture","Save once, then link it to a lesson."],library:["My Words","Your saved vocabulary"],palaces:["Memory Palace",""],quiz:["Quiz","Practise and track your progress"]};
   $("#pageIcon").innerHTML=screenIcon(which);
   $("#title").textContent=titles[which][0]; $("#subtitle").textContent=titles[which][1];
   if(which!=="capture") stopPreview();
@@ -1565,24 +1877,13 @@ function startApp(){
   $("#app").removeAttribute("aria-busy");
   for(const button of document.querySelectorAll("nav button")) button.disabled=false;
   $("#appHelp").onclick=()=>showAppInfo("Help","Practice saved or included lessons in Lessons. Review shows words ready for spaced repetition. Use Capture to add vocabulary to your own lessons.");
-  $("#appSettings").onclick=()=>{
-    showAppInfo("Settings","Back up or restore your local Mandarin data.");
-    const button=document.createElement("button");
-    button.textContent="Open backup and recovery";
-    button.onclick=()=>{
-      $("#appInfo").close();
-      select("capture");
-      const recovery=$("#capExport").closest("details");
-      recovery.open=true;
-      recovery.scrollIntoView();
-    };
-    $("#appInfoBody").append(button);
-    renderPersonalPronunciationRules($("#appInfoBody"));
-    renderDictionarySynchronization($("#appInfoBody"));
-  };
+  $("#appSettings").onclick=()=>select("settings");
+  $("#settingsBack").innerHTML=screenIcon("back");
+  $("#settingsBack").onclick=()=>closeSettings(true);
   dictionarySubmission.wake();
   refreshDictionaryDecisions();
   updateDictionaryQueueStatus();
+  if(dictionaryAccountRelease&&dictionaryAuth)void openDictionaryAuthCallback();
 }
 function showAppInfo(title,text){
   $("#appInfoTitle").textContent=title;
@@ -1595,9 +1896,9 @@ document.querySelectorAll("nav button").forEach(b=>{
 });
 if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.then(startApp);
 else startApp();
-if(storageLoadError){const warning=document.createElement('p');warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Capture → Backup and recovery to restore a backup.';document.querySelector('header').append(warning);}
+if(storageLoadError){const warning=document.createElement('p');warning.id='learningStorageWarning';warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Settings → Backup & recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
-<script src="./capture.js?v=lesson-words1"></script>
+<script src="./capture.js?v=settings-backup1"></script>
 <script src="./palaces.js?v=pinlabels1"></script>
 </body>
 </html>

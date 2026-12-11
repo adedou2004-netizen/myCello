@@ -79,4 +79,4 @@ These example names, thumbnails, counts and statuses are **not** instructions to
 - [ ] My Lessons, Included Lessons, New Lesson and actual lesson cards appear.
 - [ ] Lesson progress shows the actual number of lesson words enrolled in global SRS.
 - [ ] The layout matches the approved reference on mobile.
-See [Add words to an existing lesson](../ADD_WORDS_TO_LESSON.md), [My Words, lesson practice, and global SRS](../myCello-my-words-and-srs-rules.md), and the [storage schema](storageSchema.md).
+See the active specification for [adding words to an existing lesson](../active/ADD_WORDS_TO_LESSON.md), [My Words, lesson practice, and global SRS](../myCello-my-words-and-srs-rules.md), and the [storage schema](storageSchema.md).

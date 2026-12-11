@@ -13,10 +13,12 @@ Your objective is to deliver the assigned feature, ready for integration into th
 
 ## 2. Read before implementing
 
-Read the assigned specification and inspect its PNG. Read the relevant shared documents in `mandarin/docs/`:
+Consult [KNOWN_ISSUES.md](KNOWN_ISSUES.md) at the start of each development session. Record newly discovered issues and verification results there using the register’s maintenance rules.
 
-- `PRODUCT.md`: product goals and MVP scope.
-- `ARCHITECTURE.md` and `DATABASE.md`: shared architecture, data contracts, persistence and storage.
+Follow the [Mandarin agent guidance](../AGENTS.md). Read the assigned specification and inspect its PNG. Use the relevant shared documents in `mandarin/docs/`:
+
+- `PRODUCT_REQUIREMENTS.md`: product goals and MVP scope.
+- `ARCHITECTURE.md` and `DATABASE_SCHEMA.md`: shared architecture, data contracts, persistence and storage.
 - `FUNCTIONAL_SPEC.md` and `DECISIONS.md`: business rules and confirmed decisions.
 - `SCREENS.md`: navigation, screen index and approval status.
 - `TEST_PLAN.md`: verification requirements.
@@ -52,11 +54,13 @@ Inspect the existing source code and tests before making changes. Reuse shared c
 4. Test normal flows, errors, empty states, persistence and navigation relevant to the assignment.
 5. Verify visual alignment against the PNG in a real browser at the target viewport; use a real phone where hardware behavior matters.
 6. Run relevant automated tests and regression checks; report actual results and any checks that could not be performed.
-7. Review the diff for unintended changes, commit the work on the assigned branch and report readiness for integration.
+7. Review the diff for unintended changes and report readiness for integration. Commit when the assignment authorizes it.
 
 ## 6. Documentation and completion
 
-Update the assigned specification with implementation notes only when necessary. Do not rewrite approved requirements without a decision from the product owner. Do not create additional Markdown files when the appropriate document already exists. Keep proposed changes separate from confirmed decisions.
+Keep documentation in the lowercase layout enforced by [AGENTS.md](../AGENTS.md): permanent references and reports in `docs/`, unfinished implementation specifications only in `docs/active/`, and completed, superseded, or abandoned specifications in `docs/archive/`. Consolidate overlapping active requirements instead of maintaining parallel specifications.
+
+Do not rewrite approved requirements without a product-owner decision. Do not create additional Markdown files when the appropriate document already exists. Keep proposed changes separate from confirmed decisions. At completion, compare every active specification with implementation, actual tests, and verified deployment evidence; record only demonstrated results, archive completed or superseded specifications with a disposition, and update indexes and links. Documentation does not substitute for implementation or verification, and stale specifications do not authorize reopening completed work or reviving obsolete architecture.
 
 Report progress to the integration owner for incorporation into `PROGRESS.md` and `SCREENS.md`; avoid concurrent edits to these shared files unless explicitly assigned. Do not mark a design approved or a feature tested without evidence and the required approval.
 

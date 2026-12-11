@@ -21,19 +21,83 @@ function environmentStorageKey(env) {
   return env.MYCELLO_SUPABASE_KEY || env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
 }
 
-async function loadStorageKey(dataDir = DATA_DIR, env = process.env) {
+async function loadLocalEnvironment(dataDir = DATA_DIR) {
   let raw;
   try {
     raw = await fs.readFile(path.join(dataDir, ".env.local"), "utf8");
   } catch (error) {
-    if (error.code === "ENOENT") return environmentStorageKey(env)?.trim();
+    if (error.code === "ENOENT") return {};
     throw Error("Could not read the local admin configuration file.");
   }
   try {
-    return parseEnv(raw).MYCELLO_SUPABASE_KEY?.trim() || environmentStorageKey(env)?.trim();
+    return parseEnv(raw);
   } catch {
     throw Error("Could not parse the local admin configuration file.");
   }
+}
+
+async function loadAdminEnvironment(dataDir = DATA_DIR, env = process.env) {
+  return { ...(await loadLocalEnvironment(dataDir)), ...env };
+}
+
+async function loadStorageKey(dataDir = DATA_DIR, env = process.env) {
+  const settings = await loadAdminEnvironment(dataDir, env);
+  return settings.MYCELLO_SUPABASE_KEY?.trim() || environmentStorageKey(settings)?.trim();
+}
+
+function validPublishableKey(value) {
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value || "")) return true;
+  try {
+    const parts = value?.split(".");
+    return parts?.length === 3 && JSON.parse(Buffer.from(parts[1], "base64url")).role === "anon";
+  } catch {
+    return false;
+  }
+}
+
+function validSupabaseProjectUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      url.pathname === "/" && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+function createVocabularyReviewerVerifier({ projectUrl, publishableKey, administratorId, request = fetch } = {}) {
+  return async authorization => {
+    const failure = (status, message) => Object.assign(Error(message), { status });
+    if (!/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u.test(authorization || "") || authorization.length > 8192)
+      throw failure(401, "Sign in with the configured vocabulary administrator account.");
+    if (!validSupabaseProjectUrl(projectUrl) || !validPublishableKey(publishableKey) ||
+        !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(administratorId || ""))
+      throw failure(503, "Configure reviewer authentication on the connected server.");
+
+    let response;
+    try {
+      response = await request(new URL("/auth/v1/user", projectUrl).href, {
+        headers: { apikey: publishableKey, Authorization: authorization },
+        redirect: "error", signal: AbortSignal.timeout(8000), cache: "no-store",
+      });
+    } catch {
+      throw failure(503, "Reviewer sign-in could not be checked. Try again.");
+    }
+    if (response.status === 401 || response.status === 403)
+      throw failure(401, "Your reviewer session expired. Sign in again.");
+    if (!response.ok) throw failure(503, "Reviewer sign-in could not be checked. Try again.");
+
+    let user;
+    try {
+      user = await response.json();
+    } catch {
+      throw failure(503, "Reviewer sign-in could not be checked. Try again.");
+    }
+    if (user?.id !== administratorId || user?.role !== "authenticated" ||
+        user?.is_anonymous || !user?.email_confirmed_at)
+      throw failure(403, "This confirmed account is not the configured vocabulary administrator.");
+    return user.id;
+  };
 }
 
 function storageHeaders(key = environmentStorageKey(process.env)) {
@@ -165,10 +229,10 @@ async function readJson(req) {
 
 function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStorageFetch, {
   lessonPreview = false, historicalDictionarySubmission = false, vocabularyAdministratorId, vocabularyReceiptKey = crypto.randomBytes(32),
+  vocabularyAuthConfig, verifyVocabularyReviewer,
 } = {}) {
   const file = path.join(dataDir, "dictionary.json");
   const syncLearnerDictionary = learnerDictionary(fetchStorage, REST, historicalDictionarySubmission, vocabularyReceiptKey);
-  const verification = vocabularyVerification(fetchStorage, REST, vocabularyAdministratorId);
   let queue = Promise.resolve();
   const read = async () =>
     Core.validate(JSON.parse(await fs.readFile(file, "utf8")));
@@ -215,9 +279,20 @@ function createAdminServer(dataDir = DATA_DIR, fetchStorage = authenticatedStora
         res.setHeader("Content-Type", "application/json");
         return res.end(JSON.stringify(result));
       }
+      if (url.pathname === "/api/vocabulary-verification/config" && req.method === "GET") {
+        if (!validSupabaseProjectUrl(vocabularyAuthConfig?.projectUrl) ||
+            !validPublishableKey(vocabularyAuthConfig.publishableKey))
+          return fail(503, "Reviewer sign-in is not configured on this server.");
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(vocabularyAuthConfig));
+      }
       if (url.pathname === "/api/vocabulary-verification" && ["GET", "POST"].includes(req.method)) {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")
           return fail(403, "Same-origin access required.");
+        if (typeof verifyVocabularyReviewer !== "function")
+          return fail(503, "Reviewer identity verification is not configured on this server.");
+        const reviewerId = await verifyVocabularyReviewer(req.headers.authorization);
+        const verification = vocabularyVerification(fetchStorage, REST, reviewerId);
         const result = req.method === "GET" ? await verification.list() : await verification.act(await readJson(req));
         res.setHeader("Content-Type", "application/json");
         return res.end(JSON.stringify(result));
@@ -554,17 +629,18 @@ async function startAdminServer({
   lessonPreview = false,
 } = {}) {
   let vocabularyReceiptKey;
+  const settings = await loadAdminEnvironment(dataDir, env);
   let fetchStorage = async () => {
     throw Object.assign(Error("Supabase is unavailable in offline mode. Restart without --offline for storage access."), { code: "ADMIN_OFFLINE", status: 503 });
   };
   if (!offline) {
-    const key = await loadStorageKey(dataDir, env);
+    const key = settings.MYCELLO_SUPABASE_KEY?.trim() || environmentStorageKey(settings)?.trim();
     if (!key) throw Error("Set MYCELLO_SUPABASE_KEY in mandarin/admin/.data/.env.local.");
     if (!/^sb_secret_[A-Za-z0-9_-]+$|^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))
       throw Error("Configure a Supabase project Secret key in mandarin/admin/.data/.env.local.");
     vocabularyReceiptKey = env.MYCELLO_VOCABULARY_RECEIPT_KEY?.trim() || key;
     const defaultOrigin = new URL(STORAGE).origin;
-    const project = new URL(env.MYCELLO_SUPABASE_URL?.trim() || defaultOrigin);
+    const project = new URL(settings.MYCELLO_SUPABASE_URL?.trim() || defaultOrigin);
     const localProject = ["localhost", "127.0.0.1"].includes(project.hostname);
     if ((project.protocol !== "https:" && !(project.protocol === "http:" && localProject)) ||
         project.username || project.password || project.pathname !== "/" || project.search || project.hash)
@@ -577,9 +653,18 @@ async function startAdminServer({
     };
     await verifyStorage(fetchStorage);
   }
+  const projectUrl = settings.MYCELLO_SUPABASE_URL?.trim() || new URL(STORAGE).origin;
+  const publishableKey = settings.MYCELLO_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const vocabularyAdministratorId = settings.MYCELLO_VOCABULARY_ADMIN_ID?.trim();
+  const verifyVocabularyReviewer = createVocabularyReviewerVerifier({
+    projectUrl, publishableKey, administratorId: vocabularyAdministratorId, request,
+  });
+  const vocabularyAuthConfig = !offline && validSupabaseProjectUrl(projectUrl) && validPublishableKey(publishableKey)
+    ? { projectUrl: new URL(projectUrl).origin, publishableKey } : undefined;
   const server = createAdminServer(dataDir, fetchStorage, {
     lessonPreview, historicalDictionarySubmission: env.MYCELLO_ENABLE_HISTORICAL_DICTIONARY_SUBMISSION === "1",
-    vocabularyAdministratorId: env.MYCELLO_VOCABULARY_ADMIN_ID?.trim(), vocabularyReceiptKey,
+    vocabularyAdministratorId, vocabularyReceiptKey, verifyVocabularyReviewer,
+    vocabularyAuthConfig,
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -602,4 +687,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { createAdminServer, loadStorageKey, startAdminServer };
+module.exports = { createAdminServer, createVocabularyReviewerVerifier, loadAdminEnvironment, loadStorageKey, startAdminServer };

@@ -3,13 +3,52 @@ const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { createAdminServer } = require("../admin/server.cjs");
 const { learnerDictionary } = require("../admin/learner-dictionary.cjs");
-const { candidate, create, enqueue } = require("../dictionary-submission.js");
+const { candidate, create, enqueue, verificationState } = require("../dictionary-submission.js");
 
 const rest = "https://project.test/rest/v1/";
 const owner = "00000000-0000-4000-8000-000000000001";
 const first = "00000000-0000-4000-8000-000000000002";
 const second = "00000000-0000-4000-8000-000000000003";
 const present = { id: first, user_id: owner, hanzi: "长", traditional_hanzi: "長", pinyin: "cháng", meaning_en: "long; lengthy", entry_type: "character" };
+
+test("verified automatic links fill missing shared fields while incomplete or conflicting senses stay on hold", async () => {
+  const verified = { ...present, verification_status: "verified", audio_path: "mandarin-audio/long.mp3" };
+  const server = learnerDictionary(async (_url, options) => {
+    assert.equal(options.method, undefined);
+    return Response.json([verified]);
+  }, rest, false);
+  const word = { id: "anchored", simplified: "长", pinyin: "chang2", meaning: "", entry_id: first, pronunciationHint: "personal" };
+  const unknown = { ...word, id: "unknown", entry_id: undefined };
+  const conflicting = { ...word, id: "conflicting", pinyin: "zhǎng" };
+  const complete = { ...word, id: "complete", meaning: "long", entry_id: undefined };
+  let db = { entries: [word, unknown, conflicting, complete], reviews: { anchored: { next: 99 } }, examples: [{ entryId: "anchored", note: "private" }] };
+  for (const entry of db.entries) enqueue(db, entry, "new");
+  assert.deepEqual(db.entries.map((entry, index) => verificationState(entry, db.dictionarySubmissions[index])),
+    ["waiting","clarification","waiting","waiting"]);
+  const transitioned = new Promise(resolve => {
+    const worker = create({ getDatabase:()=>db, commit:next=>{db=next;}, available:()=>true,
+      readingKey:require("../admin/core.js").pinyinKey,
+      send:async (mode, words)=>Response.json(await server({mode,words})),
+      changed(){ if(db.dictionarySubmissions.length===2&&db.dictionarySubmissions.every(job=>job.hold))resolve(); } });
+    worker.wake();
+  });
+  let timeout;
+  try {
+    await Promise.race([transitioned,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("Queue did not finish")),1500);})]);
+  } finally { clearTimeout(timeout); }
+  const [linked,,held,exact] = db.entries;
+  assert.equal(linked.centralDictionaryId,first);
+  assert.equal(linked.traditional,"長");
+  assert.equal(linked.pinyin,"chang2");
+  assert.equal(linked.meaning,"long; lengthy");
+  assert.equal(linked.centralAudioPath,verified.audio_path);
+  assert.equal(linked.pronunciationHint,"personal");
+  assert.equal(exact.meaning,"long");
+  assert.equal(exact.centralDictionaryId,first);
+  assert.equal(held.centralDictionaryId,undefined);
+  assert.deepEqual(db.reviews,{anchored:{next:99}});
+  assert.deepEqual(db.examples,[{entryId:"anchored",note:"private"}]);
+});
 
 test("recovery dry run resolves existing senses, finds missing ones, and holds ambiguous or incomplete vocabulary", async () => {
   const requests = [];
@@ -135,6 +174,7 @@ test("a queued word survives a failure and restart without replacing progress or
   enqueue(stored, entry, "new");
   assert.deepEqual(candidate(entry), { hanzi: "长", traditional_hanzi: null, pinyin: "cháng", meaning_en: "long", entry_type: "character", centralId: null });
   assert.equal(candidate({ ...entry, type: "sentence" }), null);
+  assert.equal(candidate({ ...entry, centralDictionaryId:["fixture private data"] }).centralId, null);
   assert.equal(candidate({ ...entry, simplified: "这是私人的。" }), null);
   const original = JSON.parse(JSON.stringify(stored));
 
@@ -158,4 +198,156 @@ test("a queued word survives a failure and restart without replacing progress or
     return Response.json({ results: [{ status: "existing", id: first }] });
   });
   assert.deepEqual(stored, { ...original, entries: [{ ...entry, centralDictionaryId: first }], dictionarySubmissions: [] });
+});
+
+async function waitForQueue(condition) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (condition()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail("Expected queue state was not reached");
+}
+
+test("retry rechecks current eligibility and releases only the selected access hold", async t => {
+  let database = {entries:[
+    {id:"access",simplified:"竹",pinyin:"zhú",meaning:"bamboo"},
+    {id:"incomplete",simplified:"山",pinyin:"",meaning:"mountain"},
+    {id:"private",simplified:"海",pinyin:"hǎi",meaning:"sea"},
+    {id:"historical",simplified:"茶",pinyin:"chá",meaning:"tea"},
+    {id:"ambiguous",simplified:"长",pinyin:"cháng",meaning:"long"},
+    {id:"legacy",simplified:"石",pinyin:"shí",meaning:"stone"},
+  ]};
+  for (const entry of database.entries) enqueue(database,entry,entry.id === "historical" ? "historical" : entry.id === "ambiguous" ? "lookup" : "new");
+  database.entries.find(entry => entry.id === "private").type = "sentence";
+  database.dictionarySubmissions.find(job => job.localId === "legacy").hold = "fixture private upstream detail";
+  const called = [];
+  let accessAllowed = false, active = true;
+  const queue = create({getDatabase:() => database,commit:next => { database = next; },changed(){},available:() => active,
+    send:async (mode,[word]) => {
+      called.push([mode,word.hanzi]);
+      if (mode === "scan") return Response.json({results:[{status:"ambiguous"}]});
+      return accessAllowed ? Response.json({results:[{status:"existing",id:first}]}) :
+        Response.json({error:"fixture private upstream detail"},{status:403});
+    }});
+  t.after(() => { active = false; queue.wake(); });
+  queue.wake();
+  await waitForQueue(() => queue.state().jobs.every(job => job.state === "held"));
+  assert.deepEqual(called,[["new","竹"],["historical","茶"],["scan","长"]]);
+  const details = queue.state().jobs;
+  assert.deepEqual(details.filter(job => job.canRetry).map(job => job.localId),["access"]);
+  assert.match(details.find(job => job.localId === "incomplete").reason,/pinyin and an English meaning/);
+  assert.match(details.find(job => job.localId === "private").reason,/Private captures stay/);
+  assert.match(details.find(job => job.localId === "ambiguous").reason,/intended central meaning/);
+  assert.doesNotMatch(JSON.stringify(details),/fixture private upstream detail/);
+  for (const id of ["incomplete","private","historical","ambiguous","legacy"]) assert.throws(() => queue.retry(id),/Review and save/);
+  const entry = database.entries[0];
+  entry.meaning = "edited without a save";
+  assert.throws(() => queue.retry("access"),/Review and save/);
+  entry.meaning = "bamboo";
+  accessAllowed = true;
+  queue.retry("access");
+  await waitForQueue(() => database.entries[0].centralDictionaryId === first);
+  assert.deepEqual(called.at(-1),["new","竹"]);
+  assert.equal(queue.state().jobs.length,5);
+});
+
+test("failed local commit pauses acknowledgement and retains the exact queue for explicit retry", async t => {
+  let database = {entries:[{id:"local",simplified:"竹",pinyin:"zhú",meaning:"bamboo"}],reviews:{local:{next:321}}};
+  enqueue(database,database.entries[0],"new");
+  const original = structuredClone(database);
+  let writable = false, requests = 0, active = true;
+  const sync = create({getDatabase:() => database,available:() => active,changed(){},
+    commit:next => {
+      if (!writable) throw Error("fixture storage failure");
+      database = next;
+    },
+    send:async () => {
+      requests++;
+      return Response.json({results:[{status:"submitted",submissionId:second}]});
+    }});
+  t.after(() => { active = false; sync.wake(); });
+  sync.wake();
+  await waitForQueue(() => sync.state().saveFailed);
+  sync.wake();
+  await new Promise(resolve => setTimeout(resolve,20));
+  assert.equal(requests,1);
+  assert.deepEqual(database,original);
+  assert.throws(() => sync.retry("local"),/fixture storage failure/);
+  assert.deepEqual(database,original);
+  writable = true;
+  sync.retry("local");
+  await waitForQueue(() => database.dictionarySubmissions.length === 0);
+  assert.deepEqual(database.reviews,original.reviews);
+  assert.equal(database.entries[0].dictionarySubmissionId,second);
+  assert.equal(requests,2);
+});
+
+test("a one-time fixture claim rejects a different receipt owner or a failed local commit", () => {
+  const database = {entries:[{id:"local",simplified:"竹",dictionaryReceiptOwner:second}]};
+  const sync = create({getDatabase:() => database,account:() => first,available:() => true,
+    requireOwner:true,allowClaim:true,commit() { throw Error("fixture storage failure"); },changed(){}});
+  assert.throws(() => sync.claim(), /cannot be linked/);
+  delete database.entries[0].dictionaryReceiptOwner;
+  assert.throws(() => sync.claim(), /fixture storage failure/);
+  assert.equal(sync.access(),"unclaimed");
+  assert.equal(database.dictionarySyncOwner,undefined);
+});
+
+test("manual batches stop on pause, changed signatures, stale browser snapshots, and account replacement", async t => {
+  let database = { dictionarySyncOwner:first, entries:[
+    {id:"a",simplified:"竹",pinyin:"zhú",meaning:"bamboo"},
+    {id:"b",simplified:"茶",pinyin:"chá",meaning:"tea"},
+    {id:"c",simplified:"猫",pinyin:"māo",meaning:"cat"},
+  ]};
+  for (const entry of database.entries) enqueue(database,entry,"lookup");
+  let online=true, current=true, account=first, finish;
+  const sent=[];
+  const sync=create({getDatabase:()=>database,commit:next=>{database=next;},
+    available:()=>online,snapshotCurrent:()=>current,account:()=>account,requireOwner:true,manual:true,
+    changed(){},send:async (_mode,words,maySend)=>{
+      assert.equal(maySend(),true);
+      sent.push(words[0].hanzi);
+      return new Promise(resolve=>{finish=()=>resolve(Response.json({results:[{status:"missing"}]}));});
+    }});
+  t.after(()=>sync.reset());
+  const select=(...ids)=>sync.state().jobs.filter(job=>ids.includes(job.localId)).map(job=>({localId:job.localId,key:job.selectionKey}));
+  sync.wake();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(sent,[]);
+  sync.approveSelection(select("a","b"));
+  await waitForQueue(()=>sent.length===1);
+  sync.pause();
+  finish();
+  await waitForQueue(()=>!sync.state().running);
+  assert.deepEqual(sent,["竹"]);
+  assert.deepEqual(database.dictionarySubmissions.map(job=>job.localId),["b","c"]);
+
+  const stale=select("b");
+  database.entries[1].meaning="green tea";
+  enqueue(database,database.entries[1],"lookup");
+  assert.throws(()=>sync.approveSelection(stale),/changed/);
+  sync.approveSelection(select("b"));
+  online=false;
+  sync.wake();
+  assert.equal(sync.state().selected,1);
+  account=second;
+  sync.wake();
+  account=first;
+  online=true;
+  sync.wake();
+  assert.equal(sync.state().selected,0);
+
+  sync.approveSelection(select("b"));
+  current=false;
+  sync.wake();
+  assert.equal(sync.state().selected,0);
+  current=true;
+  sync.approveSelection(select("b"));
+  await waitForQueue(()=>sent.length===2);
+  sync.reset();
+  const before=structuredClone(database);
+  finish();
+  await waitForQueue(()=>!sync.state().running);
+  assert.deepEqual(database,before);
+  assert.deepEqual(sent,["竹","茶"]);
 });

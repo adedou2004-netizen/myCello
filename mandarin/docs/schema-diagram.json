@@ -1,0 +1,1374 @@
+{
+  "stage": "After legacy TRUNCATE correction",
+  "verification": "2026-12-10  |  Supabase dbqrenlvinqheyjppxby  |  PostgreSQL 17.4",
+  "revision": "Source HEAD 64270cdedc5dfd6b89d17cdb14a00fbe6d60b0ae plus working tree  |  Migration 20261210131253",
+  "tables": [
+    {
+      "name": "public.man_entries",
+      "group": "Dictionary",
+      "rows": 338,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "hanzi",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "traditional_hanzi",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "pinyin",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_en",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "entry_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "part_of_speech",
+          "type": "text[]",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "hsk_level",
+          "type": "smallint",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sound_clue",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "audio_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "usage_note_en",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "admin_notes",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verification_status",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verified_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.man_entry_components",
+      "group": "Dictionary",
+      "rows": 144,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "man_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "component_entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "man_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "position",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "role",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "explanation_en",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verification_status",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.man_entry_research",
+      "group": "Dictionary",
+      "rows": 325,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "man_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "verified_origin_en",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sources",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "imported_research",
+          "type": "jsonb",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verification_status",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verified_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.man_included_lesson_words",
+      "group": "Publishing",
+      "rows": 338,
+      "fields": [
+        {
+          "mark": "PK/FK",
+          "field": "lesson_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "man_included_lessons.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "PK/FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "man_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "position",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.man_included_lessons",
+      "group": "Publishing",
+      "rows": 28,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "title",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "source_label",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sort_order",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "published_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "lesson_cover_image_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.man_vocabulary_submissions",
+      "group": "Publishing",
+      "rows": 1,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "owner_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "submission_key",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "original_vocabulary",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "proposed_vocabulary",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "status",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "verification",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "linguistic_evidence",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "central_entry_id",
+          "type": "uuid",
+          "nullable": true,
+          "ref": "man_entries.id",
+          "cardinality": "0..1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "submitted_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "reviewed_by",
+          "type": "uuid",
+          "nullable": true,
+          "ref": "auth.users.id",
+          "cardinality": "0..1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "reviewed_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "resolved_by",
+          "type": "uuid",
+          "nullable": true,
+          "ref": "auth.users.id",
+          "cardinality": "0..1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "resolved_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "corrected_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "decision_note",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "resolution",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "review_history",
+          "type": "jsonb",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "revision",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_character_examples",
+      "group": "Legacy vocabulary",
+      "rows": 11,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "character",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "simplified",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "pinyin",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sound_clue",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_en",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_fr",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "position",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_entries",
+      "group": "Legacy vocabulary",
+      "rows": 325,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "entry_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "simplified",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "traditional",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "pinyin",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sound_clue",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_en",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_fr",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "radical",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "components",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "phonetic_component",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "stroke_count",
+          "type": "integer",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "independent_use",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "notes",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "source",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "tags",
+          "type": "text[]",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "character_image_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "meaning_image_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "mnemonic_image_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "audio_path",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "stroke_source",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "first_learned_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "last_used_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_entry_links",
+      "group": "Legacy vocabulary",
+      "rows": 17,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "parent_entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "mandarin_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "child_entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "mandarin_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "relationship",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "position",
+          "type": "integer",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_exposures",
+      "group": "Legacy activity",
+      "rows": 0,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "mandarin_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "exposure_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "context_note",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "used_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_review_events",
+      "group": "Legacy activity",
+      "rows": 0,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "mandarin_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "skill_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "result",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "response_ms",
+          "type": "integer",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "hint_used",
+          "type": "boolean",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "reviewed_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.mandarin_review_states",
+      "group": "Legacy activity",
+      "rows": 1200,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "auth.users.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": "mandarin_entries.id",
+          "cardinality": "1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "skill_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "strength",
+          "type": "numeric(5,2)",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "interval_days",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "correct_streak",
+          "type": "integer",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "last_result",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "last_response_ms",
+          "type": "integer",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "last_reviewed_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "next_review_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.memory_palace_cards",
+      "group": "Legacy vocabulary",
+      "rows": 30,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "subject_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "subject_text",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "storage_path",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "title",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "note",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    },
+    {
+      "name": "public.vocabulary_cards",
+      "group": "Publishing",
+      "rows": 66,
+      "fields": [
+        {
+          "mark": "PK",
+          "field": "id",
+          "type": "uuid",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "FK",
+          "field": "entry_id",
+          "type": "uuid",
+          "nullable": true,
+          "ref": "man_entries.id",
+          "cardinality": "0..1 / 0..N"
+        },
+        {
+          "mark": "",
+          "field": "subject_type",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "subject_text",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "pinyin",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "sense",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "storage_bucket",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "vocabulary_card_path",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "title",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "note",
+          "type": "text",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "review_status",
+          "type": "text",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "is_shared",
+          "type": "boolean",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "legacy_card_id",
+          "type": "uuid",
+          "nullable": true,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        },
+        {
+          "mark": "",
+          "field": "updated_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "ref": null,
+          "cardinality": null
+        }
+      ]
+    }
+  ],
+  "bands": [
+    {
+      "title": "Shared dependencies",
+      "lines": [
+        "auth.users.id (uuid PK) anchors current and legacy ownership.",
+        "public.users.auth_user_id and public.memberships.auth_user_id reference auth.users.id.",
+        "public.children.user_id references public.users.id. The shared Auth trigger provisions legacy account rows."
+      ]
+    },
+    {
+      "title": "Supabase Storage  |  logical links",
+      "lines": [
+        "man_entries.audio_path  - ->  man_audio/dictionary/* (309)",
+        "mandarin_entries.audio_path  - ->  legacy mandarin-sounds/dictionary/* (309)",
+        "vocabulary_cards bucket + path  - ->  man_vocabularyCard (80) / mandarin-assets (35)",
+        "man_included_lessons.lesson_cover_image_path  - ->  man_lesson_covers (0)",
+        "Shared room viewer  - ->  memory_palaces (1); legacy palace IDs link from vocabulary_cards."
+      ]
+    },
+    {
+      "title": "Browser IndexedDB  |  local only",
+      "lines": [
+        "myCello-learning / snapshots  - ->  current learning snapshot: entries, lessons, review, pins, queue",
+        "myCelloCapture / drafts  - ->  capture recovery",
+        "mandarinVocabularyCardImages / images  - ->  card image cache",
+        "Local IDs and central-entry aliases connect the snapshot to the shared catalog."
+      ]
+    }
+  ]
+}

@@ -2,9 +2,7 @@
 
 Specification status: Draft — not yet approved or complete.
 
-![Review design](./review.png)
-
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
+The original Review design image is not present in the repository. PNG upload remains pending. The following is a starter specification based on prior documented decisions, not a completed visual audit.
 
 ## Purpose
 Daily due vocabulary; global FSRS review.
@@ -19,7 +17,7 @@ Review prompts and grading controls; exact controls to confirm against mockup.
 Keep lesson practice separate from global review; cards optional.
 
 ## Data
-Read global SRS state; record review outcomes and schedule; see DATABASE.md. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
+Read global SRS state; record review outcomes and schedule; see DATABASE_SCHEMA.md. See [DATABASE](../DATABASE_SCHEMA.md) and [ARCHITECTURE](../ARCHITECTURE.md).
 
 ## Navigation
 Bottom navigation; exact transitions to confirm.

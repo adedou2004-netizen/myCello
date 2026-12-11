@@ -72,6 +72,13 @@ function evidence(source) {
 
 function vocabularyVerification(request, rest, administratorId) {
   const { query, readDictionary } = dictionaryAccess(request, rest);
+  async function requireAdministrator(extraFields = "") {
+    if (!uuid.test(administratorId || "")) throw failure(503, "Configure reviewer authentication on the connected server.");
+    const dictionary = await readDictionary(extraFields);
+    if (!dictionary.some(row => row.user_id === administratorId))
+      throw failure(403, "The signed-in reviewer does not own the canonical dictionary.");
+    return dictionary;
+  }
   const rpc = (name, body) => query("rpc/" + name, {}, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
@@ -79,6 +86,7 @@ function vocabularyVerification(request, rest, administratorId) {
   const select = "id,status,submitted_at,original_vocabulary,proposed_vocabulary,verification,linguistic_evidence,central_entry_id,resolved_by,resolved_at,corrected_at,decision_note,resolution,review_history,revision";
 
   async function list() {
+    await requireAdministrator();
     const rows = [];
     for (let offset = 0; ; offset += 200) {
       const batch = await query(table, { select, order: "submitted_at.desc,id", limit: 200, offset });
@@ -87,7 +95,7 @@ function vocabularyVerification(request, rest, administratorId) {
       if (batch.length < 200) break;
     }
     if (new Set(rows.map(row => row.id)).size !== rows.length) throw failure(409, "The queue changed. Refresh and try again.");
-    return { submissions: rows, canReview: uuid.test(administratorId || "") };
+    return { submissions: rows, canReview: true };
   }
 
   async function act(body) {
@@ -105,6 +113,7 @@ function vocabularyVerification(request, rest, administratorId) {
     const { action, id, revision } = body || {};
     if (!uuid.test(id || "") || !Number.isSafeInteger(revision) || revision < 1 || !["verify", "approve", "correct", "merge", "reject"].includes(action))
       throw failure(400, "Invalid vocabulary review action.");
+    const dictionary = await requireAdministrator("part_of_speech,hsk_level,sound_clue,usage_note_en");
     const [current] = await query(table, { select, id: "eq." + id, limit: 1 });
     if (!current) throw failure(404, "Vocabulary submission no longer exists.");
     if (action === "merge" && !uuid.test(body.targetId || "")) throw failure(400, "Choose an existing dictionary entry.");
@@ -129,7 +138,6 @@ function vocabularyVerification(request, rest, administratorId) {
     if (action === "reject" && (!rejectionReasons.includes(body.reason) || (body.reason === "other" && !explanation) ||
         explanation.length > 1500 || replacement.length > 240 || (replacementId && !uuid.test(replacementId))))
       throw failure(422, "Choose a rejection reason and add an explanation for Other.");
-    const dictionary = action === "reject" && !replacementId ? [] : await readDictionary("part_of_speech,hsk_level,sound_clue,usage_note_en");
     if (replacementId && !dictionary.some(row => row.id === replacementId && Core.pinyinKey(row.pinyin) && Core.norm(row.meaning_en)))
       throw failure(422, "Choose a replacement entry with pinyin and an English meaning.");
     const verification = verifyVocabulary(draft, dictionary, result.confirmed && result.distinct && Boolean(result.notes));

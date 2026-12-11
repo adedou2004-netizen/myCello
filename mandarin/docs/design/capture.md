@@ -2,9 +2,7 @@
 
 Specification status: Draft — not yet approved or complete.
 
-![Capture design](./capture.png)
-
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
+The original Capture design image is not present in the repository. PNG upload remains pending. The following is a starter specification based on prior documented decisions, not a completed visual audit.
 
 ## Purpose
 Capture vocabulary from entered text or a photo.
@@ -19,7 +17,7 @@ Enter Text and Choose Photo; preserve useful existing capture behavior subject t
 Confirm corrected text and intended vocabulary before saving.
 
 ## Data
-Private capture drafts, vocabulary and lesson links; reconcile with target architecture. See [DATABASE](../DATABASE.md) and [ARCHITECTURE](../ARCHITECTURE.md).
+Private capture drafts, vocabulary and lesson links; reconcile with target architecture. See [DATABASE](../DATABASE_SCHEMA.md) and [ARCHITECTURE](../ARCHITECTURE.md).
 
 ## Navigation
 Return to originating screen; exact transitions to confirm.

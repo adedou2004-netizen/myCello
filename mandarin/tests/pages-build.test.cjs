@@ -12,9 +12,9 @@ const { JSDOM, ResourceLoader, VirtualConsole } = require("jsdom");
 const { buildPages } = require("../../scripts/build-pages.cjs");
 
 const learnerFiles = [
-  "capture-core.js", "capture.css", "capture.js", "design-references/mylexigo-logo.png",
-  "dictionary-auth.js", "dictionary-settings.js", "dictionary-submission.js", "index.html",
-  "lesson-dictionary-worker.js", "lessons.css", "memory-palace/hui.svg", "palaces.css",
+  "capture-core.js", "capture.css", "capture.js", "design-references/mylexigo-logo.png", "design-references/google-sign-in.png",
+  "dictionary-auth.js", "dictionary-settings.js", "dictionary-submission.js", "docs/design/vocabulary_card_image_prompt.md", "index.html",
+  "learning-stats.js", "lesson-dictionary-worker.js", "lessons.css", "memory-palace/hui.svg", "palaces.css",
   "palaces.js", "progress-store.js", "pronunciation/index.html", "shared-lessons.js",
 ];
 const published = [...learnerFiles, "learner-vocabulary.js", "404.html"].sort();
@@ -49,6 +49,12 @@ test("Pages build is reproducible, removes stale generated files and copies only
   buildPages(root);
   assert.deepEqual(snapshot(), first);
   assert.match(fs.readFileSync(path.join(root, "mandarin/index.html"), "utf8"), /src="\.\/admin\/core\.js/);
+  const html = fs.readFileSync(path.join(output, "index.html"), "utf8");
+  assert.match(html, /const localAdminServer=false;/);
+  assert.match(html, /const dictionaryAccountCallback="";/);
+  assert.match(html, /const dictionaryRegistrationEnabled=false;/);
+  assert.match(html, /const dictionaryHostedQueueEnabled=false;/);
+  assert.doesNotMatch(html, /sb_secret_|SUPABASE_SERVICE_ROLE_KEY|MYCELLO_VOCABULARY_RECEIPT_KEY/);
   assert.doesNotMatch(fs.readFileSync(path.join(output, "learner-vocabulary.js"), "utf8"),
     /researchPrompt|renderCard|cardInventory|myCello-admin/);
 });
@@ -99,7 +105,9 @@ test("the static app starts at the domain root and uses hosted learner services 
     beforeParse(window) {
       window.indexedDB = new IDBFactory();
       window.fetch = async url => {
-        apiRequests.push(new URL(url, origin).pathname);
+        const pathname = new URL(url, origin).pathname;
+        apiRequests.push(pathname);
+        if (pathname === "/docs/design/vocabulary_card_image_prompt.md") return fetch(url);
         return Response.json({ lessons: [] });
       };
     },
@@ -118,12 +126,17 @@ test("the static app starts at the domain root and uses hosted learner services 
     document.getElementById("includedLessons").click();
     assert.deepEqual(apiRequests, ["/rest/v1/rpc/get_man_published_lesson_catalog"]);
     assert.ok(assetRequests.includes("/capture.js") && assetRequests.includes("/learner-vocabulary.js"));
+    const prompt = await dom.window.palaceImagePrompt({ simplified: "山", pinyin: "shān", meaning: "mountain" });
+    assert.match(prompt, /Generate ONE finished, standalone illustrated vocabulary-card image/);
+    assert.match(prompt, /Simplified Hanzi: 山/);
+    assert.match(prompt, /Portrait 2:3/);
+    assert.ok(assetRequests.includes("/docs/design/vocabulary_card_image_prompt.md"));
     assert.deepEqual(errors, []);
 
     for (const route of ["/pronunciation/?word=%E7%AB%B9", "/lesson-dictionary-worker.js",
       "/design-references/mylexigo-logo.png", "/memory-palace/hui.svg"])
       assert.equal((await fetch(origin + route)).status, 200, route);
-    for (const route of ["/admin/", "/admin/core.js", "/docs/", "/tests/", "/supabase/", "/.env", "/schema.sql"])
+    for (const route of ["/admin/", "/admin/core.js", "/docs/", "/docs/vocabulary_card_prompts.md", "/docs/draft.md", "/tests/", "/supabase/", "/.env", "/schema.sql"])
       assert.equal((await fetch(origin + route)).status, 404, route);
   } finally {
     dom.window.close();

@@ -1,6 +1,7 @@
 /* Vocabulary submission review inside Local Administration. */
 const VocabularyVerification = (() => {
   "use strict";
+  let reviewerSession, authConfiguration;
   const tabs = {
     pending: "Pending verification", ready: "Ready for approval", attention: "Requires manual attention",
     approved: "Approved", corrected: "Corrected", merged: "Merged", rejected: "Rejected",
@@ -13,17 +14,87 @@ const VocabularyVerification = (() => {
   const bucket = row => row.status === "approved" && row.corrected_at ? "corrected" : row.status;
   const date = value => value ? new Date(value).toLocaleString() : "";
 
-  async function call(body) {
-    const response = await fetch("/api/vocabulary-verification", body && {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+  async function configuration() {
+    if (authConfiguration) return authConfiguration;
+    const response = await fetch("/api/vocabulary-verification/config", { cache: "no-store" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.projectUrl || !result.publishableKey)
+      throw Error(result.error || "Reviewer sign-in is not configured on this server.");
+    const project = new URL(result.projectUrl);
+    if (project.origin !== result.projectUrl || !/^https:$/u.test(project.protocol))
+      throw Error("Reviewer sign-in has an invalid project configuration.");
+    authConfiguration = result;
+    return authConfiguration;
+  }
+
+  async function call(body, accessToken = reviewerSession?.accessToken) {
+    const response = await fetch("/api/vocabulary-verification", body ? {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+      body: JSON.stringify(body),
+    } : { headers: { Authorization: "Bearer " + accessToken } });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(result.error || "Vocabulary verification is unavailable.");
     return result;
   }
 
-  function render({ content, escape, message, refreshDictionary }) {
+  function render(context) {
+    if (reviewerSession) {
+      renderQueue(context);
+      return;
+    }
+    renderSignIn(context);
+  }
+
+  function renderSignIn(context) {
+    const { content, escape, message } = context;
+    content.innerHTML = `<section class="panel verification-auth">
+      <h2>Sign in to review submissions</h2>
+      <p>Use the confirmed account configured as the canonical dictionary administrator. Credentials are sent directly to Supabase and are not saved by this page.</p>
+      <form data-reviewer-login>
+        <label>Email<input name="email" type="email" autocomplete="username" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+      <p data-auth-status role="status" aria-live="polite"></p>
+    </section>`;
+    const form = content.querySelector("[data-reviewer-login]");
+    const status = content.querySelector("[data-auth-status]");
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const email = form.elements.email.value.trim();
+      const password = form.elements.password.value;
+      const submit = form.querySelector('[type="submit"]');
+      submit.disabled = true;
+      status.textContent = "Checking reviewer account…";
+      try {
+        const config = await configuration();
+        const tokenUrl = new URL("/auth/v1/token?grant_type=password", config.projectUrl);
+        const response = await fetch(tokenUrl.href, {
+          method: "POST", headers: { apikey: config.publishableKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }), cache: "no-store", redirect: "error",
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || typeof result.access_token !== "string")
+          throw Error(response.status === 429 || response.status >= 500
+            ? "Reviewer sign-in is temporarily unavailable. Try again."
+            : "Could not sign in. Check the account details and email confirmation.");
+        const queue = await call(undefined, result.access_token);
+        if (queue.canReview !== true) throw Error("This account is not authorized to review vocabulary.");
+        reviewerSession = { accessToken: result.access_token, email: result.user?.email || email, config };
+        renderQueue(context);
+      } catch (error) {
+        status.textContent = error.message;
+        message(error.message, true);
+      } finally {
+        form.elements.password.value = "";
+        submit.disabled = false;
+      }
+    };
+  }
+
+  function renderQueue({ content, escape, message, refreshDictionary }) {
     content.innerHTML = `<div class="verification-page">
+      <div class="verification-session"><span>Signed in as ${escape(reviewerSession.email)}</span><button type="button" data-sign-out>Sign out</button></div>
       <nav class="dashboard-tabs" aria-label="Verification status"></nav>
       <div class="dashboard-grid">
         <section class="panel word-list"><h2>Submissions</h2>
@@ -41,6 +112,16 @@ const VocabularyVerification = (() => {
     const nav = find("nav"), list = find("[data-list]"), panel = find("[data-review]"), matched = find("[data-matches]");
     const selectedForApproval = new Set();
     let submissions = [], active = "pending", selectedId, canReview = false, busy = false;
+
+    find("[data-sign-out]").onclick = () => {
+      const session = reviewerSession;
+      reviewerSession = undefined;
+      render({ content, escape, message, refreshDictionary });
+      void fetch(new URL("/auth/v1/logout?scope=local", session.config.projectUrl).href, {
+        method: "POST", headers: { apikey: session.config.publishableKey, Authorization: "Bearer " + session.accessToken },
+        redirect: "error", cache: "no-store",
+      }).catch(() => {});
+    };
 
     function renderTabs() {
       nav.innerHTML = Object.entries(tabs).map(([id, title]) => {

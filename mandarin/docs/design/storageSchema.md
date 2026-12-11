@@ -2,7 +2,7 @@
 
 [![Revised storage diagram, revision 4](storageSchema.png)](storageSchema.png)
 
-The [revised schema specification](../Mandarin_myLexiGo_Revised_Schema.md) describes the target data model. The November 29 reconciliation below records the physical names and migration scope.
+The [historical revised schema proposal](../archive/Mandarin_myLexiGo_Revised_Schema.md) describes an obsolete target data model. The November 29 reconciliation below records the physical names and migration scope; use the [current architecture](../ARCHITECTURE.md) and [verified schema inventory](../schema.md) for present contracts.
 
 | Diagram | Supabase reconciliation |
 | --- | --- |

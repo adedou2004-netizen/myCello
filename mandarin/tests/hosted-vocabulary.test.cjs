@@ -14,7 +14,7 @@ const words = [{ hanzi:"纸伞",pinyin:"zhǐsǎn",meaning_en:"paper umbrella",en
 test("hosted intake requires verified Auth, keeps historical off, stages allowed fields and scopes receipts", async () => {
   const writes = [];
   const called = [];
-  const handler = vocabularyIntake({ projectUrl:base,publishableKey:"public",secretKey:"private",request:async (url, options) => {
+  const handler = vocabularyIntake({ projectUrl:base,publishableKey:"public",secretKey:"private",intakeEnabled:true,request:async (url, options) => {
     const path = new URL(url).pathname;
     called.push(path);
     if (path === "/auth/v1/user") {
@@ -25,8 +25,18 @@ test("hosted intake requires verified Auth, keeps historical off, stages allowed
         role:"authenticated",email_confirmed_at:"2026-12-03",is_anonymous:bearer === "Bearer anonymous.jwt.user"});
     }
     assert.equal(options.headers.apikey,"private");
-    if (path === "/rest/v1/man_entries") return Response.json([{id:first,user_id:owner,hanzi:"茶",pinyin:"chá",meaning_en:"tea"}]);
-    if (path === "/rest/v1/man_vocabulary_submissions") return Response.json([{id:receiptId,status:"pending",original_vocabulary:{personalNote:"PRIVATE"}}]);
+    if (path === "/rest/v1/rpc/get_man_intake_owner") {
+      assert.ok([first,second].includes(JSON.parse(options.body).p_auth_user_id));
+      return Response.json(owner);
+    }
+    if (path === "/rest/v1/man_entries") {
+      assert.equal(new URL(url).searchParams.get("user_id"),"eq." + owner);
+      return Response.json([{id:first,user_id:owner,hanzi:"茶",pinyin:"chá",meaning_en:"tea"}]);
+    }
+    if (path === "/rest/v1/man_vocabulary_submissions") {
+      assert.equal(new URL(url).searchParams.get("owner_id"),"eq." + owner);
+      return Response.json([{id:receiptId,status:"pending",original_vocabulary:{personalNote:"PRIVATE"}}]);
+    }
     assert.equal(path,"/rest/v1/rpc/stage_man_learner_vocabulary");
     writes.push(JSON.parse(options.body));
     return Response.json(receiptId);
@@ -56,6 +66,104 @@ test("hosted intake requires verified Auth, keeps historical off, stages allowed
   assert.deepEqual(await (await send(status,"Bearer good.jwt.user")).json(),{results:[{status:"pending"}]});
 });
 
+test("membership is checked for every intake mode and rollout failures fail closed", async () => {
+  let membership;
+  const paths = [];
+  const handler = vocabularyIntake({ projectUrl:base,publishableKey:"public",secretKey:"private",intakeEnabled:true,request:async (url, options) => {
+    const path = new URL(url).pathname;
+    paths.push(path);
+    if (path === "/auth/v1/user") return Response.json({id:first,role:"authenticated",email_confirmed_at:"2026-12-08"});
+    assert.equal(path, "/rest/v1/rpc/get_man_intake_owner");
+    assert.equal(options.headers.apikey, "private");
+    assert.deepEqual(JSON.parse(options.body), {p_auth_user_id:first});
+    return membership();
+  }});
+  const send = mode => handler(new Request(base,{
+    method:"POST",headers:{Origin:origin,Authorization:"Bearer fixture.jwt.user","Content-Type":"application/json"},
+    body:JSON.stringify({mode,words,receipts:["fixture"],userId:second}),
+  }));
+  for (const mode of ["new","scan","status"]) {
+    membership = () => Response.json(null);
+    const response = await send(mode);
+    assert.equal(response.status,403);
+    assert.match((await response.json()).error,/active myCello membership/);
+  }
+  for (const failure of [
+    () => new Response(null,{status:404}),
+    () => Response.json({auth_user_id:first}),
+    () => { throw Error("fixture network outage"); },
+  ]) {
+    membership = failure;
+    assert.equal((await send("new")).status,503);
+  }
+  assert.deepEqual(paths, Array.from({length:6}, () => ["/auth/v1/user","/rest/v1/rpc/get_man_intake_owner"]).flat());
+});
+
+test("a stale dictionary read cannot stage a word for another owner", async () => {
+  const handler = vocabularyIntake({ projectUrl:base,publishableKey:"public",secretKey:"private",intakeEnabled:true,request:async url => {
+    const path = new URL(url).pathname;
+    if (path === "/auth/v1/user") return Response.json({id:first,role:"authenticated",email_confirmed_at:"2026-12-08"});
+    if (path === "/rest/v1/rpc/get_man_intake_owner") return Response.json(owner);
+    assert.equal(path,"/rest/v1/man_entries");
+    return Response.json([{id:first,user_id:second,hanzi:"茶",pinyin:"chá",meaning_en:"tea",entry_type:"character"}]);
+  }});
+  const response = await handler(new Request(base,{
+    method:"POST",headers:{Origin:origin,Authorization:"Bearer fixture.jwt.user","Content-Type":"application/json"},
+    body:JSON.stringify({mode:"new",words}),
+  }));
+  assert.equal(response.status,503);
+});
+
+test("hosted lookups tolerate a dictionary without the optional French gloss", async () => {
+  const { learnerDictionary } = await import("../supabase/functions/_shared/learner-dictionary.mjs");
+  const requests = [];
+  const run = learnerDictionary(async (url, options) => {
+    const target = new URL(url);
+    assert.equal(target.pathname, "/rest/v1/man_entries");
+    assert.equal(target.searchParams.get("user_id"), "eq." + owner);
+    assert.equal(options.method, undefined);
+    const fields = target.searchParams.get("select").split(",");
+    requests.push(fields);
+    if (fields.includes("meaning_fr"))
+      return Response.json({code:"42703",message:"column man_entries.meaning_fr does not exist"},{status:400});
+    return Response.json([{id:first,user_id:owner,hanzi:"读",pinyin:"dú",meaning_en:"read",entry_type:"character",verification_status:"needs_review"}]);
+  }, base + "/rest/v1/", false, undefined, first, owner);
+  const result = await run({mode:"scan",words:[{hanzi:"读",pinyin:"dú",meaning_en:"read",entry_type:"character"}]});
+  assert.deepEqual(result, {results:[{status:"existing",id:first}],historicalEnabled:false});
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], requests[0].filter(field => field !== "meaning_fr"));
+});
+
+test("pilot denies the legacy origin and other subjects, and holds ambiguous new submissions", async () => {
+  const pilotOrigin="https://mandarin-pilot.test";
+  const calls=[];
+  const run=vocabularyIntake({projectUrl:base,publishableKey:"public",secretKey:"private",pilotSubject:first,
+    hostedOrigins:[pilotOrigin],accountOrigin:pilotOrigin,intakeEnabled:true,request:async(url,options)=>{
+      const route=new URL(url).pathname;
+      calls.push(route);
+      if(route==="/auth/v1/user")return Response.json({
+        id:options.headers.Authorization==="Bearer signed.other.account"?second:first,
+        role:"authenticated",email_confirmed_at:"2026-12-10",
+      });
+      if(route.endsWith("/get_man_intake_owner"))return Response.json(owner);
+      assert.equal(route,"/rest/v1/man_entries");
+      return Response.json([{id:first,user_id:owner,hanzi:"纸伞",pinyin:"zhǐsǎn",meaning_en:"oil-paper umbrella",entry_type:"expression"}]);
+    }});
+  const request=(from,mode,token="signed.pilot.account")=>run(new Request(base,{
+    method:"POST",headers:{Origin:from,Authorization:"Bearer "+token,"Content-Type":"application/json"},
+    body:JSON.stringify({mode,words}),
+  }));
+  assert.equal((await request(origin,"new")).status,403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await request(pilotOrigin,"new","signed.other.account")).status,403);
+  assert.deepEqual(calls,["/auth/v1/user"]);
+  const response=await request(pilotOrigin,"new");
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).results[0].status,"ambiguous");
+  const invalid=await request(pilotOrigin,"historical");
+  assert.equal(invalid.status,403);
+});
+
 test("learner signs in, refreshes authorization and signs out without storing the password or using a privileged key", async () => {
   const values = new Map();
   const calls = [];
@@ -78,4 +186,232 @@ test("learner signs in, refreshes authorization and signs out without storing th
   assert.equal(values.size,0);
   assert.equal(auth.account(),undefined);
   assert.match(calls[3].url,/logout\?scope=local$/u);
+});
+
+test("an in-flight refresh cannot send a queued request under a replacement account", async () => {
+  const values = new Map();
+  const storage = {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+  const response = (id, lifetime) => Response.json({
+    user:{id},access_token:"fixture.token." + id,refresh_token:"fixture-refresh",expires_in:lifetime,
+  });
+  let completeRefresh, intakeRequests = 0;
+  const auth = create({projectUrl:base,publicKey:"public",storage,request:async (url,options) => {
+    if (url.endsWith("grant_type=password"))
+      return JSON.parse(options.body).email === "first@example.test" ? response(first,1) : response(second,900);
+    if (url.endsWith("grant_type=refresh_token"))
+      return new Promise(resolve => { completeRefresh = () => resolve(response(first,900)); });
+    if (url.includes("/logout")) return new Response(null,{status:204});
+    intakeRequests++;
+    return new Response(null,{status:204});
+  }});
+  await auth.signIn("first@example.test","fixture-password");
+  const previous = assert.rejects(auth.send({method:"POST"}),/account changed/i);
+  await auth.signOut();
+  await auth.signIn("second@example.test","fixture-password");
+  completeRefresh();
+  await previous;
+  assert.equal(intakeRequests,0);
+  assert.equal(auth.account().id,second);
+  await auth.send({method:"POST"});
+  assert.equal(intakeRequests,1);
+});
+
+test("myCello joins only from the configured origin after explicit consent with the verified identity", async () => {
+  const appOrigin = "https://mycello.example.test";
+  const enrollments = [];
+  const handler = vocabularyIntake({ projectUrl:base, publishableKey:"public", secretKey:"private",
+    hostedOrigins:[origin,appOrigin], enrollmentOrigin:appOrigin, request:async (url, options) => {
+      const path = new URL(url).pathname;
+      if (path === "/auth/v1/user")
+        return Response.json({id:first,role:"authenticated",email_confirmed_at:"2026-12-08"});
+      assert.equal(path,"/rest/v1/rpc/enroll_man_member");
+      assert.equal(options.headers.apikey,"private");
+      enrollments.push(JSON.parse(options.body));
+      return Response.json(enrollments.length === 1);
+    } });
+  const send = (from, confirm) => handler(new Request(base,{
+    method:"POST",headers:{Origin:from,Authorization:"Bearer fixture.jwt.user","Content-Type":"application/json"},
+    body:JSON.stringify({mode:"enroll",confirm,auth_user_id:second}),
+  }));
+  assert.equal((await send(origin,true)).status,403);
+  assert.equal((await send(appOrigin,false)).status,403);
+  assert.deepEqual(enrollments,[]);
+  assert.equal((await send(appOrigin,true)).status,200);
+  assert.deepEqual(enrollments,[{p_auth_user_id:first}]);
+  assert.equal((await send(appOrigin,true)).status,403);
+});
+
+function authStorage() {
+  const entries = new Map();
+  return { getItem:key => entries.get(key) ?? null, setItem:(key,value) => entries.set(key,value), removeItem:key => entries.delete(key) };
+}
+
+test("account status uses only the verified subject and vocabulary processing defaults off", async () => {
+  const appOrigin = "https://mandarin.example.test";
+  const calls = [];
+  const handle = vocabularyIntake({ projectUrl:base, publishableKey:"public", secretKey:"fixture-server",
+    accountOrigin:appOrigin, hostedOrigins:[appOrigin], request:async (url, options) => {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path === "/auth/v1/user")
+        return Response.json({ id:first, role:"authenticated", email_confirmed_at:"2026-12-08" });
+      assert.equal(path, "/rest/v1/rpc/get_man_account_status");
+      assert.deepEqual(JSON.parse(options.body), { p_auth_user_id:first });
+      return Response.json("invited");
+    } });
+  const send = mode => handle(new Request(base, {
+    method:"POST", headers:{ Origin:appOrigin, Authorization:"Bearer fixture.jwt.user", "Content-Type":"application/json" },
+    body:JSON.stringify({ mode, p_auth_user_id:second, confirm:true }),
+  }));
+  assert.deepEqual(await (await send("account")).json(), { membership:"invited", canEnroll:false });
+  for (const mode of ["enroll", "scan", "new", "status", "historical"]) assert.equal((await send(mode)).status,403);
+  assert.deepEqual(calls.filter(path => path.startsWith("/rest")), ["/rest/v1/rpc/get_man_account_status"]);
+});
+
+test("Google PKCE denies a wrong purpose, canceled attempt, expired verifier and replay", async () => {
+  const storage = authStorage();
+  const calls = [];
+  const auth = create({ projectUrl:base, publicKey:"public", storage, enrollmentRedirect:"https://mandarin.example.test/",
+    request:async (url, options) => {
+      assert.match(url,/grant_type=pkce$/);
+      calls.push(JSON.parse(options.body));
+      return Response.json({ user:{id:first}, access_token:"fixture.access", refresh_token:"fixture.refresh", expires_in:3600 });
+    } });
+  const url = new URL(await auth.googleSignIn());
+  assert.equal(url.origin, base);
+  assert.equal(url.pathname, "/auth/v1/authorize");
+  assert.equal(url.searchParams.get("provider"), "google");
+  assert.equal(url.searchParams.get("redirect_to"), "https://mandarin.example.test/?mycello_auth=google");
+  assert.match(url.searchParams.get("code_challenge"), /^[\w-]{43}$/);
+  await assert.rejects(auth.completeEmailFlow("recover","code"), /same tab/);
+  await assert.rejects(auth.completeEmailFlow("google",null), /canceled/);
+  await assert.rejects(auth.completeEmailFlow("google","code"), /same tab/);
+  assert.deepEqual(calls,[]);
+  await auth.googleSignIn();
+  const key = "myCelloEmailFlowV1";
+  storage.setItem(key, JSON.stringify({ ...JSON.parse(storage.getItem(key)), expiresAt:0 }));
+  await assert.rejects(auth.completeEmailFlow("google","code"), /same tab/);
+  await auth.googleSignIn();
+  await auth.completeEmailFlow("google","code");
+  assert.deepEqual(auth.account(), {id:first,email:""});
+  assert.equal(calls.length,1);
+  await assert.rejects(auth.completeEmailFlow("google","code"), /same tab/);
+});
+
+test("resending confirmation keeps the same-tab PKCE challenge and accepts only the original address", async () => {
+  const calls = [];
+  const auth = create({ projectUrl:base, publicKey:"public", storage:authStorage(), enrollmentRedirect:"https://mandarin.example.test/",
+    request:async (url, options) => { calls.push({url,body:JSON.parse(options.body)}); return Response.json({}); } });
+  await auth.startEmailFlow("confirm","learner@example.test","synthetic-password");
+  await assert.rejects(auth.resendConfirmation("another@example.test"), /before resending/);
+  await auth.resendConfirmation("learner@example.test");
+  assert.match(calls[1].url,/\/resend\?redirect_to=/);
+  assert.deepEqual(calls[1].body, { type:"signup", email:"learner@example.test",
+    code_challenge:calls[0].body.code_challenge, code_challenge_method:"s256" });
+});
+
+test("confirmation uses same-tab PKCE and joining is a distinct authenticated action", async () => {
+  const storage = authStorage();
+  const requests = [];
+  const enrollmentRedirect = "https://mycello.example.test/";
+  const auth = create({projectUrl:base,publicKey:"public",storage,enrollmentRedirect,request:async (url,options) => {
+    const route = new URL(url);
+    const body = JSON.parse(options.body);
+    requests.push(route.pathname);
+    if (route.pathname.endsWith("/signup")) {
+      assert.equal(route.searchParams.get("redirect_to"), enrollmentRedirect + "?mycello_auth=confirm");
+      assert.match(body.code_challenge,/^[A-Za-z0-9_-]{43}$/);
+      assert.equal(body.code_challenge_method,"s256");
+      assert.doesNotMatch(url,/fixture-password/);
+      return Response.json({});
+    }
+    if (route.pathname.endsWith("/token")) {
+      assert.equal(route.searchParams.get("grant_type"),"pkce");
+      assert.match(body.code_verifier,/^[a-f0-9]{64}$/);
+      assert.equal(body.auth_code,"fixture-confirm");
+      return Response.json({user:{id:first},access_token:"fixture.access.first",refresh_token:"fixture-refresh",expires_in:900});
+    }
+    assert.equal(route.pathname,"/functions/v1/vocabulary-intake");
+    assert.deepEqual(body,{mode:"enroll",confirm:true});
+    return Response.json({enrolled:true});
+  }});
+  await auth.startEmailFlow("confirm","learner@example.test","fixture-password");
+  assert.equal(auth.account(),undefined);
+  await assert.rejects(auth.completeEmailFlow("recover","fixture-confirm"),/same tab|tab that requested/);
+  await auth.completeEmailFlow("confirm","fixture-confirm");
+  assert.equal(auth.account().id,first);
+  assert.deepEqual(requests,["/auth/v1/signup","/auth/v1/token"]);
+  await assert.rejects(auth.completeEmailFlow("confirm","fixture-confirm"),/tab that requested/);
+  await auth.enroll();
+});
+
+test("password recovery uses an isolated session and never enrolls or sends vocabulary", async () => {
+  const requests = [];
+  const storage = authStorage();
+  const auth = create({projectUrl:base,publicKey:"public",storage,enrollmentRedirect:"https://mycello.example.test/",
+    request:async (url,options) => {
+      const route = new URL(url);
+      requests.push(route.pathname);
+      if (route.pathname.endsWith("/recover")) {
+        assert.match(route.searchParams.get("redirect_to"),/mycello_auth=recover$/);
+        assert.equal(JSON.parse(options.body).password,undefined);
+        return Response.json({});
+      }
+      if (route.pathname.endsWith("/token"))
+        return Response.json({user:{id:first},access_token:"fixture.recovery.token",refresh_token:"fixture-refresh",expires_in:900});
+      if (route.pathname.endsWith("/user")) {
+        assert.equal(options.method,"PUT");
+        assert.equal(options.headers.Authorization,"Bearer fixture.recovery.token");
+        assert.deepEqual(JSON.parse(options.body),{password:"new fixture password"});
+        return Response.json({});
+      }
+      assert.equal(route.pathname,"/auth/v1/logout");
+      return new Response(null,{status:204});
+    } });
+  await auth.startEmailFlow("recover","learner@example.test");
+  await auth.completeEmailFlow("recover","fixture-recovery");
+  assert.equal(auth.state().recovering,true);
+  assert.equal(auth.account(),undefined);
+  assert.equal(storage.getItem("myCelloVocabularyAuthV1"),null);
+  await assert.rejects(auth.enroll(),/account changed/i);
+  await auth.finishRecovery("new fixture password");
+  assert.equal(auth.state().recovering,false);
+  assert.deepEqual(requests,["/auth/v1/recover","/auth/v1/token","/auth/v1/user","/auth/v1/logout"]);
+});
+
+test("opt-in durable sessions restore across tabs, serialize refresh and clear on shared sign-out", async () => {
+  const durableStorage = authStorage();
+  let sequence = Promise.resolve(), refreshes = 0;
+  const withLock = fn => {
+    const result = sequence.then(fn);
+    sequence = result.catch(() => {});
+    return result;
+  };
+  const make = () => create({projectUrl:base,publicKey:"public",storage:authStorage(),durableStorage,withLock,
+    request:async (url) => {
+      if (url.includes("grant_type=refresh_token")) refreshes++;
+      if (url.includes("grant_type")) return Response.json({
+        user:{id:first},access_token:"fixture.access." + refreshes,
+        refresh_token:"fixture-refresh-" + refreshes,expires_in:refreshes ? 900 : 1,
+      });
+      return new Response(null,{status:204});
+    } });
+  const one = make();
+  await one.signIn("learner@example.test","fixture-password",true);
+  const two = make();
+  assert.equal(two.account().id,first);
+  await Promise.all([one.send({}),two.send({})]);
+  assert.equal(refreshes,1);
+  await one.forgetDevice();
+  assert.equal(one.account().id,first);
+  assert.equal(one.state().remembered,false);
+  two.checkPersistence();
+  assert.equal(two.account(),undefined);
+  assert.equal(make().account(),undefined);
+  await one.signIn("learner@example.test","fixture-password",true);
+  const three = make();
+  await one.signOut();
+  three.checkPersistence();
+  assert.equal(three.account(),undefined);
+  assert.equal(make().account(),undefined);
 });

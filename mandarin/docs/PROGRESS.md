@@ -1,5 +1,7 @@
 # Progress — November 26, 2026
 
+Historical progress snapshot. Its percentages, counts, and open items describe the November 2026 state; use [current implementation evidence](IMPLEMENTATION_PROGRESS.md), the [known-issues register](KNOWN_ISSUES.md), and [active specifications](active/README.md) for later status.
+
 ## Vocabulary Card Studio
 
 **Progress: 70%** (November 29, 2026)

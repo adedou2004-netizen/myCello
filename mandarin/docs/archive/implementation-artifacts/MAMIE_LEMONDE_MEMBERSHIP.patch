@@ -1,0 +1,261 @@
+diff --git a/src/app/api/auth/supabase-session/route.ts b/src/app/api/auth/supabase-session/route.ts
+--- a/src/app/api/auth/supabase-session/route.ts
++++ b/src/app/api/auth/supabase-session/route.ts
+@@ -4,11 +4,6 @@
+ import { createToken, type User } from '@/lib/auth';
+ 
+ export const runtime = 'nodejs';
+-
+-function usernameFrom(email: string, authId: string) {
+-  const base = (email.split('@')[0] || 'parent').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 28) || 'parent';
+-  return `${base}_${authId.replace(/-/g, '').slice(0, 8)}`;
+-}
+ 
+ export async function POST(request: Request) {
+   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+@@ -18,56 +13,33 @@
+   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+   if (!url || !serviceKey) return NextResponse.json({ error: 'Sign-in is not configured.' }, { status: 500 });
+ 
+-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+-  const { data, error } = await supabase.auth.getUser(token);
+-  const authUser = data.user;
+-  const email = authUser?.email?.trim().toLowerCase();
+-  if (error || !authUser || !email || !authUser.email_confirmed_at) {
+-    return NextResponse.json({ error: 'This Google or email sign-in could not be verified.' }, { status: 401 });
+-  }
+-
+-  const client = await pool.connect();
+   try {
+-    await client.query('BEGIN');
+-    const existing = await client.query<User & { auth_user_id: string | null }>(
+-      'SELECT id, email, username, COALESCE(is_admin, false) AS is_admin, auth_user_id FROM users WHERE auth_user_id = $1 OR LOWER(email) = $2 ORDER BY (auth_user_id = $1) DESC LIMIT 1 FOR UPDATE',
+-      [authUser.id, email]
+-    );
+-
+-    const matched = existing.rows[0];
+-    let user: User | undefined = matched;
+-    if (matched?.auth_user_id && matched.auth_user_id !== authUser.id) {
+-      await client.query('ROLLBACK');
+-      return NextResponse.json({ error: 'This email is already linked to another sign-in.' }, { status: 409 });
++    const supabase = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
++    const { data, error } = await supabase.auth.getUser(token);
++    const authUser = data.user;
++    if (error || authUser?.role !== 'authenticated' || authUser.is_anonymous || !authUser.email_confirmed_at) {
++      return NextResponse.json({ error: 'This Google or email sign-in could not be verified.' }, { status: 401 });
+     }
+ 
+-    if (user) {
+-      await client.query('UPDATE users SET auth_user_id = $1, updated_at = NOW() WHERE id = $2', [authUser.id, user.id]);
+-    } else {
+-      const created = await client.query<User>(
+-        'INSERT INTO users (auth_user_id, email, username, is_admin) VALUES ($1, $2, $3, false) RETURNING id, email, username, is_admin',
+-        [authUser.id, email, usernameFrom(email, authUser.id)]
+-      );
+-      user = created.rows[0];
+-    }
+-
+-    await client.query(
+-      "INSERT INTO memberships (auth_user_id, plan, access_source, status) VALUES ($1, 'free', 'free', 'active') ON CONFLICT (auth_user_id) DO NOTHING",
++    const result = await pool.query<User>(
++      `SELECT u.id, u.email, u.username, COALESCE(u.is_admin, false) AS is_admin
++       FROM public.users u
++       JOIN public.memberships m ON m.auth_user_id = u.auth_user_id
++       WHERE u.auth_user_id = $1`,
+       [authUser.id]
+     );
+-    if (!user) throw new Error('Account creation returned no user.');
+-    await client.query('COMMIT');
++    const user = result.rows[0];
++    if (!user) {
++      return NextResponse.json({ error: 'Mamie Lemonde access is required for this account.' }, { status: 403 });
++    }
+ 
+     const response = NextResponse.json({ success: true });
+     response.cookies.set('token', createToken(user), {
+       httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/',
+     });
+     return response;
+-  } catch (err) {
+-    await client.query('ROLLBACK');
+-    console.error('Supabase account bridge error:', err);
+-    return NextResponse.json({ error: 'We could not finish creating your account.' }, { status: 500 });
+-  } finally {
+-    client.release();
++  } catch {
++    console.error('Mamie Lemonde sign-in could not be completed.');
++    return NextResponse.json({ error: 'We could not finish signing you in.' }, { status: 503 });
+   }
+ }
+diff --git a/src/app/api/auth/signup/route.ts b/src/app/api/auth/signup/route.ts
+--- a/src/app/api/auth/signup/route.ts
++++ b/src/app/api/auth/signup/route.ts
+@@ -1,70 +1,5 @@
+ import { NextResponse } from 'next/server';
+-import { query } from '@/lib/db';
+-import { hashPassword, createToken } from '@/lib/auth';
+ 
+-export async function POST(request: Request) {
+-  try {
+-    const { email, password, username } = await request.json();
+-
+-    if (!email || !password || !username) {
+-      return NextResponse.json(
+-        { error: 'Email, password, and username are required' },
+-        { status: 400 }
+-      );
+-    }
+-
+-    // Check if user already exists
+-    const existingUser = await query(
+-      'SELECT id FROM users WHERE email = $1 OR username = $2',
+-      [email, username]
+-    );
+-
+-    if (existingUser.rows.length > 0) {
+-      return NextResponse.json(
+-        { error: 'User with this email or username already exists' },
+-        { status: 409 }
+-      );
+-    }
+-
+-    const hashedPassword = await hashPassword(password);
+-    
+-    // Check if this is the first user (make them admin)
+-    const userCount = await query('SELECT count(*) FROM users');
+-    const isAdmin = parseInt(userCount.rows[0].count) === 0;
+-
+-    const result = await query(
+-      'INSERT INTO users (email, password_hash, username, is_admin) VALUES ($1, $2, $3, $4) RETURNING id, email, username, is_admin',
+-      [email, hashedPassword, username, isAdmin]
+-    );
+-
+-    const user = result.rows[0];
+-    const token = createToken(user);
+-
+-    const response = NextResponse.json(
+-      { message: 'User created successfully', user },
+-      { status: 201 }
+-    );
+-
+-    // Set cookie
+-    response.cookies.set('token', token, {
+-      httpOnly: true,
+-      secure: process.env.NODE_ENV === 'production',
+-      sameSite: 'strict',
+-      maxAge: 60 * 60 * 24 * 7, // 7 days
+-      path: '/',
+-    });
+-
+-    return response;
+-  } catch (error: any) {
+-    console.error('SIGNUP_ERROR_DETAILS:', {
+-      message: error.message,
+-      code: error.code,
+-      stack: error.stack,
+-      detail: error.detail
+-    });
+-    return NextResponse.json({ 
+-      error: 'Internal server error',
+-      debug: process.env.NODE_ENV === 'development' ? error.message : undefined 
+-    }, { status: 500 });
+-  }
++export async function POST() {
++  return NextResponse.json({ error: 'New Mamie Lemonde accounts require approved enrollment.' }, { status: 403 });
+ }
+diff --git a/src/app/api/auth/signin/route.ts b/src/app/api/auth/signin/route.ts
+--- a/src/app/api/auth/signin/route.ts
++++ b/src/app/api/auth/signin/route.ts
+@@ -20,7 +20,7 @@
+ 
+     const user = result.rows[0];
+ 
+-    if (!user || !(await comparePassword(password, user.password_hash))) {
++    if (!user?.password_hash || !(await comparePassword(password, user.password_hash))) {
+       return NextResponse.json(
+         { error: 'Invalid email or password' },
+         { status: 401 }
+diff --git a/scripts/test-membership-isolation.cjs b/scripts/test-membership-isolation.cjs
+new file mode 100644
+--- /dev/null
++++ b/scripts/test-membership-isolation.cjs
+@@ -0,0 +1,79 @@
++const { readFileSync } = require('node:fs');
++const { stripTypeScriptTypes } = require('node:module');
++const { runInNewContext } = require('node:vm');
++const { join } = require('node:path');
++const assert = require('node:assert/strict');
++const { test } = require('node:test');
++
++function fixture(route, { authUser, rows = [], unavailable = false } = {}) {
++  const queries = [], cookies = [];
++  const query = async (sql, params) => {
++    queries.push({ sql, params });
++    if (unavailable) throw Error('fixture storage unavailable');
++    return { rows };
++  };
++  const globals = {
++    NextResponse: { json: (body, { status = 200 } = {}) => ({
++      body, status, cookies: { set: (...args) => cookies.push(args) },
++    }) },
++    createClient: () => ({ auth: { getUser: async () => ({ data: { user: authUser }, error: null }) } }),
++    createToken: user => 'app-session-for-' + user.id,
++    comparePassword: async (password, hash) => password === 'fixture-password' && hash === 'fixture-hash',
++    pool: { query }, query,
++    process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_ROLE_KEY: 'fixture-server', NODE_ENV: 'production' } },
++    console: { error() {} },
++  };
++  const path = join(__dirname, '..', 'src', 'app', 'api', 'auth', route, 'route.ts');
++  const source = stripTypeScriptTypes(readFileSync(path, 'utf8'))
++    .replace(/^import .*;$/gm, '')
++    .replace(/^export /gm, '');
++  const post = runInNewContext(source + '\nPOST;', globals);
++  const request = new Request('https://example.test', {
++    method: 'POST', headers: { Authorization: 'Bearer fixture-verified-user', 'Content-Type': 'application/json' },
++    body: JSON.stringify({ email: 'fixture@example.test', password: 'fixture-password' }),
++  });
++  return { post: () => post(request), queries, cookies };
++}
++
++const verified = { id: 'shared-auth-id', email: 'fixture@example.test', role: 'authenticated', email_confirmed_at: '2026-12-08' };
++
++test('existing Mamie member signs in with the stable legacy profile ID', async () => {
++  const app = fixture('supabase-session', { authUser: verified, rows: [{ id: 'original-parent-id', is_admin: false }] });
++  assert.equal((await app.post()).status, 200);
++  assert.equal(app.cookies[0][1], 'app-session-for-original-parent-id');
++  assert.equal(app.cookies[0][2].httpOnly, true);
++  assert.equal(app.queries.length, 1);
++  assert.deepEqual(Array.from(app.queries[0].params), ['shared-auth-id']);
++  assert.match(app.queries[0].sql, /JOIN public\.memberships/);
++  assert.doesNotMatch(app.queries[0].sql, /UPDATE|INSERT|LOWER\(email\)/i);
++});
++
++test('a learner-only shared identity cannot create a Mamie profile or session', async () => {
++  const app = fixture('supabase-session', { authUser: verified });
++  assert.equal((await app.post()).status, 403);
++  assert.equal(app.cookies.length, 0);
++  assert.equal(app.queries.length, 1);
++});
++
++test('unconfirmed and anonymous users and unavailable membership fail closed', async () => {
++  for (const authUser of [{ ...verified, email_confirmed_at: null }, { ...verified, is_anonymous: true }]) {
++    const app = fixture('supabase-session', { authUser });
++    assert.equal((await app.post()).status, 401);
++    assert.deepEqual(app.queries, []);
++  }
++  const app = fixture('supabase-session', { authUser: verified, unavailable: true });
++  assert.equal((await app.post()).status, 503);
++  assert.deepEqual(app.cookies, []);
++});
++
++test('legacy password signup is closed and existing password sign-in stays available', async () => {
++  const signup = fixture('signup');
++  assert.equal((await signup.post()).status, 403);
++  assert.deepEqual(signup.queries, []);
++  const legacy = fixture('signin', { rows: [{ id: 'legacy-id', password_hash: 'fixture-hash' }] });
++  assert.equal((await legacy.post()).status, 200);
++  assert.equal(legacy.cookies[0][1], 'app-session-for-legacy-id');
++  const passwordless = fixture('signin', { rows: [{ id: 'legacy-id', password_hash: null }] });
++  assert.equal((await passwordless.post()).status, 401);
++  assert.deepEqual(passwordless.cookies, []);
++});

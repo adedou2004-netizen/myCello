@@ -1,6 +1,6 @@
 # myCello Mandarin — Add words to an existing lesson
 
-This specification extends the [Lessons screen specification](design/lessons.md). Use the New Lesson panel in the [Lessons visual reference](design/lessons.png) for the shared form and follow the [My Words, lesson practice, and global SRS rules](myCello-my-words-and-srs-rules.md).
+This specification extends the [Lessons screen specification](../design/lessons.md). Use the New Lesson panel in the [Lessons visual reference](../design/lessons.png) and follow the [My Words, lesson practice, and global SRS rules](../myCello-my-words-and-srs-rules.md).
 
 ## Entry points
 

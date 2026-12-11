@@ -14,5 +14,7 @@
 .capture .selection button{font-size:32px;min-width:48px;padding:6px;margin:2px;box-shadow:none;border-color:transparent}.capture .selection button.on{border-color:var(--blue)}
 .capture .status{min-height:28px;margin:10px 0;white-space:pre-wrap}.capture .error{color:#a32920}.capture .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .capture details{margin-top:14px}.capture summary{cursor:pointer;padding:12px 0;font-weight:800}.capture pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.capture .actions{margin:12px 0;display:flex;flex-wrap:wrap;gap:8px}.capture .actions button{min-height:48px}
+.capture .capture-feedback #capStatus:empty{min-height:0;margin:0}
+.capture .capture-feedback:has(#capStatus:empty):has(#capSaved:empty):has(#capDiagnostics.hidden){border:0;padding:0;margin:0;box-shadow:none}
 .capture progress{width:100%}.capture .privacy{font-size:13px;color:var(--muted)}
 @media(max-width:520px){.capture .fields{grid-template-columns:1fr}.capture .actions>*{flex:1 1 auto}.capture .crop-stage>img{max-height:48vh}.capture .card{padding:12px}}

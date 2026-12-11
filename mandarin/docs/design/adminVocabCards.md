@@ -14,9 +14,7 @@ The local admin home now combines Vocabulary Management and Vocabulary Cards. Th
 
 Specification status: Draft — not yet approved or complete.
 
-![Admin Vocabulary Cards design](./adminVocabCards.png)
-
-Design image: expected alongside this file; original PNG upload pending. The following is a starter specification based on prior documented decisions, not a completed visual audit. Confirm all details against the supplied design.
+The original Admin Vocabulary Cards design image is not present in the repository. PNG upload remains pending. The following is a starter specification based on prior documented decisions, not a completed visual audit.
 
 ## Purpose
 Research and prepare vocabulary card drafts.
@@ -42,7 +40,7 @@ Allow explicit replacement of the active card with a manually imported or genera
 Stage 2 covers reliable retrieval and local reconciliation of existing cards. Keep existing creation and review controls available. New production workflows, the review gallery, cloud publishing, and version activation follow separately.
 
 ## Data
-Research and card metadata use the shared catalog and Storage. See [DATABASE](../DATABASE.md) for the existing relationship and versioning proposal, and [ARCHITECTURE](../ARCHITECTURE.md) for current operations.
+Research and card metadata use the shared catalog and Storage. See [DATABASE](../DATABASE_SCHEMA.md) for the existing relationship and versioning proposal, and [ARCHITECTURE](../ARCHITECTURE.md) for current operations.
 
 ## Navigation
 Return to vocabulary management or next selected record.

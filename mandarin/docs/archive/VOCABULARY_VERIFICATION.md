@@ -28,7 +28,7 @@ Relevant existing resources include:
 - `public.vocabulary_cards`
 - `mandarin/admin/server.cjs`
 - `mandarin/admin/dictionary-sync.cjs`
-- `mandarin/docs/DATABASE.md`
+- `mandarin/docs/DATABASE_SCHEMA.md`
 - `mandarin/docs/IMPLEMENTATION_PROGRESS.md`
 
 A previous inspection on December 3, 2026, identified 338 entries in `man_entries` and 325 entries in the legacy `mandarin_entries` table.
