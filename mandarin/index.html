@@ -186,8 +186,8 @@ dialog::backdrop{background:#0008}
 <script src="./progress-store.js"></script>
 <script src="./learning-stats.js?v=quiz-stats1"></script>
 <script src="./dictionary-auth.js?v=auth-invitations1"></script>
-<script src="./dictionary-submission.js?v=queue-stage1.1"></script>
-<script src="./dictionary-settings.js?v=settings-backup1"></script>
+<script src="./dictionary-submission.js?v=read-only-receipts1"></script>
+<script src="./dictionary-settings.js?v=read-only-receipts1"></script>
 <script src="./shared-lessons.js?v=shared-catalog2"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
@@ -247,7 +247,7 @@ async function restoreLearning(){
 }
 const learningReady=restoreLearning();
 const localDictionarySync=localAdminServer;
-// Set to the exact, dedicated HTTPS callback URL only after the account rollout is approved.
+// The Pages build supplies the approved callback for the dedicated origin.
 const dictionaryAccountCallback="";
 const dictionaryRegistrationEnabled=false;
 const dictionaryHostedQueueEnabled=false;
@@ -273,6 +273,7 @@ window.addEventListener("pageshow",e=>{
   if(e.persisted&&dictionaryAccountRelease&&!$("#settingsPage").hidden) refreshSettingsAccount(true);
 });
 const dictionarySyncConnected=()=>localDictionarySync||(dictionaryHostedQueueEnabled&&Boolean(dictionaryAuth?.account()));
+const dictionaryStatusConnected=()=>dictionarySyncConnected()||(dictionaryAccountRelease&&Boolean(dictionaryAuth?.account()));
 const dictionarySubmission=DictionarySubmission.create({
   getDatabase:()=>db,
   commit:next=>captureCommit(next),
@@ -282,6 +283,7 @@ const dictionarySubmission=DictionarySubmission.create({
     return localDictionarySync?fetch("/api/learner-dictionary-sync",init):dictionaryAuth.send(init,maySend);
   },
   available:()=>dictionarySyncConnected()&&navigator.onLine&&!storageLoadError,
+  statusAvailable:()=>dictionaryStatusConnected()&&navigator.onLine&&!storageLoadError,
   changed:()=>{
     updateDictionaryQueueStatus();
     if(tab!=="library"||!$("#settingsPage").hidden)return;
@@ -293,6 +295,7 @@ const dictionarySubmission=DictionarySubmission.create({
   requireOwner:Boolean(dictionaryAuth),
   allowClaim:Boolean(dictionaryAccountRelease&&dictionaryHostedQueueEnabled),
   manual:Boolean(dictionaryAccountRelease),
+  allowUnlinkedStatus:Boolean(dictionaryAccountRelease&&!dictionaryHostedQueueEnabled),
   snapshotCurrent:()=>{
     try{return !storageLoadError&&localStorage.getItem(KEY)===storageBaseline}catch{return false}
   },

@@ -84,6 +84,12 @@ function buildPages(root = path.resolve(__dirname, "..")) {
   html = replaceOnce(html, /src="\.\/admin\/core\.js(?:\?[^"]*)?"/g, 'src="./learner-vocabulary.js"');
   html = replaceOnce(html, /^const localAdminServer=\["127\.0\.0\.1","localhost"\]\.includes\(location\.hostname\);$/gm,
     "const localAdminServer=false;");
+  // The runtime also verifies the exact origin. Preview and GitHub builds cannot use this callback.
+  html = replaceOnce(html, /^const dictionaryAccountCallback="";$/gm,
+    'const dictionaryAccountCallback="https://mylexigomandarin.mamielemonde.com/";');
+  html = replaceOnce(html, /^const dictionaryGoogleEnabled=false;$/gm, "const dictionaryGoogleEnabled=true;");
+  if (!/^const dictionaryHostedQueueEnabled=false;$/m.test(html) || !/^const dictionaryRegistrationEnabled=false;$/m.test(html))
+    throw Error("Cloudflare account builds must keep registration and queue processing disabled.");
   html = replaceOnce(html, /^<!doctype html>$/gim, `<!doctype html>\n${buildMarker}`);
 
   // Assemble the release before replacing the previous generated output.

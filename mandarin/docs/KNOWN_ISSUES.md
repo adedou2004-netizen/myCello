@@ -184,13 +184,15 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 ### KI-020 — Personal vocabulary did not reach the central dictionary
 
-**Priority** High · **Status** Bounded phone reconciliation prepared. Hosted queue processing disabled in the December 11 Pages release and current source · **Identified** December 3, 2026
+**Priority** High · **Status** Read-only restoration implemented. Owner-device verification and two-word pilot approval pending · **Identified** December 3, 2026
 
 **Affected functionality** Add Word, Capture, and recovery of existing personal vocabulary. The original two save paths committed only to device storage and personal Dictionary review.
 
 **Resolution so far** Both paths use a persistent queue and Settings previews reconciliation. The December 10 phone checkpoint reported 15 jobs (six lookups and nine submissions). The December 11 read-only production preflight found one central 读 candidate, one pending 花店 staging row, 338 canonical entries, and 10 pending rows in total. The current owner-device queue and its receipt are still unverified. [Pilot preparation record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md#december-11-2026--bounded-pilot-preparation)
 
 The bounded test starts by checking the existing 读 link and 花店 receipt in the original phone browser profile while processing is paused. Keep the existing 花店 row pending and reconcile its receipt before considering a separate single-item recovery step. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
+
+**Owner phone observation** Sign-in and Manage dictionary submissions reported they were unavailable on that version. The phone showed six awaiting linking, nine pending verification, and zero approved. Refresh gave no visible result. The dedicated Cloudflare build now has a persistent existing-account profile and an independent receipt refresh path. The Edge deployment keeps enrollment and queue writes closed. Device counts and individual receipt matches remain to be verified on the restored build. [Read-only recovery record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md#december-11-2026--read-only-management-restoration)
 
 **Acceptance criteria** Verify the owner-device path against the [hosted sync check](TEST_PLAN.md#hosted-vocabulary-sync-acceptance-check). Confirm the Mandarin Vocabulary Cleanup task can read pending submissions, verify the intended recovery list, and obtain approval before enabling historical submission. [Recovery and verification](ARCHITECTURE.md#recovery-and-verification)
 

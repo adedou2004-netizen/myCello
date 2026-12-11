@@ -25,7 +25,7 @@ async function requestBody(request) {
 
 export function vocabularyIntake({ projectUrl, publishableKey, secretKey, receiptKey = secretKey, request = fetch,
   hostedOrigins = [defaultOrigin], enrollmentOrigin, accountOrigin = enrollmentOrigin, intakeEnabled = false,
-  pilotSubject }) {
+  statusEnabled = false, pilotSubject }) {
   const rest = new URL("/rest/v1/", projectUrl);
   const accounts = new URL("/auth/v1/user", projectUrl);
   const intakeAccess = new URL("rpc/get_man_intake_owner", rest);
@@ -115,7 +115,8 @@ export function vocabularyIntake({ projectUrl, publishableKey, secretKey, receip
     }
     if (!["scan", "new", "status"].includes(body?.mode))
       return reply(body?.mode === "historical" ? 403 : 400, body?.mode === "historical" ? "Historical submission is disabled." : "Invalid intake operation.");
-    if (!intakeEnabled) return reply(403, "Vocabulary intake is paused.");
+    const readReceipts = body.mode === "status" && statusEnabled && Boolean(pilotSubject) && origin === accountOrigin;
+    if (!intakeEnabled && !readReceipts) return reply(403, "Vocabulary intake is paused.");
 
     let dictionaryOwner;
     try {

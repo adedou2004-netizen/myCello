@@ -2,6 +2,16 @@
 
 Later checkpoints supersede earlier observations. The December 11 database preflight found that the proposed new submission already exists. The [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md) tracks the remaining two-item phone reconciliation.
 
+## December 11, 2026 · Read-only management restoration
+
+On her phone, the owner saw **Sign-in unavailable on this version** and **Manage dictionary submissions unavailable on this version**. Six vocabulary items awaited linking, nine were pending verification, and none were approved. Refresh produced no visible result. These are device observations before restoration. The database baseline was 338 canonical entries, 10 pending rows across the staging table, one pending 花店 row, one active Mandarin membership, and zero invitations. The device and staging totals describe different scopes.
+
+The Cloudflare build keeps the dedicated callback and Google option in the checked-in build script. Runtime enables them only at `https://mylexigomandarin.mamielemonde.com`. The learner displays the local queue and receipt ownership without sending jobs. An explicit refresh requests only locally held receipts owned by the signed-in account. The worker preserves queued jobs, private learning data, and unmatched legacy receipts. Browser linking, job selection and registration stay closed in this build.
+
+Supabase `vocabulary-intake` v9 keeps gateway JWT verification, the established dedicated origin, approved subject, membership and receipt checks. It permits signed-in account status and authorized receipt reads. Its entry point disables intake and omits invitation redemption. The dedicated CORS preflight returned 204, GitHub and the Pages project origin returned 403, and unsigned status returned 401. The Google OAuth start redirected to Google using the project's existing callback. Owner-device sign-in and authenticated receipt refresh are pending. Locally, 141 tests passed and Chromium checked the existing-account form and simulated Google return without a queue request.
+
+The two-word protocol is ready for owner approval. It checks **读** and the existing **花店** receipt without processing the queue or staging a new submission. [Approval and execution checklist](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md#bounded-two-word-check)
+
 ## December 11, 2026 · Bounded pilot preparation
 
 The cover release `f634987` disabled hosted dictionary processing on GitHub Pages and Cloudflare Pages. The read-only database preflight found 338 canonical entries, one active Mandarin membership, and 10 staging rows, all pending. One central-owner 读 record has reading `dú` and verification status `needs_review`. There is no canonical 花店 entry. One central-owner 花店 row has reading `huādiàn`, status `pending`, and no central entry link. Its recorded submission time was December 10 at 2:32:04 p.m. Toronto time. The server row alone does not prove which browser has its receipt or establish the current phone queue count. [Cover release](IMPLEMENTATION_PROGRESS.md#lesson-covers--december-11-2026)

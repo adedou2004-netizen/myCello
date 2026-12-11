@@ -1,5 +1,5 @@
 /* Settings controls for read-only reconciliation and explicit recovery approval. */
-const dictionarySettingsBuild = "settings-invitations.1";
+const dictionarySettingsBuild = "settings-read-only-receipts.1";
 
 const settingsSections = [
   { key: "account", title: "Sign in", summary: "Manage your Mandarin account", icon: "myLessons" },
@@ -302,6 +302,10 @@ function updateDictionaryQueueStatus(message) {
   const state = dictionarySubmission.state();
   const blocked = storageLoadError ? "Synchronization paused. Recover your saved dictionary before trying again." :
     state.saveFailed ? "Synchronization paused. The result could not be saved locally. Check device storage or reload if another tab saved changes, then retry." :
+    dictionaryAccountRelease && !dictionaryHostedQueueEnabled ? (state.access === "signed-out" ?
+      "Queue processing is paused. Sign in with the approved account to refresh submission decisions." :
+      state.access === "different-account" ? "Queue processing is paused. Use the account linked to this browser to refresh its receipts." :
+      "Queue processing is paused. You can preview jobs and refresh decisions for receipts owned by this account.") :
     !localDictionarySync && !dictionaryHostedQueueEnabled ? "Vocabulary synchronization is disabled on this hosted build. Pending jobs stay in this browser and are included in Settings → Backup & recovery. Signing in leaves them on this device." :
     state.access === "signed-out" ? "Signed out. Sign in with an existing account to check synchronization access." :
     state.access === "unclaimed" ? "This device’s vocabulary is unlinked. Automatic synchronization is paused until the device and account can be linked with approval." :
@@ -408,11 +412,12 @@ function renderDeviceQueue(state) {
   const focus = list.contains(document.activeElement) ? document.activeElement.value : null;
   list.replaceChildren();
   const process = $("#processDictionarySelection");
+  process.hidden = !dictionaryHostedQueueEnabled;
   const updateProcess = () => { process.disabled = !list.querySelector("input:checked"); };
   for (const job of state.jobs) {
     const item = document.createElement("li");
     const label = document.createElement("label");
-    if (job.canSelect) {
+    if (dictionaryHostedQueueEnabled && job.canSelect) {
       const box = Object.assign(document.createElement("input"), { type:"checkbox", value:job.localId,
         checked:previous.get(job.localId) === job.selectionKey });
       box.dataset.key = job.selectionKey;
@@ -596,10 +601,11 @@ function setDictionaryControls() {
   const refresh = $("#refreshDictionaryDecisions");
   const backup = $("#scanDictionaryBackup");
   const blocked = !dictionarySyncConnected() || dictionarySubmission.access() !== "ready" || Boolean(storageLoadError);
-  scan.disabled = refresh.disabled = blocked;
+  scan.disabled = blocked;
+  refresh.disabled = Boolean(refresh.dataset.refreshing) || !dictionarySubmission.canRefreshStatuses();
   backup.style.display = blocked || dictionaryAccountRelease ? "none" : "";
   scan.hidden = Boolean(dictionaryAccountRelease);
-  refresh.hidden = dictionaryAccountRelease && !dictionaryHostedQueueEnabled;
+  refresh.hidden = !localDictionarySync && !dictionaryAccountRelease && !dictionaryHostedQueueEnabled;
 }
 
 function renderDictionarySynchronization(container) {
@@ -639,10 +645,16 @@ function renderDictionarySynchronization(container) {
   const unchanged = result => DictionarySubmission.signature(currentWord(result.localId)) === DictionarySubmission.signature(result.word);
   setDictionaryControls();
   refreshDecisions.onclick = async () => {
+    if (refreshDecisions.disabled) return;
+    refreshDecisions.dataset.refreshing = "true";
     refreshDecisions.disabled = true;
-    try { const count = await dictionarySubmission.refreshStatuses(); updateDictionaryQueueStatus(`${count} new vocabulary decisions.`); }
+    updateDictionaryQueueStatus("Checking submission decisions…");
+    try {
+      const count = await dictionarySubmission.refreshStatuses();
+      updateDictionaryQueueStatus(count ? `${count} new vocabulary decisions.` : "No new decisions for receipts owned by this account.");
+    }
     catch (error) { updateDictionaryQueueStatus(error.message); }
-    finally { refreshDecisions.disabled = false; }
+    finally { delete refreshDecisions.dataset.refreshing; setDictionaryControls(); }
   };
 
   function renderResults(preview, fromBackup) {

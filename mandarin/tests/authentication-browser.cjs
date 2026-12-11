@@ -54,9 +54,9 @@ function fixtureHtml() {
     .replace(/^const SUPABASE_URL="[^"]+";$/m, `const SUPABASE_URL="${origin}";`)
     .replace(/^const SUPABASE_KEY="[^"]+";$/m, 'const SUPABASE_KEY="sb_publishable_fixture";');
   if (lessonCoversOnly) return local;
-  return local.replace('const dictionaryAccountCallback="";', `const dictionaryAccountCallback="${origin}/";`)
+  return local.replace(/^const dictionaryAccountCallback="[^"]*";$/m, `const dictionaryAccountCallback="${origin}/";`)
     .replace("const dictionaryRegistrationEnabled=false;", `const dictionaryRegistrationEnabled=${!dictionaryPilotOnly};`)
-    .replace("const dictionaryGoogleEnabled=false;", `const dictionaryGoogleEnabled=${!dictionaryPilotOnly};`)
+    .replace(/^const dictionaryGoogleEnabled=(?:true|false);$/m, `const dictionaryGoogleEnabled=${!dictionaryPilotOnly};`)
     .replace("const dictionaryHostedQueueEnabled=false;", `const dictionaryHostedQueueEnabled=${dictionaryPilotOnly};`)
     .replace('location.protocol==="https:"', 'location.hostname==="127.0.0.1"');
 }

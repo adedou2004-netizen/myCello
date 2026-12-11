@@ -21,6 +21,6 @@ Deno.serve(vocabularyIntake({ projectUrl, publishableKey, secretKey,
   hostedOrigins: appOrigin ? [appOrigin] : [],
   pilotSubject,
   accountOrigin: appOrigin,
-  enrollmentOrigin: Deno.env.get("MYCELLO_INVITATION_REDEMPTION_ENABLED") === "true" ? appOrigin : undefined,
-  intakeEnabled: Deno.env.get("MYCELLO_VOCABULARY_INTAKE_ENABLED") === "true",
+  statusEnabled: Boolean(appOrigin && pilotSubject),
+  intakeEnabled: false,
   receiptKey: Deno.env.get("MYCELLO_VOCABULARY_RECEIPT_KEY") || secretKey }));

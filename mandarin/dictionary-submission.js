@@ -72,8 +72,9 @@
       { localId: entry.id, mode, key, attempts: 0, nextAt: 0 }];
   }
 
-  function create({ getDatabase, commit, send, available, changed, readingKey = normalize, account = () => null,
-    requireOwner = false, allowClaim = false, manual = false, snapshotCurrent = () => true }) {
+  function create({ getDatabase, commit, send, available, changed, statusAvailable = available,
+    readingKey = normalize, account = () => null, requireOwner = false, allowClaim = false,
+    manual = false, allowUnlinkedStatus = false, snapshotCurrent = () => true }) {
     let timer, running = false, refreshingStatuses, saveFailed = false;
     let approvalOwner = null, snapshotEpoch = 0;
     const approved = new Map();
@@ -97,6 +98,12 @@
       const owner = getDatabase().dictionarySyncOwner;
       if (!owner) return "unclaimed";
       return owner === id ? "ready" : "different-account";
+    }
+
+    function canRefreshStatuses() {
+      const current = access();
+      return !saveFailed && statusAvailable() && snapshotCurrent() &&
+        (current === "ready" || (allowUnlinkedStatus && current === "unclaimed"));
     }
 
     function claim() {
@@ -346,7 +353,7 @@
 
     async function refreshStatuses() {
       if (refreshingStatuses) return refreshingStatuses;
-      if (saveFailed || access() !== "ready" || !available() || !snapshotCurrent()) return 0;
+      if (!canRefreshStatuses()) return 0;
       const submitter = account();
       const epoch = snapshotEpoch;
       const waiting = getDatabase().entries.filter(entry => entry.dictionaryReceipt && entry.dictionaryResolution?.status === "pending" &&
@@ -356,10 +363,10 @@
       refreshingStatuses = (async () => {
         const updates = [];
         for (let i = 0; i < waiting.length; i += batchSize) {
-          if (epoch !== snapshotEpoch || submitter !== account() || access() !== "ready" || !snapshotCurrent()) return 0;
+          const current = () => epoch === snapshotEpoch && submitter === account() && canRefreshStatuses();
+          if (!current()) return 0;
           const batch = waiting.slice(i, i + batchSize);
-          const response = await send("status", batch.map(item => item.receipt), () => epoch === snapshotEpoch &&
-            submitter === account() && access() === "ready" && snapshotCurrent());
+          const response = await send("status", batch.map(item => item.receipt), current);
           const data = await response.json().catch(() => null);
           if (manual && response.status === 403 && data?.code === "invalid-receipt") {
             for (const item of batch) updates.push({ ...item, result: { status: "invalid-receipt" } });
@@ -401,14 +408,14 @@
           count++;
         }
         if ((count || receiptChanged) && epoch === snapshotEpoch && submitter === account() &&
-            access() === "ready" && snapshotCurrent()) { commit(next); changed(); }
+            canRefreshStatuses()) { commit(next); changed(); }
         else count = 0;
         return count;
       })().finally(() => { refreshingStatuses = null; });
       return refreshingStatuses;
     }
 
-    return { access, claim, approveSelection, pause, reset, retry, state, wake, scan, refreshStatuses };
+    return { access, claim, approveSelection, pause, reset, retry, state, wake, scan, canRefreshStatuses, refreshStatuses };
   }
 
   const api = { build, candidate, signature, enqueue, pending, suspended, canonicalId, applyCanonical, linkExisting, verificationState, create };

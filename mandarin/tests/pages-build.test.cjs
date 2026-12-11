@@ -51,7 +51,8 @@ test("Pages build is reproducible, removes stale generated files and copies only
   assert.match(fs.readFileSync(path.join(root, "mandarin/index.html"), "utf8"), /src="\.\/admin\/core\.js/);
   const html = fs.readFileSync(path.join(output, "index.html"), "utf8");
   assert.match(html, /const localAdminServer=false;/);
-  assert.match(html, /const dictionaryAccountCallback="";/);
+  assert.match(html, /const dictionaryAccountCallback="https:\/\/mylexigomandarin\.mamielemonde\.com\/";/);
+  assert.match(html, /const dictionaryGoogleEnabled=true;/);
   assert.match(html, /const dictionaryRegistrationEnabled=false;/);
   assert.match(html, /const dictionaryHostedQueueEnabled=false;/);
   assert.doesNotMatch(html, /sb_secret_|SUPABASE_SERVICE_ROLE_KEY|MYCELLO_VOCABULARY_RECEIPT_KEY/);

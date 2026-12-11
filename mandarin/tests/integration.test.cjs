@@ -262,14 +262,15 @@ test("Hear records one result per question, keeps review intact, and Stats and r
   } finally { a.dom.window.close(); restored?.dom.window.close(); }
 });
 
-function mockHostedDictionary(appOrigin = hostedOrigin) {
+function mockHostedDictionary(appOrigin = hostedOrigin, { readOnly = false } = {}) {
   const { vocabularyIntake } = require("../supabase/functions/vocabulary-intake/handler.mjs");
   const requests = [], stageWrites = [], submissions = new Map();
   const token = id => id === learnerA ? "fixture.access.first" : "fixture.access.second";
   const mock = { requests, stageWrites, submissions, loseNextSubmission:false, rejectRefresh:false };
   const owner = "40000000-0000-4000-8000-000000000001";
   const handler = vocabularyIntake({
-    projectUrl:"https://mock.supabase.test",publishableKey:"fixture-public",secretKey:"fixture-secret",intakeEnabled:true,
+    projectUrl:"https://mock.supabase.test",publishableKey:"fixture-public",secretKey:"fixture-secret",
+    intakeEnabled:!readOnly,statusEnabled:readOnly,
     hostedOrigins:[appOrigin],accountOrigin:appOrigin,pilotSubject:appOrigin===hostedOrigin?undefined:learnerA,
     request:async (url, options) => {
       const route = new URL(url).pathname;
@@ -341,6 +342,45 @@ async function until(check, description) {
   }
   assert.fail(description);
 }
+
+test("dedicated read-only builds show the queue and refresh only owned receipts without claiming or sending jobs", async () => {
+  const origin = "https://mandarin-pilot.test";
+  const mock = mockHostedDictionary(origin, {readOnly:true});
+  const saved = learnerFixture();
+  require("../dictionary-submission.js").enqueue(saved, saved.entries[0], "lookup");
+  const receipt = receiptId + "." + require("node:crypto").createHmac("sha256", "fixture-secret")
+    .update(`dictionary-submission:${learnerA}:${receiptId}`).digest("hex");
+  saved.entries.push({id:"flower",simplified:"花店",pinyin:"huādiàn",meaning:"flower shop",type:"expression",
+    dictionarySubmissionId:receiptId,dictionaryReceipt:receipt,dictionaryReceiptOwner:learnerA,dictionaryResolution:{status:"pending"}},
+  {id:"old",simplified:"站",dictionarySubmissionId:centralWord,dictionaryReceipt:"legacy-receipt",dictionaryResolution:{status:"pending"}});
+  const a = app(saved,false,origin,w=>{w.fetch=mock.fetch;},origin+"/");
+  try {
+    a.$("appSettings").click();
+    a.$("settings-dictionary-button").click();
+    assert.match(a.$("dictionaryDeviceJobs").textContent,/bamboo.*Lookup/s);
+    assert.match(a.$("dictionarySynchronized").textContent,/2 pending verification/);
+    assert.equal(a.$("refreshDictionaryDecisions").disabled,true);
+    await signInFixture(a);
+    const refresh = a.$("refreshDictionaryDecisions");
+    assert.equal(refresh.hidden,false);
+    assert.equal(refresh.disabled,false);
+    assert.equal(a.$("processDictionarySelection").hidden,true);
+    assert.equal(a.$("linkDictionaryDevice").hidden,true);
+    assert.equal(a.$("dictionaryDeviceJobs").querySelectorAll("input").length,0);
+    await refresh.onclick();
+    assert.match(a.$("dictionaryQueueFeedback").textContent,/No new decisions/);
+    assert.deepEqual(mock.requests.filter(body=>body.mode!=="account"),[{mode:"status",receipts:[receipt]}]);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),saved);
+    for (const [mode, options] of [["scan",{words:[]}],["new",{words:[]}],["enroll",{confirm:true}]]) {
+      const response = await mock.fetch(origin+"/functions/v1/vocabulary-intake",{
+        headers:{Authorization:"Bearer fixture.access.first","Content-Type":"application/json"},
+        body:JSON.stringify({mode,...options}),
+      });
+      assert.equal(response.status,403);
+    }
+    assert.equal(mock.stageWrites.length,0);
+  } finally { a.dom.window.close(); }
+});
 
 test("dedicated pilot previews and links locally and processes only explicitly selected words", async () => {
   const origin = "https://mandarin-pilot.test";
@@ -444,7 +484,7 @@ test("hosted sign-in never claims or drains unlinked browser data", async () => 
     assert.match(a.$("dictionaryQueueStatus").textContent,/disabled on this hosted build/);
     await signInFixture(a);
     assert.match(a.$("dictionaryQueueStatus").textContent,/Pending jobs stay in this browser/);
-    assert.match(a.$("dictionaryBuild").textContent,/settings-invitations.*queue-stage2.*auth-invitations/);
+    assert.match(a.$("dictionaryBuild").textContent,/settings-read-only-receipts.*queue-stage2.*auth-invitations/);
     assert.throws(() => a.run("dictionarySubmission.claim()"), /cannot be linked/);
     await tick();
     assert.deepEqual(mock.requests,[]);
