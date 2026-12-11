@@ -1876,6 +1876,7 @@ test('hosted Palaces lists shared Supabase templates, previews the selected phot
   a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
   a.w.HTMLImageElement.prototype.decode=async()=>{};
   const calls=[];
+  let finishFirstPhoto;
   a.w.fetch=async (url,options)=>{
    calls.push(url);
    if(options.method==='POST'){
@@ -1883,6 +1884,7 @@ test('hosted Palaces lists shared Supabase templates, previews the selected phot
     return {ok:true,json:async()=>[{id:'bedroom',name:'bedroom.webp'},{name:'nested'}]};
    }
    assert.match(url,/\/memory_palaces\/templates\/bedroom\.webp$/);
+   if(calls.length===2)await new Promise(resolve=>finishFirstPhoto=resolve);
    return {ok:true,blob:async()=>new a.w.Blob(['photo'],{type:'image/webp'})};
   };
   a.w.document.querySelector('[data-tab="palaces"]').click();
@@ -1893,6 +1895,19 @@ test('hosted Palaces lists shared Supabase templates, previews the selected phot
   await tick();
   const choices=a.$('palaceGalleryPhoto');
   assert.deepEqual([...choices.options].map(option=>option.value),['','templates/bedroom.webp']);
+  assert.equal(a.$('palacePhotoSubmit').disabled,true);
+  choices.value='templates/bedroom.webp';
+  choices.dispatchEvent(new a.w.Event('change'));
+  source.value='device';
+  source.dispatchEvent(new a.w.Event('change'));
+  source.value='gallery';
+  source.dispatchEvent(new a.w.Event('change'));
+  await tick();
+  finishFirstPhoto();
+  await tick();
+  assert.equal(choices.value,'');
+  assert.equal(a.$('palaceGalleryPreview').hasAttribute('src'),false);
+  assert.equal(a.$('palacePhotoSubmit').disabled,true);
   choices.value='templates/bedroom.webp';
   choices.dispatchEvent(new a.w.Event('change'));
   await tick();
@@ -1903,9 +1918,38 @@ test('hosted Palaces lists shared Supabase templates, previews the selected phot
   assert.equal(a.$('palacePhoto').alt,'Bedroom');
   a.$('palaceSave').click();
   assert.equal(JSON.parse(a.w.localStorage.getItem('mandarinAppV2')).memoryPalaces[0].name,'Bedroom');
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
   assert.throws(()=>a.run('palaceSignedURL("https://example.com/storage/v1/object/sign/memory_palaces/home.webp?token=x")'),/Paste a signed link/);
   assert.match(a.run('palaceSignedURL(SUPABASE_URL+"/storage/v1/object/sign/memory_palaces/home.webp?token=abc")'),/home\.webp\?token=abc$/);
+ }finally{a.dom.window.close()}
+});
+
+test('an empty hosted template gallery keeps device photos and signed links available',async()=>{
+ const a=app(undefined,false);
+ try{
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  const calls=[];
+  a.w.fetch=async (url,options)=>{
+   calls.push(JSON.parse(options.body).prefix);
+   return {ok:true,json:async()=>[]};
+  };
+  a.w.document.querySelector('[data-tab="palaces"]').click();
+  a.$('palaceNew').click();
+  const source=a.$('palacePhotoSource');
+  source.value='gallery';
+  source.dispatchEvent(new a.w.Event('change'));
+  await tick();
+  assert.equal(a.$('palaceGalleryPhoto').disabled,true);
+  assert.equal(a.$('palacePhotoSubmit').disabled,true);
+  assert.match(a.$('palaceGalleryStatus').textContent,/No shared templates/);
+  source.value='device';
+  source.dispatchEvent(new a.w.Event('change'));
+  assert.equal(a.$('palaceFile').disabled,false);
+  assert.equal(a.$('palacePhotoSubmit').disabled,false);
+  source.value='signed';
+  source.dispatchEvent(new a.w.Event('change'));
+  assert.equal(a.$('palaceSignedURL').disabled,false);
+  assert.deepEqual(calls,['templates']);
  }finally{a.dom.window.close()}
 });
 
