@@ -1,10 +1,16 @@
 # Hosted dictionary synchronization rollout
 
-**Historical production record; checkpoints are chronological.** Later entries supersede earlier deployment and membership states. The latest recorded phone checkpoint reports no jobs processed. Consult the [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md) for the bounded remaining work; do not treat this history as a live production query or deployment instruction.
+Later checkpoints supersede earlier observations. The latest recorded phone checkpoint reports no jobs processed. The [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md) tracks the remaining two-item pilot.
 
-December 10, 2026. **Single-account phone pilot active. First lookup pending.** Dictionary intake was opened only to the verified pilot account on the production learner origin. Invitation redemption and new shared Auth signup remained closed. The owner approved direct verification in the existing production project and proceeding without a full database backup when one could not be obtained through verified TLS. [Quiz and Dictionary implementation report](QUIZ_STATS_AND_DICTIONARY_RESULTS.md)
+## December 11, 2026 · Automatic Pages publication
 
-## Latest production rollout checkpoint
+The approved fast-forward to `e1cd94a34b9590886158efd606e03ba19252624f` triggered successful GitHub Pages publication. The Cloudflare custom domain and project domain serve HTTP 200 and HTML SHA-256 `d2d1ffee6f9b7ccfc171516b4732950a3dfb4e78aab5e8b3aba4a649e3451606`, matching the validated build. That build has an empty dedicated account callback and disables registration and hosted dictionary queue processing. Edge settings and phone queue contents were outside these checks. [GitHub Pages run](https://github.com/adedou2004-netizen/myCello/actions/runs/48819977625) · [Cloudflare Pages learner](https://mylexigomandarin.mamielemonde.com/)
+
+## December 10, 2026 · Single-account phone pilot
+
+Dictionary intake was opened only to the verified pilot account on the production learner origin. The first lookup was pending. Invitation redemption and new shared Auth signup remained closed. The owner approved direct verification in the existing production project and proceeding without a full database backup when one could not be obtained through verified TLS. [Quiz and Dictionary implementation report](QUIZ_STATS_AND_DICTIONARY_RESULTS.md)
+
+### Production rollout checkpoint
 
 The owner confirmed a successful parent sign-in during the announced production verification window and opened the existing child dashboard, books and reading progress. Vercel's event history records the guarded release serving the production aliases from 12:40:16 p.m. through 12:43:37 p.m. Toronto time on December 10, 2026. This completes the owner sign-in and existing child access check on the guarded release. The owner did not identify the sign-in method. Independent end-to-end checks for other sign-in methods and for new sibling enrollment are tracked separately.
 

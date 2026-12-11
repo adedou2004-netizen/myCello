@@ -1226,6 +1226,134 @@ test('manual correction → confirmation → existing entry → save → reload 
  const b=app(saved);assert.equal(b.run('db.examples.some(e=>e.surface==="她今天非常高兴。")'),true);a.dom.window.close();b.dom.window.close();
 });
 test('new expression stays out of Today SRS until third lesson practice pass',async()=>{const a=app();manual(a,'她今天非常高兴。');a.run('captureSetSelection(3,5)');a.$('capLesson').value='L1';a.$('capSave').click();await tick();const id=a.run('db.entries.find(e=>e.simplified==="非常").id');assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true);CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`dueIds().includes('${id}')`),false);a.run(`CaptureCore.practice(db,'${id}',true)`);assert.equal(a.run(`db.entries.find(e=>e.id==='${id}').srsEligible`),true);a.dom.window.close();});
+function lessonEditorFixture(){
+  const entries=[..."甲乙丙丁戊己庚辛壬癸"].map((simplified,index)=>({
+    id:"lesson-word-"+index,simplified,pinyin:["jiǎ","yǐ","bǐng","dīng","wù","jǐ","gēng","xīn","rén","guǐ"][index],
+    meaning:["first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"][index],
+    srsEligible:index<4
+  }));
+  const lesson={id:"personal-editor",title:"My vocabulary",kind:"book",draft:false,items:entries.map(word=>word.id)};
+  const extra={id:"saved-fir",simplified:"杉",pinyin:"shān",meaning:"fir",srsEligible:true};
+  const reviews=Object.fromEntries([...entries.slice(0,4),extra].map(word=>[word.id,{next:Date.now()+86400000,streak:3}]));
+  return {entries:[...entries,extra],lessons:[lesson],reviews,examples:[],palace:{},lessonPractice:{"lesson-word-4":{passes:2,failures:1}}};
+}
+function pasteLessonRows(a,rows){
+  a.w.document.querySelector('[data-lesson-mode="paste"]').click();
+  a.$("lessonPasteInput").value=rows;
+  a.$("stageLessonPaste").click();
+}
+function enterLessonRow(a,hanzi,pinyin,meaning){
+  a.w.document.querySelector('[data-lesson-mode="manual"]').click();
+  a.$("lessonEditorHanzi").value=hanzi;
+  a.$("lessonEditorPinyin").value=pinyin;
+  a.$("lessonEditorMeaning").value=meaning;
+  a.$("stageLessonManual").click();
+}
+test("both lesson menus open the shared editor and a mixed batch preserves the lesson and global review history",()=>{
+  const fixture=lessonEditorFixture(), a=app(fixture,false);
+  const saved=()=>JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+  try{
+    a.run("select('lessons')");
+    a.w.document.querySelector('[data-add-words="personal-editor"]').click();
+    assert.equal(a.$("title").textContent,"Add Words");
+    assert.equal(a.$("newLessonName").value,fixture.lessons[0].title);
+    assert.equal(a.$("newLessonName").readOnly,true);
+    assert.equal(a.w.document.querySelector('nav [aria-current="page"]').dataset.tab,"lessons");
+    assert.match(a.$("lessonEditorWords").textContent,/10 words/);
+    a.$("newLessonCancel").click();
+    a.run("openLesson('personal-editor')");
+    a.w.document.querySelector('[data-add-words="personal-editor"]').click();
+    assert.equal(a.$("newLessonName").value,fixture.lessons[0].title);
+    pasteLessonRows(a,"甲 | jia3 | first\n行 | xíng | to walk\n行 | xing2 | to walk\n茶 | chá | tea");
+    assert.match(a.$("lessonInputStatus").textContent,/2 already/);
+    assert.match(a.$("lessonEditorWords").textContent,/12 words · 2 pending/);
+    a.w.document.querySelector('[data-remove-lesson-word="1"]').click();
+    enterLessonRow(a,"行","xing2","all right");
+    a.w.document.querySelector('[data-edit-lesson-word="1"]').click();
+    a.$("lessonEditorMeaning").value="okay";
+    a.$("stageLessonManual").click();
+    pasteLessonRows(a,"店 | diàn | shop");
+    assert.match(a.$("lessonEditorWords").textContent,/13 words · 3 pending/);
+    assert.deepEqual(saved(),fixture);
+    a.$("saveLessonEditor").click();
+    const result=saved(), updated=result.lessons[0];
+    assert.equal(updated.id,fixture.lessons[0].id);
+    assert.deepEqual(updated.items.slice(0,10),fixture.lessons[0].items);
+    const additions=updated.items.slice(10).map(id=>result.entries.find(word=>word.id===id));
+    assert.deepEqual(additions.map(word=>[word.simplified,word.meaning,word.srsEligible]),
+      [["行","to walk",false],["行","okay",false],["店","shop",false]]);
+    assert.deepEqual(result.reviews,fixture.reviews);
+    assert.deepEqual(result.lessonPractice,fixture.lessonPractice);
+    assert.match(a.w.document.querySelector(".lesson-progress").textContent,/4 of 13 words in SRS/);
+    a.run("select('library')");
+    for(const word of additions)assert.ok(a.w.document.querySelector('[data-open="'+word.id+'"]'));
+    a.run("select('lessons','included')");
+    assert.equal(a.w.document.querySelector("[data-add-words]"),null);
+    a.w.document.querySelector("[data-lesson]").click();
+    assert.equal(a.w.document.querySelector("[data-add-words]"),null);
+  }finally{a.dom.window.close()}
+});
+test("batch search reuses an enrolled word and a failed save can be retried without partial additions",()=>{
+  const fixture=lessonEditorFixture(), a=app(fixture,false);
+  try{
+    a.$("addWordDialog").showModal=function(){this.open=true;};
+    a.$("addWordDialog").close=function(){this.open=false;this.dispatchEvent(new a.w.Event("close"));};
+    a.run("select('lessons');openLesson('personal-editor')");
+    a.w.document.querySelector("[data-add-words]").click();
+    pasteLessonRows(a,"狗 | gǒu | dog\n猫 | māo | cat");
+    a.w.document.querySelector('[data-lesson-mode="find"]').click();
+    a.$("addWordQuery").value="fir";
+    a.$("addWordQuery").dispatchEvent(new a.w.Event("input"));
+    a.w.document.querySelector('#addWordChoices input[value="saved-fir"]').click();
+    a.$("addWordSubmit").click();
+    assert.equal(a.$("addWordDialog").open,false);
+    assert.match(a.$("lessonEditorWords").textContent,/13 words · 3 pending/);
+    const original=a.w.Storage.prototype.setItem;
+    a.w.Storage.prototype.setItem=function(){throw new a.w.DOMException("Storage full","QuotaExceededError");};
+    a.$("saveLessonEditor").click();
+    assert.match(a.$("newLessonError").textContent,/Not saved/);
+    assert.match(a.$("lessonEditorWords").textContent,/13 words · 3 pending/);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),fixture);
+    a.w.Storage.prototype.setItem=original;
+    a.$("saveLessonEditor").click();
+    const saved=JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.equal(saved.lessons[0].items.at(-1),"saved-fir");
+    assert.equal(new Set(saved.lessons[0].items).size,13);
+    assert.equal(saved.entries.length,fixture.entries.length+2);
+    assert.deepEqual(saved.reviews,fixture.reviews);
+    assert.match(a.w.document.querySelector(".lesson-progress").textContent,/5 of 13 words in SRS/);
+  }finally{a.dom.window.close()}
+});
+test("New Lesson and Add Words share draft creation, cancellation and the practice minimum",()=>{
+  const a=app(lessonEditorFixture(),false);
+  try{
+    a.run("select('lessons')");
+    a.$("newLesson").click();
+    assert.equal(a.$("title").textContent,"New Lesson");
+    a.$("newLessonName").value="Short draft";
+    enterLessonRow(a,"水","shuǐ","water");
+    a.$("saveLessonEditor").click();
+    const draft=a.run("activeLesson.id");
+    assert.equal(a.$("startPractice"),null);
+    a.w.document.querySelector("[data-add-words]").click();
+    pasteLessonRows(a,"花 | huā | flower");
+    a.w.confirm=()=>false;
+    a.w.document.querySelector('[data-tab="library"]').click();
+    assert.equal(a.$("title").textContent,"Add Words");
+    assert.match(a.$("lessonEditorWords").textContent,/2 words · 1 pending/);
+    a.w.confirm=()=>true;
+    a.$("newLessonCancel").click();
+    assert.equal(a.run("activeLesson.id"),draft);
+    assert.equal(a.run("activeLesson.items.length"),1);
+    a.w.document.querySelector("[data-add-words]").click();
+    pasteLessonRows(a,"花 | huā | flower");
+    a.$("saveLessonEditor").click();
+    assert.equal(a.run("activeLesson.id"),draft);
+    assert.equal(a.run("activeLesson.items.length"),2);
+    assert.equal(a.$("startPractice"),null);
+    assert.match(a.w.document.querySelector(".lesson-progress").textContent,/0 of 2 words in SRS/);
+  }finally{a.dom.window.close()}
+});
 test('Add Word searches both dictionaries by pinyin and English and links the chosen entry once',()=>{
  const state={entries:[{id:'bank',simplified:'行',pinyin:'háng',meaning:'line'},{id:'walk',simplified:'行',pinyin:'xíng',meaning:'walk'}],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);

@@ -99,18 +99,6 @@ dialog::backdrop{background:#0008}
 <button data-tab="quiz" disabled>Quiz</button>
 </nav>
 <dialog id="appInfo" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
-<dialog class="lesson-dialog" id="newLessonDialog" aria-labelledby="newLessonHeading">
-  <form id="newLessonForm">
-    <h2 id="newLessonHeading">New lesson</h2>
-    <label for="newLessonName">Lesson name</label>
-    <input id="newLessonName" name="lessonName" placeholder="e.g. At the Market" required autofocus>
-    <p id="newLessonError" role="alert"></p>
-    <div class="lesson-form-actions">
-      <button id="newLessonCancel" type="button">Cancel</button>
-      <button class="primary" type="submit">Create lesson</button>
-    </div>
-  </form>
-</dialog>
 <dialog class="lesson-dialog" id="addWordDialog" aria-labelledby="addWordHeading">
   <form id="addWordForm">
     <h2 id="addWordHeading">Add Word</h2>
@@ -672,49 +660,255 @@ function renderLessons(){
   $("#app").innerHTML=`<div class="lesson-tabs" role="group" aria-label="Lesson collection"><button id="myLessons" type="button" aria-pressed="${mine}">${screenIcon("myLessons")} My Lessons (${personal.length})</button><button id="includedLessons" type="button" aria-pressed="${!mine}">${screenIcon("includedLessons")} Included Lessons</button></div>`+
     (mine?'<button class="primary new-lesson" id="newLesson" type="button">＋ New Lesson</button>':
       `<div class="row"><button id="refreshIncludedCatalog" type="button" ${sharedFetch?"disabled":""}>Refresh included lessons</button></div><p class="lesson-note" role="status">${escapeHTML(sharedFetch?"Refreshing included lessons…":sharedError|| (sharedPreview?"Local preview includes unpublished lessons.":""))}</p>`)+
-    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button">${mine?"":lessonCover(l)}<strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?`<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(l.title)}">⋯</summary><button data-del="${escapeHTML(l.id)}" type="button">Delete</button></details>`:""}</article>`).join(""):(mine?'<p class="card">Your saved lessons will appear here.</p>':sharedCatalog&&!sharedFetch?'<p class="card">No published included lessons are available.</p>':""))+
+    (lessons.length?lessons.map(l=>`<article class="card lesson-card"><button class="lesson-open" data-lesson="${escapeHTML(l.id)}" type="button">${mine?"":lessonCover(l)}<strong>${escapeHTML(l.title)}</strong><span class="lesson-count">${l.items.length} ${l.items.length===1?"word":"words"}${l.draft&&l.items.length<10?" · Draft":""}</span>${lessonProgress(l)}</button>${mine?lessonActions(l,true):""}</article>`).join(""):(mine?'<p class="card">Your saved lessons will appear here.</p>':sharedCatalog&&!sharedFetch?'<p class="card">No published included lessons are available.</p>':""))+
     (mine?'<p class="lesson-note">ⓘ A lesson needs at least 10 words to be practised. You can save a draft and add more later.</p>':'');
   $("#myLessons").onclick=()=>{lessonTab="personal";renderLessons();$("#myLessons").focus()};
   $("#includedLessons").onclick=()=>{lessonTab="included";renderLessons();void refreshSharedLessons();$("#includedLessons").focus()};
-  if(mine) $("#newLesson").onclick=openNewLessonDialog;
+  if(mine) $("#newLesson").onclick=()=>openLessonEditor();
   else $("#refreshIncludedCatalog").onclick=()=>refreshSharedLessons(true);
   document.querySelectorAll("[data-lesson]").forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
+  document.querySelectorAll("[data-add-words]").forEach(b=>b.onclick=()=>openLessonEditor(b.dataset.addWords,true));
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteLesson(b.dataset.del));
 }
-function openNewLessonDialog(){
-  const form=$("#newLessonForm");
-  const dialog=$("#newLessonDialog");
-  const name=$("#newLessonName");
-  const error=$("#newLessonError");
-  form.reset();
-  name.setCustomValidity("");
-  error.textContent="";
-  dialog.showModal();
+function lessonActions(lesson, fromList=false){
+  const id=escapeHTML(lesson.id);
+  return `<details class="lesson-menu"><summary aria-label="Actions for ${escapeHTML(lesson.title)}">⋯</summary>
+    <div class="lesson-menu-actions"><button data-add-words="${id}" type="button">+ Add Words</button>
+    ${fromList?`<button data-del="${id}" type="button">Delete</button>`:""}</div></details>`;
 }
-$("#newLessonCancel").onclick=()=>$("#newLessonDialog").close();
-$("#newLessonName").oninput=event=>event.target.setCustomValidity("");
-$("#newLessonForm").onsubmit=event=>{
-  event.preventDefault();
-  const name=$("#newLessonName");
-  const title=name.value.trim();
-  if(!title){
-    name.setCustomValidity("Enter a lesson name.");
-    name.reportValidity();
-    return;
+let lessonEditor=null;
+function editedLesson(){
+  return db.lessons.find(lesson=>lesson.id===lessonEditor?.id&&!isIncludedLesson(lesson));
+}
+function openLessonEditor(id=null,fromList=false){
+  const lesson=id&&db.lessons.find(item=>item.id===id&&!isIncludedLesson(item));
+  if(id&&!lesson)return;
+  lessonEditor={id:id||captureId(),existing:Boolean(lesson),fromList,rows:[],editIndex:null};
+  tab="lesson-editor";
+  lessonTab="personal";
+  $("#title").textContent=lesson?"Add Words":"New Lesson";
+  $("#subtitle").textContent="";
+  $("#pageIcon").innerHTML=screenIcon("lessons");
+  for(const button of document.querySelectorAll("nav button")){
+    if(button.dataset.tab==="lessons")button.setAttribute("aria-current","page");
+    else button.removeAttribute("aria-current");
   }
-  const lesson={id:"u"+Date.now(),title,kind:"book",source:title,items:[],draft:true};
-  const previous=db;
-  db={...db,lessons:[lesson,...db.lessons]};
+  document.scrollingElement?.scrollTo?.(0,0);
+  $("#app").innerHTML=`<form id="newLessonForm" class="lesson-editor">
+    <button type="button" id="backLessonEditor">← Back</button>
+    <div class="card"><label for="newLessonName">Lesson title</label>
+      <input id="newLessonName" value="${escapeHTML(lesson?.title||"")}" placeholder="e.g. At the Market" ${lesson?"readonly":"required"}></div>
+    <section class="card">
+      <h2>Add vocabulary</h2>
+      <div class="lesson-tabs lesson-input-modes" role="group" aria-label="Vocabulary input">
+        <button type="button" data-lesson-mode="paste" aria-pressed="true">Paste a List</button>
+        <button type="button" data-lesson-mode="find" aria-pressed="false">Find a Word</button>
+        <button type="button" data-lesson-mode="manual" aria-pressed="false">Add One</button>
+      </div>
+      <div id="lessonPaste">
+        <label for="lessonPasteInput">One entry per line: Hanzi | pinyin | English</label>
+        <textarea id="lessonPasteInput" rows="3" placeholder="葡萄 | pútáo | grapes"></textarea>
+        <div class="lesson-form-actions"><button id="stageLessonPaste" type="button">+ Add to Lesson</button></div>
+      </div>
+      <div id="lessonFind" hidden><button id="searchLessonEditor" type="button">Search dictionary</button></div>
+      <div id="lessonManual" hidden>
+        <label for="lessonEditorHanzi">Hanzi</label><input id="lessonEditorHanzi" lang="zh-Hans" spellcheck="false">
+        <label for="lessonEditorPinyin">Pinyin (optional)</label><input id="lessonEditorPinyin" lang="zh-Latn" spellcheck="false">
+        <label for="lessonEditorMeaning">English meaning (optional)</label><input id="lessonEditorMeaning">
+        <div class="lesson-form-actions">
+          <button id="cancelLessonWordEdit" type="button" hidden>Cancel Edit</button>
+          <button id="stageLessonManual" type="button">+ Add to Lesson</button>
+        </div>
+      </div>
+      <p id="lessonInputError" role="alert"></p><p id="lessonInputStatus" role="status"></p>
+    </section>
+    <section id="lessonEditorWords" class="card lesson-word-list" aria-labelledby="lessonEditorWordHeading"></section>
+    <p id="lessonEditorMinimum" class="lesson-note">Practice unlocks once your lesson has 10 words.</p>
+    <p id="newLessonError" role="alert"></p>
+    <div class="lesson-form-actions">
+      <button id="newLessonCancel" type="button">Cancel</button>
+      <button id="saveLessonEditor" class="primary" type="submit">${lesson?"Save Changes":"Save Draft"}</button>
+    </div>
+  </form>`;
+  $("#backLessonEditor").onclick=$("#newLessonCancel").onclick=closeLessonEditor;
+  $("#newLessonForm").onsubmit=saveLessonEditor;
+  for(const button of document.querySelectorAll("[data-lesson-mode]")){
+    button.onclick=()=>{
+      lessonEditorMode(button.dataset.lessonMode);
+      if(button.dataset.lessonMode==="find")findLessonEditorWord();
+      if(button.dataset.lessonMode==="manual")$("#lessonEditorHanzi").focus();
+    };
+  }
+  $("#searchLessonEditor").onclick=findLessonEditorWord;
+  $("#stageLessonPaste").onclick=stageLessonPaste;
+  $("#stageLessonManual").onclick=stageLessonManual;
+  $("#lessonManual").onkeydown=event=>{
+    if(event.key!=="Enter"||event.isComposing||event.target.tagName!=="INPUT")return;
+    event.preventDefault();
+    stageLessonManual();
+  };
+  $("#cancelLessonWordEdit").onclick=()=>editLessonWord(null);
+  renderLessonEditorWords();
+  $("#title").focus({preventScroll:true});
+}
+function lessonEditorMode(mode){
+  for(const button of document.querySelectorAll("[data-lesson-mode]"))
+    button.setAttribute("aria-pressed",String(button.dataset.lessonMode===mode));
+  for(const [key,id] of [["paste","lessonPaste"],["find","lessonFind"],["manual","lessonManual"]])
+    $("#"+id).hidden=key!==mode;
+  $("#lessonInputError").textContent="";
+  $("#lessonInputStatus").textContent="";
+}
+function leaveLessonEditor(){
+  if(lessonEditor?.rows.length&&!confirm("Discard your unsaved lesson changes? Choose Cancel to keep editing."))return false;
+  lessonEditor=null;
+  return true;
+}
+function closeLessonEditor(){
+  const {id,existing,fromList}=lessonEditor;
+  if(!leaveLessonEditor())return;
+  if(existing&&!fromList&&db.lessons.some(lesson=>lesson.id===id))openLesson(id);
+  else select("lessons");
+  $("#title").focus({preventScroll:true});
+}
+function lessonEditorChoice(text,pinyin,meaning){
+  const choice={text:CaptureCore.normalize(text),pinyin:CaptureCore.normalize(pinyin),meaning:CaptureCore.normalize(meaning)};
+  if(!CaptureCore.han(choice.text))throw Error("Enter Hanzi for this word.");
+  return choice;
+}
+function stageLessonPaste(){
   try{
-    save();
-  }catch(error){
-    db=previous;
-    $("#newLessonError").textContent=error.message;
-    return;
+    const lines=$("#lessonPasteInput").value.split(/\r?\n/);
+    const rows=lines.flatMap((line,index)=>{
+      if(!line.trim())return [];
+      const fields=line.split("|");
+      if(fields.length!==3)throw Error(`Line ${index+1}: use Hanzi | pinyin | English. Leave a field blank if unknown.`);
+      try{return [lessonEditorChoice(...fields)];}
+      catch(error){throw Error(`Line ${index+1}: ${error.message}`);}
+    });
+    if(!rows.length)throw Error("Paste at least one word.");
+    stageLessonWords(rows);
+    $("#lessonPasteInput").value="";
+  }catch(error){$("#lessonInputError").textContent=error.message;}
+}
+function stageLessonManual(){
+  try{
+    const choice=lessonEditorChoice($("#lessonEditorHanzi").value,$("#lessonEditorPinyin").value,$("#lessonEditorMeaning").value);
+    const index=lessonEditor.editIndex;
+    const original=index===null?null:lessonEditor.rows[index];
+    if(original&&choice.text===original.text&&choice.pinyin===original.pinyin&&choice.meaning===original.meaning)
+      Object.assign(choice,original);
+    if(stageLessonWords([choice],index))editLessonWord(null);
+  }catch(error){$("#lessonInputError").textContent=error.message;}
+}
+function findLessonEditorWord(){
+  openAddWordDialog(choice=>{
+    stageLessonWords([choice]);
+    return $("#searchLessonEditor");
+  });
+}
+function editLessonWord(index){
+  lessonEditor.editIndex=index;
+  const row=index===null?null:lessonEditor.rows[index];
+  if(row)lessonEditorMode("manual");
+  for(const [id,value] of [["lessonEditorHanzi",row?.text],["lessonEditorPinyin",row?.pinyin],["lessonEditorMeaning",row?.meaning]])
+    $("#"+id).value=value||"";
+  $("#stageLessonManual").textContent=row?"Update Word":"+ Add to Lesson";
+  $("#cancelLessonWordEdit").hidden=!row;
+  updateLessonEditorSave();
+  if(row)$("#lessonEditorHanzi").focus();
+}
+function stageLessonWords(choices,index=null){
+  const rows=lessonEditor.rows.slice();
+  if(index===null)rows.push(...choices);
+  else rows[index]=choices[0];
+  const plan=planLessonEditor(rows);
+  const accepted=plan.rows.filter(row=>choices.includes(row)).length;
+  if(index!==null&&!accepted)throw Error("That word is already in this lesson.");
+  lessonEditor.rows=plan.rows;
+  if(lessonEditor.editIndex!==null&&index===null){
+    const editing=rows[lessonEditor.editIndex];
+    const updated=plan.rows.indexOf(editing);
+    if(updated<0)editLessonWord(null);
+    else lessonEditor.editIndex=updated;
   }
-  $("#newLessonDialog").close();
-  openLesson(lesson.id);
-};
+  $("#lessonInputError").textContent="";
+  $("#lessonInputStatus").textContent=accepted&&choices.length===accepted?"":`${choices.length-accepted} already in this lesson.`;
+  renderLessonEditorWords();
+  return Boolean(accepted);
+}
+function planLessonEditor(rows,title=""){
+  const saved=editedLesson();
+  if(!saved&&lessonEditor.existing)throw Error("This lesson is no longer available.");
+  const lesson=saved||{id:lessonEditor.id,title,kind:"book",source:title,items:[],draft:true};
+  let next=saved?db:{...db,lessons:[lesson,...db.lessons]};
+  const accepted=[];
+  for(const row of rows){
+    const oldLesson=next.lessons.find(item=>item.id===lesson.id);
+    const result=prepareLessonWord(next,lesson.id,row,true);
+    if(oldLesson.items.includes(result.target.id))continue;
+    next=result.next;
+    DictionarySubmission.enqueue(next,result.target,result.isNew?"new":"lookup");
+    accepted.push(row);
+  }
+  return {next,rows:accepted};
+}
+function renderLessonEditorWords(){
+  const saved=editedLesson();
+  const words=(saved?.items||[]).map(entry).filter(Boolean);
+  const pending=lessonEditor.rows;
+  const total=words.length+pending.length;
+  const wordLine=word=>`<strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong> <span lang="zh-Latn">${escapeHTML(word.pinyin||"")}</span>${word.meaning?" · "+escapeHTML(word.meaning):""}`;
+  const savedLine=word=>`<li>${wordLine({...word,pinyin:lessonPinyin(saved,word)})}</li>`;
+  $("#lessonEditorWords").innerHTML=`<div class="lesson-editor-count"><h2 id="lessonEditorWordHeading">Vocabulary in this lesson</h2>
+    <span class="lesson-count" role="status">${total} ${total===1?"word":"words"}${pending.length?` · ${pending.length} pending`:""}</span></div>
+    ${words.length?`<ul>${words.slice(0,3).map(savedLine).join("")}</ul>`:""}
+    ${words.length>3?`<details><summary>Show ${words.length-3} more saved</summary><ul>${words.slice(3).map(savedLine).join("")}</ul></details>`:""}
+    ${pending.length?`<ul class="lesson-pending-words">${pending.map((row,index)=>`<li>
+      <span>${wordLine({simplified:row.text,pinyin:row.neutralReading||row.pinyin,meaning:row.meaning})}</span>
+      <span class="lesson-pending-actions">
+        <button type="button" data-edit-lesson-word="${index}" aria-label="Edit ${escapeHTML(row.text)}">Edit</button>
+        <button type="button" data-remove-lesson-word="${index}" aria-label="Remove ${escapeHTML(row.text)}">Remove</button>
+      </span></li>`).join("")}</ul>`:""}`;
+  for(const button of document.querySelectorAll("[data-edit-lesson-word]"))
+    button.onclick=()=>editLessonWord(Number(button.dataset.editLessonWord));
+  for(const button of document.querySelectorAll("[data-remove-lesson-word]"))button.onclick=()=>{
+    const index=Number(button.dataset.removeLessonWord);
+    lessonEditor.rows.splice(index,1);
+    if(lessonEditor.editIndex===index)editLessonWord(null);
+    else if(lessonEditor.editIndex!==null&&lessonEditor.editIndex>index)lessonEditor.editIndex--;
+    renderLessonEditorWords();
+    (document.querySelector(`[data-remove-lesson-word="${Math.min(index,pending.length-1)}"]`)||$("#backLessonEditor")).focus();
+  };
+  updateLessonEditorSave();
+}
+function updateLessonEditorSave(){
+  const saved=editedLesson();
+  const total=(saved?.items.length||0)+lessonEditor.rows.length;
+  $("#lessonEditorMinimum").hidden=total>=10;
+  const saveButton=$("#saveLessonEditor");
+  saveButton.textContent=lessonEditor.existing?"Save Changes":total<10?"Save Draft":"Create Lesson";
+  saveButton.disabled=lessonEditor.editIndex!==null||(lessonEditor.existing&&(!saved||!lessonEditor.rows.length));
+}
+function saveLessonEditor(event){
+  event.preventDefault();
+  if($("#saveLessonEditor").disabled)return;
+  try{
+    const title=CaptureCore.normalize($("#newLessonName").value);
+    if(!title)throw Error("Enter a lesson title.");
+    const {id}=lessonEditor;
+    const {next}=planLessonEditor(lessonEditor.rows,title);
+    if(next!==db){
+      const lesson=next.lessons.find(item=>item.id===id);
+      lesson.draft=lesson.items.length<10;
+      captureCommit(next);
+      dictionarySubmission.wake();
+    }
+    lessonEditor=null;
+    openLesson(id);
+    $("#title").focus({preventScroll:true});
+  }catch(error){$("#newLessonError").textContent="Not saved: "+error.message;}
+}
 function deleteLesson(id){
   const l=db.lessons.find(x=>x.id===id); if(!l||isIncludedLesson(l)) return;
   if(!confirm("Delete \""+l.title+"\"? The characters stay in the dictionary.")) return;
@@ -739,7 +933,8 @@ function openLesson(id){
 }
 function renderLessonScreen(content,practicing=false){
   const back='<button id="backLessons" type="button">← Back to Lessons</button>';
-  const actions=practicing?practiceToolbar(back,"shuffleLesson","lessonPinyinPractice",lessonPracticeOrder.length,lessonPinyinPractice):back;
+  const actions=practicing?practiceToolbar(back,"shuffleLesson","lessonPinyinPractice",lessonPracticeOrder.length,lessonPinyinPractice):
+    isIncludedLesson(activeLesson)?back:`<div class="row lesson-detail-toolbar">${back}${lessonActions(activeLesson)}</div>`;
   $("#app").innerHTML=actions+`<section class="card lesson-detail">${lessonProgress(activeLesson)}</section>`+content;
   $("#backLessons").onclick=()=>select("lessons",lessonTab);
   if(!practicing)return;
@@ -787,11 +982,15 @@ function renderLessonDetails(){
   if(!included){
     $("#addWord").onclick=openAddWordDialog;
     $("#addLessonWords").onclick=()=>select("capture","personal",lesson.id);
+    $("[data-add-words]").onclick=()=>openLessonEditor(lesson.id);
   }
 }
 let addWordResults=[],addWordLocal=[],addWordRequest=0,addWordTimer=null,addWordWorker=null,addWordManualMode=false;
-function openAddWordDialog(){
+let addWordPicked=null;
+function openAddWordDialog(onPick){
+  addWordPicked=typeof onPick==="function"?onPick:null;
   $("#addWordForm").reset();
+  $("#addWordHeading").textContent=addWordPicked?"Find a Word":"Add Word";
   setAddWordManualMode(false);
   $("#addWordDialog").showModal();
 }
@@ -1004,44 +1203,75 @@ $("#addWordDialog").addEventListener("close",()=>{
   if($("#addWordDialog").open)return;
   clearTimeout(addWordTimer);
   addWordRequest++;
+  addWordPicked=null;
 });
 $("#addWordCancel").onclick=()=>$("#addWordDialog").close();
+function prepareLessonWord(database,lessonId,{text,pinyin,meaning,word,neutralReading,manual},allowDistinct=false){
+  const forms=CaptureCore.findEntries(database,text);
+  const gloss=value=>CaptureCore.normalize(value).toLowerCase();
+  const reading=wordSearchReading(pinyin);
+  const meaningKey=gloss(meaning);
+  const matchesReading=item=>wordSearchReading(item.pinyin)===reading;
+  const matchesMeaning=item=>gloss(item.meaning)===meaningKey;
+  const compatible=forms.filter(item=>(!reading||!item.pinyin||matchesReading(item))&&
+    (!meaningKey||!item.meaning||matchesMeaning(item)));
+  let existingId=word?.id;
+  let separateSense=false;
+  if(allowDistinct){
+    const exact=compatible.filter(item=>matchesReading(item)&&matchesMeaning(item));
+    const lesson=database.lessons.find(item=>item.id===lessonId);
+    const saved=exact.find(item=>lesson.items.includes(item.id))||
+      compatible.find(item=>item.id===existingId)||(exact.length===1?exact[0]:null)||
+      (compatible.length===1?compatible[0]:null);
+    if(saved){
+      existingId=saved.id;
+      word=saved;
+    }else if(compatible.length||(forms.length&&(!reading||!meaningKey))){
+      throw Error(`${text}: choose the intended reading and meaning in Find a Word, or enter both to add a distinct sense.`);
+    }else{
+      separateSense=Boolean(forms.length);
+    }
+  }else if(manual){
+    if(forms.length&&compatible.length!==1)
+      throw Error("This Hanzi is already saved. Search by Hanzi and choose the intended reading and meaning.");
+    existingId=compatible[0]?.id;
+  }
+  const saved=word&&database.entries.find(item=>item.id===word.id);
+  const imported=Boolean(word&&!saved);
+  if(imported){
+    database={...database,entries:[...database.entries,{...word,srsEligible:false,dictionaryReview:"pending"}]};
+  }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
+    database={...database,entries:database.entries.map(item=>item===saved?{...item,srsEligible:false}:item)};
+  }
+  const result=CaptureCore.saveVocabulary(database,{
+    verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
+    existingId,pinyin,meaning,lessonId,origin:"lesson",separateSense
+  },captureId);
+  if(neutralReading){
+    const lesson=result.next.lessons.find(item=>item.id===lessonId);
+    lesson.pinyinByWord={...lesson.pinyinByWord,[result.target.id]:neutralReading};
+  }
+  return {...result,isNew:imported||!result.existed};
+}
 $("#addWordForm").onsubmit=event=>{
   event.preventDefault();
   const lesson=activeLesson;
-  if(!lesson||isIncludedLesson(lesson)||$("#addWordSubmit").disabled) return;
+  if($("#addWordSubmit").disabled||(!addWordPicked&&(!lesson||isIncludedLesson(lesson)))) return;
   try{
     const selected=$("#addWordChoices :checked");
     const word=addWordManualMode?null:addWordResults.find(item=>item.id===selected?.value);
     const text=addWordManualMode?manualLessonHanzi():word?.simplified||CaptureCore.normalize($("#addWordQuery").value);
     const pinyin=CaptureCore.normalize($("#addWordPinyin").value)||word?.pinyin;
     const meaning=CaptureCore.normalize($("#addWordMeaning").value)||word?.meaning;
-    let existingId=word?.id;
-    if(addWordManualMode){
-      const savedForms=CaptureCore.findEntries(db,text);
-      const compatible=savedForms.filter(item=>(!pinyin||!item.pinyin||wordSearchReading(item.pinyin)===wordSearchReading(pinyin))&&
-        (!meaning||!item.meaning||CaptureCore.normalize(item.meaning).toLowerCase()===meaning.toLowerCase()));
-      if(savedForms.length&&compatible.length!==1)throw Error("This Hanzi is already saved. Search by Hanzi and choose the intended reading and meaning.");
-      existingId=compatible[0]?.id;
-    }
-    let database=db;
-    const saved=word&&db.entries.find(item=>item.id===word.id);
-    const imported=Boolean(word&&!saved);
-    if(imported){
-      database={...db,entries:[...db.entries,{...word,srsEligible:false,dictionaryReview:"pending"}]};
-    }else if(word?.source==="course"&&!isEnrolled(word)&&word.srsEligible!==false){
-      database={...db,entries:db.entries.map(item=>item===saved?{...item,srsEligible:false}:item)};
-    }
-    const result=CaptureCore.saveVocabulary(database,{
-      verified:true,text,surface:text,kind:[...text].length===1?"character":"expression",
-      existingId,pinyin,meaning,lessonId:lesson.id,origin:"lesson"
-    },captureId);
     const neutralReading=!addWordManualMode&&$("#addWordNeutral").checked?neutralLessonReading($("#addWordQuery").value,word):"";
-    if(neutralReading){
-      const savedLesson=result.next.lessons.find(item=>item.id===lesson.id);
-      savedLesson.pinyinByWord={...savedLesson.pinyinByWord,[result.target.id]:neutralReading};
+    if(addWordPicked){
+      const returnFocus=addWordPicked({...lessonEditorChoice(text,pinyin,meaning),word,neutralReading});
+      $("#addWordDialog").close();
+      returnFocus.focus();
+      return;
     }
-    captureCommitVocabulary(result, imported || !result.existed, false);
+    const result=prepareLessonWord(db,lesson.id,{text,pinyin,meaning,word,neutralReading,manual:addWordManualMode});
+    captureCommitVocabulary(result,result.isNew,false);
   }catch(error){
     $("#addWordError").textContent=error.message;
     return;
@@ -1850,6 +2080,7 @@ function screenIcon(which){
 }
 function select(which,collection="personal",captureLessonId=null){
   if(which==="settings"){openSettings();return;}
+  if(lessonEditor&&!leaveLessonEditor())return;
   closeSettings();
    study=null;stopSpeechListening();
    if(tab==="quiz")stopHearAudio();
@@ -1893,6 +2124,11 @@ function showAppInfo(title,text){
 document.querySelectorAll("nav button").forEach(b=>{
   b.insertAdjacentHTML("afterbegin",screenIcon(b.dataset.tab));
   b.onclick=()=>select(b.dataset.tab);
+});
+window.addEventListener("beforeunload",event=>{
+  if(!lessonEditor?.rows.length)return;
+  event.preventDefault();
+  event.returnValue=true;
 });
 if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.then(startApp);
 else startApp();

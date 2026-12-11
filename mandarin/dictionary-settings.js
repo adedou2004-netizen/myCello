@@ -151,6 +151,8 @@ function renderLearningAfterBackup() {
     activeLesson = null;
     if (lessonId) openLesson(lessonId);
     if (!activeLesson) select("lessons", lessonTab);
+  } else if (tab === "lesson-editor") {
+    renderLessonEditorWords();
   } else if (tab === "library") {
     if (study && entry(study)) openDictionaryEntry(study);
     else if (study) select("library");

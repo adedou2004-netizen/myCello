@@ -4,7 +4,7 @@
 
 The December 10 production rollout record documents the membership cutover, the active Mandarin account, the published pilot client and the phone queue state. At the latest recorded checkpoint, the owner reported 15 queued phone jobs (six lookups and nine submissions); no phone jobs had been processed. The approved bounded test is one existing 读 lookup followed by one 花店 submission, with the other jobs left untouched. Treat these as dated records, not a live production query. [Production history](../HOSTED_DICTIONARY_ROLLOUT_RECORD.md)
 
-New shared Auth signup and invitation redemption remain closed. Do not broaden pilot access, process additional jobs, or alter production settings under this specification alone. Pause on account, owner, receipt, candidate, or count mismatches.
+The December 11 automatic Pages build disables account access on the dedicated origin and hosted queue processing in the client. Confirm the pilot client and Edge settings before resuming the phone test. The December 10 record reports shared Auth signup and invitation redemption closed. Pause on account, owner, receipt, candidate, or count mismatches. [Latest Pages release](../HOSTED_DICTIONARY_ROLLOUT_RECORD.md#december-11-2026--automatic-pages-publication)
 
 ## Remaining work
 

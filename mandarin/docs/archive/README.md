@@ -1,5 +1,6 @@
 # Archived specifications
 
+- [Add words to an existing lesson](ADD_WORDS_TO_LESSON.md) is implemented and verified locally. See [implementation progress](../IMPLEMENTATION_PROGRESS.md#batch-add-words-to-a-personal-lesson--december-11-2026).
 - [Authentication implementation](AUTHENTICATION_IMPLEMENTATION.md), [Authentication Stage 1](AUTHENTICATION_STAGE_1.md), and the [release checklist](AUTHENTICATION_RELEASE_CHECKLIST.md) are superseded by the deployed membership cutover and the consolidated active hosted-pilot specification.
 - [Settings accordion](SETTINGS_ACCORDION_SPEC.md) and [Backup & recovery correction](SETTINGS_BACKUP_CORRECTION.md) are implemented locally and covered by Chromium artifacts and automated regression tests. Product-owner visual acceptance remains tracked in [SCREENS.md](../SCREENS.md).
 - [Quiz statistics and dictionary fixes](QUIZ_STATS_AND_DICTIONARY_FIXES.md) is completed locally; the current test results are in [the permanent report](../QUIZ_STATS_AND_DICTIONARY_RESULTS.md).

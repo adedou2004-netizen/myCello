@@ -2,6 +2,12 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## Batch add words to a personal lesson · December 11, 2026
+
+The card and detail menus for a personal lesson open the same form used for New Lesson. Paste a List, Find a Word, and Add One stage entries for review. Save Changes uses one local snapshot write for vocabulary, lesson membership and dictionary queue jobs. Existing word order, review schedules and practice history remain intact. [Completed specification](archive/ADD_WORDS_TO_LESSON.md)
+
+All 135 Node tests passed. The tests cover both entry points, read-only Included Lessons, distinct senses and duplicates, pending edits, failed-save retry, draft persistence, and the 4-of-13 and 5-of-13 SRS counts. Headless Chrome verified the generated Pages build at 320, 390 and 1280 CSS pixels. The new lesson editor is awaiting publication.
+
 ## Authentication and vocabulary sync audit · December 8, 2026
 
 The reported mobile Settings prompt shows that the hosted worker was gated on sign-in. The 14 waiting jobs can include lookup-only work and have no per-job attempt information in Settings. The latest sampled 24-hour Supabase logs returned no intake events. Earlier attempts, job eligibility, and the specific assets loaded on the owner phone were unverified. [Runtime behavior](ARCHITECTURE.md#hosted-sign-in-and-queue-recovery) · [Open verification](KNOWN_ISSUES.md#ki-020--personal-vocabulary-did-not-reach-the-central-dictionary)

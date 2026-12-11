@@ -1,5 +1,7 @@
 # myCello Mandarin — Add words to an existing lesson
 
+Implemented and verified locally on December 11, 2026. See [implementation progress](../IMPLEMENTATION_PROGRESS.md#batch-add-words-to-a-personal-lesson--december-11-2026) for verification and release status.
+
 This specification extends the [Lessons screen specification](../design/lessons.md). Use the New Lesson panel in the [Lessons visual reference](../design/lessons.png) and follow the [My Words, lesson practice, and global SRS rules](../myCello-my-words-and-srs-rules.md).
 
 ## Entry points

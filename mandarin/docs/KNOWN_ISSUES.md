@@ -184,13 +184,13 @@ Last reconciled December 10, 2026, against implementation results and the dated 
 
 ### KI-020 — Personal vocabulary did not reach the central dictionary
 
-**Priority** High · **Status** One-account phone pilot configured; two selected jobs remain unprocessed · **Identified** December 3, 2026
+**Priority** High · **Status** Hosted queue disabled in the December 11 Pages build · **Identified** December 3, 2026
 
 **Affected functionality** Add Word, Capture, and recovery of existing personal vocabulary. The original two save paths committed only to device storage and personal Dictionary review.
 
 **Resolution so far** Both paths use a persistent queue. Settings previews reconciliation. A December 3 hosted test staged a new word, and the administration dashboard supports verification before publication. Later, the owner confirmed the existing Google account and active Mandarin membership on the physical phone. The latest recorded queue report was 15 jobs (six lookups and nine submissions); the approved 读 lookup and 花店 submission had not been processed. This is dated evidence, not a live check. [Verification workflow](ARCHITECTURE.md#administrator-vocabulary-verification) · [Production rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md)
 
-The hosted preview and explicit selection flow are deployed for the approved account. The selected phone jobs remain unprocessed. The current bounded pilot and stop conditions are in the [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md).
+The December 11 automatic Pages build superseded the pilot client on the public origin. Verify the client and Edge configuration before resuming the two-item test. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
 
 **Acceptance criteria** Verify the owner-device path against the [hosted sync check](TEST_PLAN.md#hosted-vocabulary-sync-acceptance-check). Confirm the Mandarin Vocabulary Cleanup task can read pending submissions, verify the intended recovery list, and obtain approval before enabling historical submission. [Recovery and verification](ARCHITECTURE.md#recovery-and-verification)
 

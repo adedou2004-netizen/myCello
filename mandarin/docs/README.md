@@ -21,7 +21,7 @@ The [historical schema proposal](archive/Mandarin_myLexiGo_Revised_Schema.md), [
 
 ## Work and history
 
-- [Active specifications](active/README.md) contain only unfinished implementation work. The current open work is lesson batch-add behavior and the hosted dictionary pilot/legacy-retirement gates.
+- [Active specifications](active/README.md) track the unfinished hosted dictionary pilot and legacy retirement work.
 - [Future development](FUTURE_PROGRESS.md) lists proposals that are not active implementation tasks. The [known issues register](KNOWN_ISSUES.md) tracks open verification and defects.
 - [Implementation progress](IMPLEMENTATION_PROGRESS.md) and [screen progress](PROGRESS.md) retain dated evidence. Read dated records as snapshots; later deployment evidence may supersede them.
 - [Archived specifications](archive/README.md) record completed, superseded, or abandoned assignments. Consult them for history, not as current implementation instructions.

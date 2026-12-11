@@ -73,8 +73,8 @@
     const next=JSON.parse(JSON.stringify(database));
     const candidates=findEntries(next,text);
     let target=candidates.find(e=>e.id===input.existingId);
-    if(!target&&candidates.length===1) target=candidates[0];
-    if(!target&&candidates.length>1) throw Error('Choose the existing reading or meaning.');
+    if(!target&&!input.separateSense&&candidates.length===1) target=candidates[0];
+    if(!target&&!input.separateSense&&candidates.length>1) throw Error('Choose the existing reading or meaning.');
     const existed=!!target;
     if(!target){
       target={id:id(),simplified:text,traditional:'',pinyin:normalize(input.pinyin),meaning:normalize(input.meaning),meaning_fr:normalize(input.meaningFr),sound:'',type:kind,status:'new',source:input.origin||'photo',srsEligible:false,practicePasses:0};
