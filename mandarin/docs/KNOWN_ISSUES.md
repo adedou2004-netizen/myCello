@@ -24,13 +24,13 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 ### KI-002 — Shared lesson cover images
 
-**Priority** Medium · **Status** Implemented and tested locally, hosted publication and acceptance pending · **Identified** December 2, 2026
+**Priority** Medium · **Status** Implemented and deployed. Visible-cover verification awaits the first approved lesson cover · **Identified** December 2, 2026
 
 **Affected functionality** Hosted Included Lessons. The published catalog RPC still returns `cover_url: null`. The updated learner requests signed cover URLs separately.
 
 **Resolution so far** Admin can add, replace, and remove covers. A definitive save rejection triggers cleanup of that save's new upload. An uncertain outcome retains the private file and reports its path for reconciliation. The hosted signer uses stored paths for currently published lessons and issues five-minute URLs. Personal covers stay in the learner's snapshot and backup. [Implementation and release checks](SHARED_LESSONS.md#lesson-covers)
 
-**Remaining acceptance** Approve and publish the signer and learner build. Verify an approved published cover on the hosted learner, normal-path exclusion of draft covers, private bucket access, and usability after a missing or expired image. [Production approval items](SHARED_LESSONS.md#production-approval-for-hosted-covers)
+**Production verification** Supabase `lesson-covers` v1 is active. GitHub Pages and Cloudflare Pages serve learner release `f634987`. Chromium loaded all 28 Included Lessons on each host and the signer returned an empty list, consistent with zero cover objects and zero published cover assignments. The bucket remained private and Storage policy definitions matched the pre-deployment snapshot. Verify that the first approved published cover displays in the hosted lesson list and detail. [Implementation progress](IMPLEMENTATION_PROGRESS.md#lesson-covers--december-11-2026)
 
 ### KI-003 — Legacy vocabulary identity reconciliation
 
@@ -184,13 +184,13 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 ### KI-020 — Personal vocabulary did not reach the central dictionary
 
-**Priority** High · **Status** Hosted phone pilot deferred. Hosted queue processing disabled in the December 11 Pages build and current source · **Identified** December 3, 2026
+**Priority** High · **Status** Bounded phone reconciliation prepared. Hosted queue processing disabled in the December 11 Pages release and current source · **Identified** December 3, 2026
 
 **Affected functionality** Add Word, Capture, and recovery of existing personal vocabulary. The original two save paths committed only to device storage and personal Dictionary review.
 
-**Resolution so far** Both paths use a persistent queue. Settings previews reconciliation. A December 3 hosted test staged a new word, and the administration dashboard supports verification before publication. Later, the owner confirmed the existing Google account and active Mandarin membership on the physical phone. The latest recorded queue report was 15 jobs (six lookups and nine submissions); the approved 读 lookup and 花店 submission had not been processed. This is dated evidence, not a live check. [Verification workflow](ARCHITECTURE.md#administrator-vocabulary-verification) · [Production rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md)
+**Resolution so far** Both paths use a persistent queue and Settings previews reconciliation. The December 10 phone checkpoint reported 15 jobs (six lookups and nine submissions). The December 11 read-only production preflight found one central 读 candidate, one pending 花店 staging row, 338 canonical entries, and 10 pending rows in total. The current owner-device queue and its receipt are still unverified. [Pilot preparation record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md#december-11-2026--bounded-pilot-preparation)
 
-The December 11 automatic Pages build superseded the pilot client on the public origin. Lesson-cover implementation was prioritized ahead of the pilot. The pilot remains deferred pending a separate rollout step. Verify the client and Edge configuration before resuming the two-item test. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
+The bounded test starts by checking the existing 读 link and 花店 receipt in the original phone browser profile while processing is paused. Keep the existing 花店 row pending and reconcile its receipt before considering a separate single-item recovery step. [Active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md)
 
 **Acceptance criteria** Verify the owner-device path against the [hosted sync check](TEST_PLAN.md#hosted-vocabulary-sync-acceptance-check). Confirm the Mandarin Vocabulary Cleanup task can read pending submissions, verify the intended recovery list, and obtain approval before enabling historical submission. [Recovery and verification](ARCHITECTURE.md#recovery-and-verification)
 

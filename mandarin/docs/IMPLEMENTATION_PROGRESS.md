@@ -2,6 +2,12 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## Lesson covers · December 11, 2026
+
+Personal covers can be added, replaced, and removed in the lesson editor. They persist in the browser snapshot and JSON backup. Admin uses the existing atomic lesson save for Included Lesson cover references and clears a new upload after a confirmed rejection. Hosted learners request short-lived URLs for published covers from `lesson-covers`. The local suite passed 140 tests, and Chromium exercised the cover flow with fixtures at 360, 390, 768, and 1280 pixels. [Shared lessons](SHARED_LESSONS.md#lesson-covers)
+
+Supabase `lesson-covers` v1 is active with gateway JWT verification enabled. Both deployed function files match learner release `f634987`. GitHub Pages and Cloudflare Pages served the matching learner builds with hosted dictionary processing disabled. Chromium loaded 28 Included Lessons on each host. The signer returned HTTP 200 with an empty list from the three allowed origins and rejected a caller-selected object path. Read-only checks found a private bucket, unchanged Storage policy definitions, zero cover objects, and zero published cover assignments. A visible-cover check remains pending the first approved lesson cover. [GitHub Pages deployment](https://github.com/adedou2004-netizen/myCello/actions/runs/48829219188) · [Cloudflare Pages learner](https://mylexigomandarin.mamielemonde.com/) · [KI-002](KNOWN_ISSUES.md#ki-002--shared-lesson-cover-images)
+
 ## Batch add words to a personal lesson · December 11, 2026
 
 The card and detail menus for a personal lesson open the same form used for New Lesson. Paste a List, Find a Word, and Add One stage entries for review. Save Changes uses one local snapshot write for vocabulary, lesson membership and dictionary queue jobs. Existing word order, review schedules and practice history remain intact. [Completed specification](archive/ADD_WORDS_TO_LESSON.md)

@@ -1,6 +1,14 @@
 # Hosted dictionary synchronization rollout
 
-Later checkpoints supersede earlier observations. The latest recorded phone checkpoint reports no jobs processed. The [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md) tracks the remaining two-item pilot.
+Later checkpoints supersede earlier observations. The December 11 database preflight found that the proposed new submission already exists. The [active rollout specification](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md) tracks the remaining two-item phone reconciliation.
+
+## December 11, 2026 · Bounded pilot preparation
+
+The cover release `f634987` disabled hosted dictionary processing on GitHub Pages and Cloudflare Pages. The read-only database preflight found 338 canonical entries, one active Mandarin membership, and 10 staging rows, all pending. One central-owner 读 record has reading `dú` and verification status `needs_review`. There is no canonical 花店 entry. One central-owner 花店 row has reading `huādiàn`, status `pending`, and no central entry link. Its recorded submission time was December 10 at 2:32:04 p.m. Toronto time. The server row alone does not prove which browser has its receipt or establish the current phone queue count. [Cover release](IMPLEMENTATION_PROGRESS.md#lesson-covers--december-11-2026)
+
+The prepared sequence checks the existing 读 link and 花店 receipt on the original phone while queue processing stays disabled. It excludes a fresh 花店 submission and a batch status refresh. This preparation sent no queue requests and changed no Edge settings or production data. [Bounded test](active/HOSTED_DICTIONARY_ROLLOUT_PLAN.md#bounded-two-word-check)
+
+Five isolated regression tests passed, covering fail-closed membership checks, the hosted lookup projection, manual selection, an unlinked browser, and deduplication after an interrupted response. The production device and receipt are still to be checked. [Learner integration tests](../tests/integration.test.cjs) · [Hosted intake tests](../tests/hosted-vocabulary.test.cjs)
 
 ## December 11, 2026 · Automatic Pages publication
 
