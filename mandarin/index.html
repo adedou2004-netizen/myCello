@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -185,9 +186,9 @@ dialog::backdrop{background:#0008}
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
 <script src="./learning-stats.js?v=quiz-stats1"></script>
-<script src="./dictionary-auth.js?v=auth-invitations1"></script>
+<script src="./dictionary-auth.js?v=auth-recovery1"></script>
 <script src="./dictionary-submission.js?v=read-only-receipts1"></script>
-<script src="./dictionary-settings.js?v=read-only-receipts1"></script>
+<script src="./dictionary-settings.js?v=auth-recovery1"></script>
 <script src="./shared-lessons.js?v=shared-catalog2"></script>
 <script>
 const SUPABASE_URL="https://dbqrenlvinqheyjppxby.supabase.co";
@@ -265,7 +266,12 @@ const dictionaryAuth=(location.origin==="https://adedou2004-netizen.github.io"||
     getItem:key=>localStorage.getItem(key),
     setItem:(key,value)=>localStorage.setItem(key,value),
     removeItem:key=>localStorage.removeItem(key),
-  }:undefined,withLock:navigator.locks?fn=>navigator.locks.request("myCelloVocabularyAuth",fn):undefined}):null;
+  }:undefined,withLock:navigator.locks?fn=>navigator.locks.request("myCelloVocabularyAuth",fn):undefined,
+  recoveryStorage:dictionaryAccountRelease&&navigator.locks?{
+    getItem:key=>localStorage.getItem(key),
+    setItem:(key,value)=>localStorage.setItem(key,value),
+    removeItem:key=>localStorage.removeItem(key),
+  }:undefined,withRecoveryLock:navigator.locks?fn=>navigator.locks.request("myCelloPasswordRecovery",fn):undefined}):null;
 window.addEventListener("storage",e=>{
   if(e.key==="myCelloRememberedSessionV1"||e.key===null)dictionaryAuth?.checkPersistence();
 });
@@ -2236,7 +2242,7 @@ function startApp(){
   dictionarySubmission.wake();
   refreshDictionaryDecisions();
   updateDictionaryQueueStatus();
-  if(dictionaryAccountRelease&&dictionaryAuth)void openDictionaryAuthCallback();
+  if(dictionaryCallback)void openDictionaryAuthCallback(dictionaryCallback);
 }
 function showAppInfo(title,text){
   $("#appInfoTitle").textContent=title;
@@ -2252,6 +2258,7 @@ window.addEventListener("beforeunload",event=>{
   event.preventDefault();
   event.returnValue=true;
 });
+const dictionaryCallback=dictionaryAccountRelease&&dictionaryAuth?takeDictionaryAuthCallback():null;
 if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.then(startApp);
 else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.id='learningStorageWarning';warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Settings → Backup & recovery to restore a backup.';document.querySelector('header').append(warning);}

@@ -11,6 +11,8 @@ let activeSettingsSection = null;
 let settingsReturnScroll = 0;
 let renderedAccountView;
 let settingsBackupChanged = false;
+let recoveryRequestOpen = false;
+let recoveryCallbackPending = false;
 
 function setSettingsSection(key) {
   if (activeSettingsSection === "account" && key !== "account") {
@@ -164,27 +166,47 @@ function renderLearningAfterBackup() {
   }
 }
 
-async function openDictionaryAuthCallback() {
+function takeDictionaryAuthCallback() {
   const url = new URL(location.href);
   const callback = new URL(dictionaryAccountCallback);
   if (url.pathname !== callback.pathname ||
-      !["mycello_auth", "code", "error", "error_code", "access_token"].some(key => url.searchParams.has(key)) &&
-      !/(?:^#|&)access_token=/.test(url.hash)) return;
-  const purpose = url.searchParams.get("mycello_auth");
+      !["mycello_auth", "code", "error", "error_code", "access_token", "token_hash"].some(key => url.searchParams.has(key)) &&
+      !/(?:^#|&)(?:access_token|error_code|error|type)=/.test(url.hash)) return;
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const purpose = url.searchParams.get("mycello_auth") ||
+    ([url.searchParams.get("type"), fragment.get("type")].includes("recovery") ? "recover" : null);
   const code = url.searchParams.get("code");
   const failed = url.searchParams.has("error") || url.searchParams.has("error_code") || url.hash.length > 0;
-  for (const key of ["mycello_auth", "code", "error", "error_code", "error_description", "state",
+  for (const key of ["mycello_auth", "code", "error", "error_code", "error_description", "state", "type", "token", "token_hash",
     "access_token", "refresh_token", "provider_token", "provider_refresh_token", "token_type", "expires_in", "expires_at"])
     url.searchParams.delete(key);
   url.hash = "";
   history.replaceState(null, "", url);
+  return { purpose, code:failed ? null : code };
+}
+
+async function openDictionaryAuthCallback({ purpose, code }) {
+  const recovering = purpose === "recover";
+  recoveryCallbackPending = recovering;
   openSettings("account");
-  try { await dictionaryAuth.completeEmailFlow(purpose, failed ? null : code); }
-  catch {
+  try {
+    await dictionaryAuth.completeEmailFlow(purpose, code);
+    if (recovering) {
+      recoveryCallbackPending = false;
+      refreshSettingsAccount();
+      if (activeSettingsSection === "account" && !$("#settingsPage").hidden) $("#dictionaryNewPassword")?.focus();
+    }
+  } catch (error) {
+    if (recovering) {
+      recoveryCallbackPending = false;
+      recoveryRequestOpen = true;
+      refreshSettingsAccount(true);
+    }
     const status = $("#dictionaryAccountStatus");
     if (status) {
-      status.textContent = "Sign-in could not be completed. Start again in this tab.";
-      if (activeSettingsSection === "account") $("#settings-account-button").focus();
+      status.textContent = recovering ? error.message : "Sign-in could not be completed. Start again in this tab.";
+      if (activeSettingsSection === "account" && !$("#settingsPage").hidden)
+        $(recovering ? "#dictionaryRecoveryEmail" : "#settings-account-button")?.focus();
     }
   }
 }
@@ -227,43 +249,93 @@ function renderDictionaryEnrollment(account, recovering, remember) {
     };
     account.append(result, check, join);
     void check.onclick();
-    return;
+    if (!recoveryRequestOpen) return;
   }
   const panel = document.createElement(recovering ? "div" : "details");
-  panel.innerHTML = recovering ? `<form><label>New password
-    <input type="password" name="newPassword" autocomplete="new-password" minlength="12" required></label>
-    <button type="submit">Set password</button><p role="status"></p></form>` :
+  panel.innerHTML = recovering ? `<form id="dictionaryRecoveryPassword"><label>New password
+    <input id="dictionaryNewPassword" type="password" name="newPassword" autocomplete="new-password" required></label>
+    <label>Confirm new password <input type="password" name="confirmation" autocomplete="new-password" required></label>
+    <label class="dictionary-remember"><input type="checkbox" name="showPasswords"> Show both passwords</label>
+    <button class="primary" type="submit">Set password</button><p role="status"></p></form>
+    <button id="dictionaryRecoveryRestart" type="button">Request a new reset email</button>` :
     `<summary>${dictionaryRegistrationEnabled ? "Confirm an email or reset a password" : "Forgot your password?"}</summary>
-    <p>Copy the confirmation or reset link from your email and open it in this tab. Password changes apply to the shared sign-in identity.</p>
-    <form><label>Email <input type="email" name="email" autocomplete="email" required></label>
+    <p>Open the reset link from your email in this same browser profile. Password changes apply to your shared account.</p>
+    <form id="dictionaryRecoveryEmailForm"><label>Email address <input id="dictionaryRecoveryEmail" type="email" name="email" autocomplete="email" required></label>
     ${dictionaryRegistrationEnabled ? `<label>New account password <input type="password" name="newPassword" autocomplete="new-password" minlength="12"></label>
     <button type="submit" value="confirm">Send confirmation email</button>
     <button type="submit" value="resend" formnovalidate>Resend confirmation email</button>` : ""}
     <button type="submit" value="recover" formnovalidate>Send reset email</button><p role="status"></p></form>`;
   const form = panel.querySelector("form");
+  const password = form.elements.newPassword;
+  const confirmation = form.elements.confirmation;
+  if (recovering) {
+    form.elements.showPasswords.onchange = event => {
+      password.type = confirmation.type = event.target.checked ? "text" : "password";
+    };
+    panel.querySelector("#dictionaryRecoveryRestart").onclick = () => {
+      recoveryRequestOpen = true;
+      dictionaryAuth.cancelRecovery();
+      $("#dictionaryRecoveryEmail")?.focus();
+    };
+  } else {
+    const signInEmail = account.querySelector("#dictionarySignIn [name=email]");
+    const email = form.elements.email;
+    const prefill = () => { if (!email.value) email.value = signInEmail?.value || signedIn?.email || ""; };
+    panel.ontoggle = () => { if (panel.open) prefill(); };
+    panel.open = recoveryRequestOpen;
+    prefill();
+  }
   form.onsubmit = async event => {
     event.preventDefault();
+    if (form.getAttribute("aria-busy") === "true") return;
     const feedback = form.querySelector("[role='status']");
-    const password = form.elements.newPassword;
-    const purpose = event.submitter?.value || "confirm";
+    const purpose = recovering ? "recover" : event.submitter?.value || (dictionaryRegistrationEnabled ? "confirm" : "recover");
     const email = form.elements.email;
-    if (email && !email.reportValidity()) return;
-    if ((recovering || purpose === "confirm") && password.value.length < 12) {
+    $("#dictionaryAccountStatus").textContent = "";
+    account.querySelector("#dictionarySignIn [role=status]")?.replaceChildren();
+    feedback.textContent = "";
+    if (email && (!email.checkValidity() || /[:/]/.test(email.value))) {
+      feedback.textContent = "Enter your email address.";
+      email.focus();
+      return;
+    }
+    if (recovering && (!password.value || password.value !== confirmation.value)) {
+      feedback.textContent = "Enter the same new password in both fields.";
+      confirmation.focus();
+      return;
+    }
+    if (purpose === "confirm" && password.value.length < 12) {
       feedback.textContent = "Use at least 12 characters.";
       return;
     }
-    const buttons = form.querySelectorAll("button");
+    const buttons = panel.querySelectorAll("button");
+    form.setAttribute("aria-busy", "true");
     for (const button of buttons) button.disabled = true;
+    feedback.textContent = recovering ? "Updating your password…" : purpose === "recover" ? "Requesting a reset email…" : "Requesting a confirmation email…";
     try {
-      if (recovering) await dictionaryAuth.finishRecovery(password.value);
+      if (recovering) {
+        recoveryRequestOpen = false;
+        await dictionaryAuth.finishRecovery(password.value);
+      }
       else {
         if (purpose === "resend") await dictionaryAuth.resendConfirmation(email.value.trim());
         else await dictionaryAuth.startEmailFlow(purpose, email.value.trim(), password?.value, remember?.checked);
-        feedback.textContent = purpose === "recover" ? "If this account accepts password recovery, check your email." :
+        feedback.textContent = purpose === "recover" ? "If an account can be reset at that address, you’ll receive an email. Open its link in this browser." :
           "If this address can receive confirmation, check your email. An existing shared account can sign in or reset its password.";
       }
-    } catch (error) { feedback.textContent = error.message; }
-    finally { if (password) password.value = ""; for (const button of buttons) button.disabled = false; }
+    } catch (error) {
+      if (error.recoveryExpired) {
+        recoveryRequestOpen = true;
+        dictionaryAuth.cancelRecovery();
+        $("#dictionaryAccountStatus").textContent = error.message;
+        $("#dictionaryRecoveryEmail")?.focus();
+      } else feedback.textContent = error.message;
+    } finally {
+      if (password) password.value = "";
+      if (confirmation) confirmation.value = "";
+      form.removeAttribute("aria-busy");
+      for (const button of buttons) button.disabled = false;
+    }
   };
   account.append(panel);
 }
@@ -522,9 +594,10 @@ function refreshSettingsAccount(force = false) {
   const signedIn = dictionaryAuth.account();
   $("#settings-account-label").textContent = signedIn ? "My account" : "Sign in";
   $("#settings-account-summary").textContent = signedIn ? "Manage your signed-in account" : "Manage your Mandarin account";
-  const message = [notice, storageWarning ? "Session storage is unavailable. Sign-in changes may not persist on reload." : ""]
+  const message = [recoveryCallbackPending ? "Verifying reset link…" : notice,
+    storageWarning ? "Session storage is unavailable. Sign-in changes may not persist on reload." : ""]
     .filter(Boolean).join(" ");
-  const view = JSON.stringify([signedIn?.id, signedIn?.email, recovering, remembered, canRemember]);
+  const view = JSON.stringify([signedIn?.id, signedIn?.email, recovering, recoveryCallbackPending, remembered, canRemember]);
   if (!force && renderedAccountView === view) {
     // Keep ongoing input and local feedback when only a session notice changes.
     const status = $("#dictionaryAccountStatus");
@@ -543,6 +616,7 @@ function refreshSettingsAccount(force = false) {
     textContent: "Learning data stays in this browser. Signing in or switching accounts keeps the same local learning data.",
   });
   account.replaceChildren(deviceInfo, accountStatus);
+  if (recoveryCallbackPending) return;
   if (recovering) {
     account.append(Object.assign(document.createElement("p"), { textContent: "Choose a new password for this shared sign-in." }));
   } else if (signedIn) {
@@ -569,6 +643,7 @@ function refreshSettingsAccount(force = false) {
     const remember = account.querySelector("#dictionaryRemember");
     const google = account.querySelector(".dictionary-google");
     if (google) google.onclick = async () => {
+      form.querySelector("[role=status]").textContent = "";
       google.disabled = form.querySelector("button").disabled = true;
       accountStatus.textContent = "Opening Google sign-in…";
       try { location.assign(await dictionaryAuth.googleSignIn(Boolean(remember?.checked))); }
@@ -582,6 +657,9 @@ function refreshSettingsAccount(force = false) {
       const button = form.querySelector("button");
       const feedback = form.querySelector("[role='status']");
       const { email, password } = form.elements;
+      if (button.disabled) return;
+      accountStatus.textContent = "";
+      account.querySelector("#dictionaryRecoveryEmailForm [role=status]")?.replaceChildren();
       button.disabled = true;
       if (google) google.disabled = true;
       feedback.textContent = "Signing in…";

@@ -12,6 +12,12 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 ## Open issues
 
+### KI-024 — Password recovery fails after following the reset link
+
+**Priority** P0, commercialization blocker · **Status** Repair implemented locally, real-email and device verification pending · **Identified** December 12, 2026
+
+The served learner required the requesting tab’s PKCE verifier. A separate tab could fail before contacting Supabase, with the reason replaced by a generic sign-in error. The local repair shares only the expiring recovery verifier within the browser profile and keeps the verified recovery session separate from normal sign-in. The reported phone attempt has no attributable provider error in the available evidence. [Specification](AUTHENTICATION_RECOVERY_FIX.md) · [Diagnosis and acceptance](AUTHENTICATION_RECOVERY_RESULTS.md)
+
 ### KI-001 — Authentication and paid licensing
 
 **Priority** High, before commercial release · **Status** Deferred · **Identified** December 2, 2026

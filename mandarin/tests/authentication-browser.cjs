@@ -15,6 +15,7 @@ const backupScreenshotsOnly = process.argv.includes("--backup-only");
 const quizOnly = process.argv.includes("--quiz-only");
 const dictionaryPilotOnly = process.argv.includes("--dictionary-pilot");
 const lessonCoversOnly = process.argv.includes("--lesson-covers");
+const recoveryOnly = process.argv.includes("--recovery");
 const chrome = process.argv[2];
 const source = fs.readFileSync(path.join(output, "index.html"), "utf8");
 const publicFiles = new Set(fs.readdirSync(output, { recursive: true }).map(name => name.replaceAll("\\", "/")));
@@ -22,6 +23,7 @@ const media = { ".js": "text/javascript", ".css": "text/css", ".png": "image/png
 const calls = [];
 let origin;
 let pendingChallenge;
+let resetLink, recoveryChallenge, resetCount = 0, fixturePassword = "old-fixture-password";
 let membership = "not-enrolled";
 const session = {
   user: { id: "00000000-0000-4000-8000-000000000123", email: "learner@example.test" },
@@ -45,6 +47,19 @@ if (dictionaryPilotOnly) {
   const { enqueue } = require("../dictionary-submission.js");
   fixtureEntries.forEach((entry, index) => enqueue(fixtureData, entry, index ? "new" : "lookup"));
 }
+if (recoveryOnly) {
+  fixtureEntries[0].pronunciationHint = "Fixture sound";
+  fixtureEntries[0].centralDictionaryId = "00000000-0000-4000-8000-000000000456";
+  fixtureData.lessons = [{ id: "fixture-lesson", title: "Fixture lesson", kind: "book", items: ["preview-tea"], draft: true }];
+  fixtureData.reviews = { "preview-tea": { next: 2000000000000, strength: 2 } };
+  fixtureData.examples = [{ entryId: "preview-tea", surface: "Fixture example" }];
+  fixtureData.memoryPalaces = [{ id:"home", name:"Home", image:"", pins:[{id:"fixture-pin",entryId:"preview-tea",x:.2,y:.4,note:"Fixture pin"}] }];
+  fixtureData.lessonPractice = { "preview-tea": { passes: 2 } };
+  fixtureData.personalPronunciationRules = [{ key: "cha", hint: "Fixture rule" }];
+  fixtureData.sharedLessonSessions = { [session.user.id]: { order: ["preview-tea", "preview-book"], index: 1, pinyin: true } };
+  fixtureData.learningActivity = { version: 1, events: [{ id: "fixture-quiz", context: "quiz", skill: "hear", method: "choice",
+    at: 1797000000000, entryId: "preview-tea", hanzi:"茶", outcome: "correct" }] };
+}
 
 function fixtureHtml() {
   const local = source.replace(/<script src="https:\/\/[^<]+<\/script>/g, "")
@@ -55,7 +70,7 @@ function fixtureHtml() {
     .replace(/^const SUPABASE_KEY="[^"]+";$/m, 'const SUPABASE_KEY="sb_publishable_fixture";');
   if (lessonCoversOnly) return local;
   return local.replace(/^const dictionaryAccountCallback="[^"]*";$/m, `const dictionaryAccountCallback="${origin}/";`)
-    .replace("const dictionaryRegistrationEnabled=false;", `const dictionaryRegistrationEnabled=${!dictionaryPilotOnly};`)
+    .replace("const dictionaryRegistrationEnabled=false;", `const dictionaryRegistrationEnabled=${!dictionaryPilotOnly && !recoveryOnly};`)
     .replace(/^const dictionaryGoogleEnabled=(?:true|false);$/m, `const dictionaryGoogleEnabled=${!dictionaryPilotOnly};`)
     .replace("const dictionaryHostedQueueEnabled=false;", `const dictionaryHostedQueueEnabled=${dictionaryPilotOnly};`)
     .replace('location.protocol==="https:"', 'location.hostname==="127.0.0.1"');
@@ -78,17 +93,47 @@ const server = createServer(async (req, res) => {
     }
     calls.push("authorize");
     res.writeHead(302, { location: callback + "&code=synthetic-code" }).end();
-  } else if (req.method === "POST") {
+  } else if (recoveryOnly && url.pathname === "/fixture-mail" && resetLink) {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end(`<a id="email-reset" href="${resetLink.replaceAll("&", "&amp;")}">Reset password</a>`);
+  } else if (["POST", "PUT"].includes(req.method)) {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
     if (url.pathname === "/auth/v1/logout") return res.writeHead(204).end();
+    if (recoveryOnly && url.pathname === "/auth/v1/recover") {
+      assert.equal(body.email, session.user.email);
+      assert.equal(body.code_challenge_method, "s256");
+      recoveryChallenge = body.code_challenge;
+      resetLink = origin + "/?mycello_auth=recover&code=fixture-reset-" + ++resetCount;
+      calls.push("recover");
+      return json({});
+    }
+    if (recoveryOnly && url.pathname === "/auth/v1/user" && req.method === "PUT") {
+      assert.equal(req.headers.authorization, "Bearer synthetic.recovery.fixture");
+      calls.push("update");
+      if (body.password === "weak") return json({ code: "weak_password", weak_password: { reasons: ["length"] } }, 422);
+      fixturePassword = body.password;
+      return json({});
+    }
     if (url.pathname === "/auth/v1/token") {
       const grant = url.searchParams.get("grant_type");
       calls.push(grant);
-      if (grant === "password") return dictionaryPilotOnly &&
-        body.email === session.user.email && body.password === "fixture-password" ? json(session) : json({}, 400);
+      if (grant === "password") {
+        if (recoveryOnly && body.email === "second@example.test" && body.password === "second-fixture-password")
+          return json({ ...session, user: { id:"00000000-0000-4000-8000-000000000124", email:body.email } });
+        return (dictionaryPilotOnly || recoveryOnly) && body.email === session.user.email &&
+          body.password === (recoveryOnly ? fixturePassword : "fixture-password") ?
+          json(session) : json({ code: "invalid_credentials" }, 400);
+      }
       const { createHash } = require("node:crypto");
+      if (recoveryOnly && grant === "pkce" && /^fixture-reset-/.test(body.auth_code)) {
+        if (body.auth_code !== `fixture-reset-${resetCount}` ||
+            createHash("sha256").update(body.code_verifier).digest("base64url") !== recoveryChallenge)
+          return json({ code: "flow_state_expired" }, 400);
+        recoveryChallenge = undefined;
+        return json({ ...session, access_token: "synthetic.recovery.fixture" });
+      }
       if (grant === "pkce" && body.auth_code === "synthetic-code" &&
           createHash("sha256").update(body.code_verifier).digest("base64url") === pendingChallenge) {
         pendingChallenge = undefined;
@@ -172,7 +217,7 @@ async function main() {
       waiting.delete(message.id);
       accept(message);
     });
-    const send = async (method, params = {}) => {
+    const send = async (method, params = {}, sessionId) => {
       const current = ++id;
       const message = await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => {
@@ -180,24 +225,133 @@ async function main() {
           reject(Error(`Chromium did not respond to ${method}.`));
         }, 10000);
         waiting.set(current, response => { clearTimeout(timeout); resolve(response); });
-        socket.send(JSON.stringify({ id: current, method, params }));
+        socket.send(JSON.stringify({ id: current, method, params, sessionId }));
       });
       if (message.error) throw Error(method + ": " + message.error.message);
       return message.result;
     };
-    const evaluate = async fn => {
-      const result = await send("Runtime.evaluate", { expression: `(${fn})()`, returnByValue: true });
+    const evaluate = async (fn, sessionId) => {
+      const result = await send("Runtime.evaluate", { expression: `(${fn})()`, returnByValue: true, awaitPromise: true }, sessionId);
       if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
       return result.result.value;
     };
-    const capture = async name => {
+    const capture = async (name, sessionId) => {
       if (backupScreenshotsOnly && !/^(backup|capture)-/.test(name)) return;
-      const { data } = await send("Page.captureScreenshot", { format: "png" });
+      const { data } = await send("Page.captureScreenshot", { format: "png" }, sessionId);
       fs.writeFileSync(path.join(screenshots, name + ".png"), Buffer.from(data, "base64"));
     };
     await send("Page.navigate", { url: origin });
     await poll(() => evaluate(() => document.querySelector("#app")?.getAttribute("aria-busy") === null &&
       typeof renderQuiz === "function" && typeof captureId === "function"));
+    if (recoveryOnly) {
+      fs.mkdirSync(screenshots, { recursive: true });
+      const original = await evaluate(() => localStorage.getItem("mandarinAppV2"));
+      const checkpoint = await poll(() => evaluate(async () => JSON.stringify((await learningStore.read())?.database)));
+      assert.deepEqual(JSON.parse(checkpoint), fixtureData);
+      await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: false });
+      await evaluate(() => {
+        document.querySelector("#appSettings").click();
+        document.querySelector("#dictionarySignIn [name=email]").value = "learner@example.test";
+        document.querySelector("#dictionaryAccount details summary").click();
+      });
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryEmail")?.value === "learner@example.test"));
+      await evaluate(() => {
+        const form = document.querySelector("#dictionaryRecoveryEmailForm");
+        form.elements.email.value = "https://example.test/reset";
+        form.requestSubmit(form.querySelector('[value="recover"]'));
+      });
+      assert.equal(resetCount, 0);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryEmailForm [role=status]").textContent === "Enter your email address."));
+      await evaluate(() => {
+        const form = document.querySelector("#dictionaryRecoveryEmailForm");
+        form.elements.email.value = "learner@example.test";
+        const button = form.querySelector('[value="recover"]');
+        form.requestSubmit(button);
+        form.requestSubmit(button);
+      });
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryEmailForm [role=status]").textContent.includes("you’ll receive an email")));
+      assert.equal(resetCount, 1);
+      const { targetId } = await send("Target.createTarget", { url: origin + "/fixture-mail" });
+      const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+      await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#email-reset")), sessionId));
+      await evaluate(() => document.querySelector("#email-reset").click(), sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#dictionaryRecoveryPassword")), sessionId));
+      assert.equal(await evaluate(() => location.search, sessionId), "");
+      assert.equal(await evaluate(() => document.activeElement.id, sessionId), "dictionaryNewPassword");
+      assert.equal(await evaluate(() => document.documentElement.scrollWidth <= innerWidth, sessionId), true);
+      await capture("verified-recovery-360", sessionId);
+      await evaluate(() => {
+        const form = document.querySelector("#dictionaryRecoveryPassword");
+        form.elements.showPasswords.click();
+        if (form.elements.newPassword.type !== "text" || form.elements.confirmation.type !== "text") throw Error("Visibility control failed");
+        form.elements.showPasswords.click();
+        form.elements.newPassword.value = "first";
+        form.elements.confirmation.value = "second";
+        form.requestSubmit();
+      }, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryPassword [role=status]").textContent.includes("same new password"), sessionId));
+      await evaluate(() => {
+        const form = document.querySelector("#dictionaryRecoveryPassword");
+        form.elements.newPassword.value = form.elements.confirmation.value = "weak";
+        form.requestSubmit();
+      }, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryPassword [role=status]").textContent.includes("longer password"), sessionId));
+      await evaluate(() => {
+        const form = document.querySelector("#dictionaryRecoveryPassword");
+        form.elements.newPassword.value = form.elements.confirmation.value = "new-fixture-password";
+        form.requestSubmit();
+      }, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryAccountStatus")?.textContent.includes("Password updated"), sessionId));
+      const signIn = (password, email = "learner@example.test") => evaluate(new Function(`const form=document.querySelector('#dictionarySignIn');
+        form.elements.email.value=${JSON.stringify(email)}; form.elements.password.value=${JSON.stringify(password)}; form.requestSubmit();`), sessionId);
+      await signIn("old-fixture-password");
+      await poll(() => evaluate(() => document.querySelector("#dictionarySignIn [role=status]")?.textContent.includes("Check your email"), sessionId));
+      await signIn("new-fixture-password");
+      await poll(() => evaluate(() => document.querySelector("#settings-account-label")?.textContent === "My account", sessionId));
+      await evaluate(() => [...document.querySelectorAll("#dictionaryAccount button")].find(button => button.textContent === "Sign out").click(), sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#dictionarySignIn")), sessionId));
+      await signIn("second-fixture-password", "second@example.test");
+      await poll(() => evaluate(() => document.querySelector("#dictionaryAccount")?.textContent.includes("second@example.test"), sessionId));
+      await evaluate(() => [...document.querySelectorAll("#dictionaryAccount button")].find(button => button.textContent === "Sign out").click(), sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#dictionarySignIn")), sessionId));
+      assert.equal(await evaluate(() => localStorage.getItem("mandarinAppV2"), sessionId), original);
+      assert.deepEqual(await evaluate(async () => (await learningStore.read())?.database, sessionId), fixtureData);
+      await send("Page.navigate", { url: resetLink }, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryAccountStatus")?.textContent.includes("cannot verify"), sessionId));
+      assert.equal(await evaluate(() => Boolean(document.querySelector("#dictionaryRecoveryPassword")), sessionId), false);
+      assert.deepEqual(calls.filter(call => ["recover", "pkce", "update", "password"].includes(call)),
+        ["recover", "pkce", "update", "update", "password", "password", "password"]);
+      await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await evaluate(() => {
+        document.querySelector("#dictionaryRemember").checked = true;
+        const form = document.querySelector("#dictionaryRecoveryEmailForm");
+        form.elements.email.value = "learner@example.test";
+        form.requestSubmit(form.querySelector('[value="recover"]'));
+      }, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#dictionaryRecoveryEmailForm [role=status]").textContent.includes("you’ll receive an email"), sessionId));
+      await send("Page.navigate", { url: origin + "/fixture-mail" }, sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#email-reset")), sessionId));
+      await evaluate(() => document.querySelector("#email-reset").click(), sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#dictionaryRecoveryPassword")), sessionId));
+      await capture("verified-recovery-desktop", sessionId);
+      assert.equal(await evaluate(() => localStorage.getItem("myCelloRememberedSessionV1"), sessionId), null);
+      await send("Page.reload", {}, sessionId);
+      await poll(() => evaluate(() => document.querySelector("#app")?.getAttribute("aria-busy") === null && typeof openSettings === "function", sessionId));
+      assert.equal(await evaluate(() => Boolean(document.querySelector("#dictionaryRecoveryPassword")), sessionId), false);
+      const history = await send("Page.getNavigationHistory", {}, sessionId);
+      await send("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id }, sessionId);
+      await poll(() => evaluate(() => Boolean(document.querySelector("#email-reset")), sessionId));
+      await send("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex].id }, sessionId);
+      await poll(() => evaluate(() => typeof openSettings === "function", sessionId));
+      assert.equal(await evaluate(() => location.search, sessionId), "");
+      assert.equal(await evaluate(() => Boolean(document.querySelector("#dictionaryRecoveryPassword")), sessionId), false);
+      assert.equal(calls.filter(call => call === "pkce").length,2);
+      assert.equal(await evaluate(() => localStorage.getItem("mandarinAppV2"), sessionId), original);
+      assert.ok(calls.every(call => !["scan","new","status","enroll"].includes(call)));
+      console.log("Verified synthetic email links in same and different Chromium tabs, both remember choices, URL cleanup, no replay on reload, password feedback, old/new sign-in, account switch, and exact learning snapshot preservation.");
+      return;
+    }
     if (lessonCoversOnly) {
       fs.mkdirSync(screenshots, { recursive: true });
       await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: true });
@@ -404,7 +558,7 @@ async function main() {
       form.elements.password.value = "synthetic-invalid";
       form.requestSubmit();
     });
-    await poll(() => evaluate(() => document.querySelector("#dictionarySignIn [role=status]").textContent.includes("Check your account details")));
+    await poll(() => evaluate(() => document.querySelector("#dictionarySignIn [role=status]").textContent.includes("Check your email address and password")));
     await capture("desktop-validation");
     await evaluate(() => document.querySelector(".dictionary-google").click());
     await poll(() => evaluate(() => document.querySelector("#dictionaryAccount")?.textContent.includes("does not have Mandarin membership")));

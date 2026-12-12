@@ -283,7 +283,7 @@ test("Google PKCE denies a wrong purpose, canceled attempt, expired verifier and
   assert.equal(url.searchParams.get("provider"), "google");
   assert.equal(url.searchParams.get("redirect_to"), "https://mandarin.example.test/?mycello_auth=google");
   assert.match(url.searchParams.get("code_challenge"), /^[\w-]{43}$/);
-  await assert.rejects(auth.completeEmailFlow("recover","code"), /same tab/);
+  await assert.rejects(auth.completeEmailFlow("recover","code"), /cannot verify the reset link/);
   await assert.rejects(auth.completeEmailFlow("google",null), /canceled/);
   await assert.rejects(auth.completeEmailFlow("google","code"), /same tab/);
   assert.deepEqual(calls,[]);
@@ -337,7 +337,7 @@ test("confirmation uses same-tab PKCE and joining is a distinct authenticated ac
   }});
   await auth.startEmailFlow("confirm","learner@example.test","fixture-password");
   assert.equal(auth.account(),undefined);
-  await assert.rejects(auth.completeEmailFlow("recover","fixture-confirm"),/same tab|tab that requested/);
+  await assert.rejects(auth.completeEmailFlow("recover","fixture-confirm"),/cannot verify the reset link/);
   await auth.completeEmailFlow("confirm","fixture-confirm");
   assert.equal(auth.account().id,first);
   assert.deepEqual(requests,["/auth/v1/signup","/auth/v1/token"]);
@@ -377,6 +377,70 @@ test("password recovery uses an isolated session and never enrolls or sends voca
   await auth.finishRecovery("new fixture password");
   assert.equal(auth.state().recovering,false);
   assert.deepEqual(requests,["/auth/v1/recover","/auth/v1/token","/auth/v1/user","/auth/v1/logout"]);
+});
+
+test("same-profile recovery crosses tabs independently of remember and consumes the verifier once", async () => {
+  for (const remember of [false, true]) {
+    const shared = authStorage();
+    let last = Promise.resolve(), challenge, exchanged = 0, password = "old-fixture-password";
+    const withLock = fn => { const work = last.then(fn); last = work.catch(() => {}); return work; };
+    const session = {user:{id:first},access_token:"fixture.recovery.token",refresh_token:"fixture-refresh",expires_in:900};
+    const createTab = (recoveryStorage = shared) => create({projectUrl:base,publicKey:"public",storage:authStorage(),
+      durableStorage:shared,withLock,recoveryStorage,withRecoveryLock:withLock,enrollmentRedirect:"https://mycello.example.test/",
+      request:async (url,options) => {
+        const route = new URL(url), body = JSON.parse(options.body || "{}");
+        if (route.pathname.endsWith("/recover")) {
+          challenge = body.code_challenge;
+          assert.equal(body.code_challenge_method,"s256");
+          return Response.json({});
+        }
+        if (route.searchParams.get("grant_type") === "pkce") {
+          exchanged++;
+          const calculated = require("node:crypto").createHash("sha256").update(body.code_verifier).digest("base64url");
+          if (body.auth_code !== "fresh-recovery" || calculated !== challenge)
+            return Response.json({error_code:"bad_code_verifier",message:"fixture secret must not be shown"},{status:400});
+          return Response.json(session);
+        }
+        if (route.searchParams.get("grant_type") === "password")
+          return body.password === password ? Response.json(session) : Response.json({code:"invalid_credentials"},{status:400});
+        if (route.pathname.endsWith("/user")) {
+          assert.equal(options.method,"PUT");
+          assert.equal(options.headers.Authorization,"Bearer fixture.recovery.token");
+          if (body.password === "weak") return Response.json({code:"weak_password",weak_password:{reasons:["length"]}},{status:422});
+          password = body.password;
+          return Response.json({});
+        }
+        assert.equal(route.pathname,"/auth/v1/logout");
+        return new Response(null,{status:204});
+      }});
+    const requesting = createTab(), receiving = createTab();
+    await assert.rejects(requesting.startEmailFlow("recover","https://example.test/reset"),/valid email/);
+    await requesting.startEmailFlow("recover","learner@example.test",undefined,remember);
+    assert.equal(shared.getItem("myCelloRememberedSessionV1"),null);
+    const otherProfile = createTab(authStorage());
+    await assert.rejects(otherProfile.completeEmailFlow("recover",null),/reset link/);
+    await assert.rejects(otherProfile.completeEmailFlow("recover","bad/code"),/reset link/);
+    await assert.rejects(otherProfile.completeEmailFlow("recover","fresh-recovery"),/cannot verify/);
+    await assert.rejects(otherProfile.finishRecovery("bypass"),/reset link/);
+    assert.equal(exchanged,0);
+    await assert.rejects(receiving.completeEmailFlow("recover","expired-link"),
+      error=>error.code === "bad_code_verifier" && /expired/.test(error.message) && !error.message.includes("fixture secret"));
+    const reopened = createTab();
+    const results = await Promise.allSettled([receiving.completeEmailFlow("recover","fresh-recovery"),
+      reopened.completeEmailFlow("recover","fresh-recovery")]);
+    assert.deepEqual(results.map(result=>result.status),["fulfilled","rejected"]);
+    assert.equal(exchanged,2);
+    assert.equal(shared.getItem("myCelloRecoveryVerifierV1"),null);
+    assert.equal(receiving.account(),undefined);
+    await assert.rejects(receiving.finishRecovery("weak"),/longer password/);
+    assert.equal(receiving.state().recovering,true);
+    await receiving.finishRecovery("new-fixture-password");
+    assert.match(receiving.state().notice,/Password updated/);
+    await assert.rejects(receiving.signIn("learner@example.test","old-fixture-password",remember),/Check your email/);
+    await receiving.signIn("learner@example.test","new-fixture-password",remember);
+    assert.equal(receiving.state().remembered,remember);
+    assert.doesNotMatch(JSON.stringify(shared.getItem("myCelloRememberedSessionV1")),/fixture-password/);
+  }
 });
 
 test("opt-in durable sessions restore across tabs, serialize refresh and clear on shared sign-out", async () => {

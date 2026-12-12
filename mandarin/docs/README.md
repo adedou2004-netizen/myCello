@@ -11,6 +11,7 @@ Start with the assigned specification and the relevant files below. For developm
 | [Production schema](schema.md), [diagram](schema.png) and [SQL snapshot](schema.sql) | Verified Supabase structures, access boundaries, and local data contracts |
 | [Schema audit](schema-audit.md), [schema cleanup plan](schema-cleanup-plan.md), and [ACL rehearsal report](schema-acl-rehearsal-report.md) | Dated production evidence, current legacy dependencies, recovery requirements, and approval gates |
 | [Hosted dictionary rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md) | Verified release, membership cutover, and single-account phone-pilot history |
+| [Authentication recovery results](AUTHENTICATION_RECOVERY_RESULTS.md) | P0 diagnosis, local acceptance, and remaining real-email verification |
 | [Quiz and dictionary results](QUIZ_STATS_AND_DICTIONARY_RESULTS.md) | Local implementation and test evidence |
 | [Business rules](FUNCTIONAL_SPEC.md) and [decisions](DECISIONS.md) | Detailed behavior and recorded product decisions |
 | [Design system](DESIGN_SYSTEM.md) | Canonical Mandarin branding, shared interface rules, and verification workflow |

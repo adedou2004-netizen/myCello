@@ -1,17 +1,29 @@
 (function (root) {
   "use strict";
 
-  const build = "auth-invitations.1";
+  const build = "auth-recovery.1";
   const signedOut = "Sign in again to synchronize vocabulary.";
+  const freshLink = "This reset link is expired, already used, or invalid. Request a new reset email.";
+  const recoveryCodes = new Set(["bad_code_verifier", "flow_state_not_found", "flow_state_expired", "otp_expired",
+    "validation_failed", "invalid_grant", "invalid_credentials", "email_not_confirmed", "weak_password", "same_password",
+    "session_expired", "session_not_found", "user_not_found", "bad_jwt"]);
+  const safeCode = data => {
+    const code = data?.code || data?.error_code;
+    return recoveryCodes.has(code) ? code : undefined;
+  };
   const accountChanged = () => Object.assign(Error("The dictionary account changed. Try again."), { paused: true });
 
   function create({ projectUrl, publicKey, storage, request = fetch, changed = () => {},
-    enrollmentRedirect, durableStorage, withLock }) {
+    enrollmentRedirect, durableStorage, withLock, recoveryStorage = storage, withRecoveryLock = fn => fn() }) {
     const storageKey = "myCelloVocabularyAuthV1";
     const durableKey = "myCelloRememberedSessionV1";
     const flowKey = "myCelloEmailFlowV1";
+    const recoveryKey = "myCelloRecoveryVerifierV1";
     const canRemember = Boolean(durableStorage && withLock);
-    let session, refreshing, recovery, revision = 0, notice = "", storageWarning = false;
+    let session, refreshing, recovery, recoveryExchange, passwordUpdate, revision = 0, notice = "", storageWarning = false;
+    const recoveringLink = value => value?.purpose === "recover" && /^[a-f0-9]{64}$/.test(value.verifier) &&
+      value.expiresAt > Date.now();
+    const readFlow = (target, key) => JSON.parse(target.getItem(key) || "null");
     const validSession = value => value?.id && value.access && value.refresh && Number.isFinite(value.expiresAt);
     const readDurable = () => JSON.parse(durableStorage.getItem(durableKey) || "null");
     try {
@@ -22,6 +34,12 @@
         if (remembered?.device && validSession(remembered)) session = remembered;
       }
     } catch { storageWarning = true; }
+    try {
+      const pending = readFlow(recoveryStorage, recoveryKey);
+      if (pending && !recoveringLink(pending)) void Promise.resolve().then(() => withRecoveryLock(() => {
+        if (!recoveringLink(readFlow(recoveryStorage, recoveryKey))) recoveryStorage.removeItem(recoveryKey);
+      })).catch(() => {});
+    } catch {}
 
     function save(next, message = "") {
       const previousId = session?.id;
@@ -61,12 +79,15 @@
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         const rejected = grant === "refresh_token" && [400, 401, 403].includes(response.status);
-        const needsConfirmation = grant === "password" && (data?.code || data?.error_code) === "email_not_confirmed";
+        const code = safeCode(data);
+        const needsConfirmation = grant === "password" && code === "email_not_confirmed";
         throw Object.assign(Error(rejected ? signedOut : needsConfirmation ? "Confirm your email before signing in." :
-          response.status >= 500 || response.status === 429 ? "Sign-in is temporarily unavailable. Try again." : "Could not sign in. Check your account details."), { rejected });
+          response.status >= 500 || response.status === 429 ? "Sign-in is temporarily unavailable. Try again." :
+          "Could not sign in. Check your email address and password, or request a reset email."), { rejected, code, status: response.status });
       }
-      if (!data?.user?.id || typeof data.access_token !== "string" || typeof data.refresh_token !== "string" ||
-          !Number.isFinite(data.expires_in)) throw Error("The sign-in response was incomplete.");
+      if (!data?.user?.id || typeof data.access_token !== "string" || !data.access_token ||
+          typeof data.refresh_token !== "string" || !data.refresh_token ||
+          !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw Error("The sign-in response was incomplete.");
       return { id: data.user.id, email: data.user.email || "", access: data.access_token,
         refresh: data.refresh_token, expiresAt: Date.now() + data.expires_in * 1000 };
     }
@@ -163,7 +184,11 @@
       const finish = () => { if (signingOut === revision) save(undefined); };
       if (canRemember) await withLock(finish);
       else finish();
-      if (access) await request(projectUrl + "/auth/v1/logout?scope=local", {
+      if (access) await endSession(access);
+    }
+
+    function endSession(access) {
+      return request(projectUrl + "/auth/v1/logout?scope=local", {
         method: "POST", headers: { apikey: publicKey, Authorization: "Bearer " + access },
         signal: AbortSignal.timeout(6000), redirect: "error",
       }).catch(() => {});
@@ -191,7 +216,9 @@
       const challenge = await pkceChallenge(verifier);
       const callback = new URL(enrollmentRedirect);
       callback.searchParams.set("mycello_auth", purpose);
-      storage.setItem(flowKey, JSON.stringify({ purpose, verifier, remember, email, expiresAt: Date.now() + 3600000 }));
+      const target = purpose === "recover" ? recoveryStorage : storage;
+      const key = purpose === "recover" ? recoveryKey : flowKey;
+      target.setItem(key, JSON.stringify({ purpose, verifier, remember, email, expiresAt: Date.now() + 3600000 }));
       return { callback: callback.href, challenge };
     }
 
@@ -205,18 +232,31 @@
 
     async function startEmailFlow(purpose, email, password, remember = false) {
       if (!["confirm", "recover"].includes(purpose)) throw Error("Account access is unavailable.");
-      const { callback, challenge } = await beginFlow(purpose, remember && purpose === "confirm",
-        purpose === "confirm" ? email.toLowerCase() : undefined);
-      const body = { email, code_challenge: challenge, code_challenge_method: "s256" };
-      if (purpose === "confirm") body.password = password;
-      const endpoint = purpose === "confirm" ? "signup" : "recover";
-      const response = await authRequest(endpoint + "?redirect_to=" + encodeURIComponent(callback), body);
-      if (purpose === "confirm" && response.status === 422) return;
+      if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(email) || /[:/]/.test(email)) throw Error("Enter a valid email address.");
+      if (purpose === "recover") return withRecoveryLock(async () => {
+        let callback, challenge;
+        try { ({ callback, challenge } = await beginFlow(purpose)); }
+        catch { throw Error("Could not start password recovery. Check that this browser allows site storage and try again."); }
+        try {
+          const response = await authRequest("recover?redirect_to=" + encodeURIComponent(callback), {
+            email, code_challenge: challenge, code_challenge_method: "s256",
+          }).catch(() => { throw Error("Could not reach the account service. Check your connection and try again."); });
+          if (response.ok) return;
+          if (safeCode(await response.json().catch(() => null)) === "user_not_found") return;
+          if (response.status === 429) throw Error("Wait a minute before requesting another reset email.");
+          throw Error("Could not send a reset email. Try again later.");
+        } catch (error) {
+          try { recoveryStorage.removeItem(recoveryKey); } catch {}
+          throw error;
+        }
+      });
+      const { callback, challenge } = await beginFlow(purpose, remember, email.toLowerCase());
+      const body = { email, password, code_challenge: challenge, code_challenge_method: "s256" };
+      const response = await authRequest("signup?redirect_to=" + encodeURIComponent(callback), body);
+      if (response.status === 422) return;
       if (!response.ok) throw Error("Could not send an email. Check the address and try again later.");
-      if (purpose === "confirm") {
-        const result = await response.json().catch(() => null);
-        if (result?.access_token) throw Error("Email confirmation is unavailable. Contact the app owner.");
-      }
+      const result = await response.json().catch(() => null);
+      if (result?.access_token) throw Error("Email confirmation is unavailable. Contact the app owner.");
     }
 
     async function resendConfirmation(email) {
@@ -233,8 +273,42 @@
     }
 
     async function completeEmailFlow(purpose, code) {
+      if (purpose === "recover") {
+        if (!enrollmentRedirect || typeof code !== "string" || !/^[\w.-]{1,512}$/.test(code) || recovery) throw Error(freshLink);
+        if (recoveryExchange) return recoveryExchange;
+        recoveryExchange = Promise.resolve().then(() => withRecoveryLock(async () => {
+          let shared, legacy;
+          try {
+            shared = readFlow(recoveryStorage, recoveryKey);
+            legacy = readFlow(storage, flowKey);
+          } catch { throw Error("Password recovery could not read this browser’s site storage. Request a new reset email."); }
+          const pending = recoveringLink(shared) ? shared : recoveringLink(legacy) ? legacy : null;
+          if (!pending) {
+            try { if (shared) recoveryStorage.removeItem(recoveryKey); } catch {}
+            if (shared || legacy?.purpose === "recover") throw Error(freshLink);
+            throw Error("This browser cannot verify the reset link. Return to the browser that requested it or request a new reset email here.");
+          }
+          const started = ++revision;
+          let next;
+          try { next = await token("pkce", { auth_code: code, code_verifier: pending.verifier }); }
+          catch (error) {
+            throw Object.assign(Error(error.status && error.status < 500 && error.status !== 429 ? freshLink :
+              "Could not verify the reset link. Check your connection and request a new reset email."), { code: error.code });
+          }
+          // Only a successful exchange consumes the verifier. A mismatched older link must leave the current request available.
+          try {
+            if (pending === shared) recoveryStorage.removeItem(recoveryKey);
+            else storage.removeItem(flowKey);
+          } catch {}
+          if (started !== revision) throw accountChanged();
+          recovery = next;
+          notice = "";
+          changed();
+        })).finally(() => { recoveryExchange = undefined; });
+        return recoveryExchange;
+      }
       const pending = JSON.parse(storage.getItem(flowKey) || "null");
-      if (!enrollmentRedirect || !pending || !["confirm", "recover", "google"].includes(purpose) ||
+      if (!enrollmentRedirect || !pending || !["confirm", "google"].includes(purpose) ||
           pending.purpose !== purpose || pending.expiresAt <= Date.now() ||
           !/^[a-f0-9]{64}$/.test(pending.verifier))
         throw Error("Continue sign-in in the same tab that requested it, or start again.");
@@ -243,28 +317,46 @@
       const started = ++revision;
       const next = await token("pkce", { auth_code: code, code_verifier: pending.verifier });
       if (started !== revision) throw accountChanged();
-      if (purpose === "recover") {
-        recovery = next;
-        notice = "";
-        changed();
-      } else {
-        await storeSession(next, pending.remember, started, purpose === "confirm" ? "Email confirmed." : "");
-      }
+      await storeSession(next, pending.remember, started, purpose === "confirm" ? "Email confirmed." : "");
     }
 
     async function finishRecovery(password) {
-      if (!recovery || recovery.expiresAt <= Date.now()) throw Error("Request a new password reset link.");
+      if (passwordUpdate) throw Error("A password update is already in progress.");
+      if (!recovery || recovery.expiresAt <= Date.now()) throw Object.assign(Error(freshLink), { recoveryExpired: true });
       const active = recovery;
-      const response = await authRequest("user", { password }, active.access, "PUT");
-      if (!response.ok) throw Error("Could not update the password. Check the password and try again.");
+      passwordUpdate = true;
+      try {
+        const response = await authRequest("user", { password }, active.access, "PUT")
+          .catch(() => { throw Error("Could not reach the account service. Check your connection and try again."); });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          const code = safeCode(body);
+          if (code === "weak_password") {
+            const reasons = Array.isArray(body?.weak_password?.reasons) ? body.weak_password.reasons : [];
+            const guidance = [reasons.includes("length") && "Use a longer password.",
+              reasons.includes("characters") && "Use a wider mix of characters.",
+              reasons.includes("pwned") && "Choose a password you haven’t used elsewhere."].filter(Boolean).join(" ");
+            throw Object.assign(Error(guidance || "Choose a stronger password and try again."), { code });
+          }
+          if (code === "same_password") throw Object.assign(Error("Choose a password different from your current password."), { code });
+          if (response.status === 401 || ["session_expired", "session_not_found", "bad_jwt"].includes(code))
+            throw Object.assign(Error(freshLink), { code, recoveryExpired: true });
+          throw Object.assign(Error("Could not update the password. Try again."), { code });
+        }
+      } finally { passwordUpdate = false; }
       recovery = undefined;
       if (session?.id === active.id) await signOut();
-      notice = "Password updated. Sign in with the new password.";
+      notice = session ? "Password updated. Sign out of this account to sign in with the new password." :
+        "Password updated. Sign in with the new password.";
       changed();
-      void request(projectUrl + "/auth/v1/logout?scope=local", {
-        method: "POST", headers: { apikey: publicKey, Authorization: "Bearer " + active.access },
-        signal: AbortSignal.timeout(6000), redirect: "error",
-      }).catch(() => {});
+      void endSession(active.access);
+    }
+
+    function cancelRecovery() {
+      const access = recovery?.access;
+      recovery = undefined;
+      if (access) void endSession(access);
+      changed();
     }
 
     async function enroll() {
@@ -287,7 +379,7 @@
 
     return { account: () => session && ({ id: session.id, email: session.email }),
       state: () => ({ notice, storageWarning, recovering: Boolean(recovery), remembered: Boolean(session?.device), canRemember }),
-      checkPersistence, completeEmailFlow, enroll, finishRecovery, forgetDevice, googleSignIn, membership, resendConfirmation, signIn, signOut, send, startEmailFlow };
+      cancelRecovery, checkPersistence, completeEmailFlow, enroll, finishRecovery, forgetDevice, googleSignIn, membership, resendConfirmation, signIn, signOut, send, startEmailFlow };
   }
 
   if (typeof module !== "undefined") module.exports = { build, create };

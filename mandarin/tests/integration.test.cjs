@@ -484,7 +484,7 @@ test("hosted sign-in never claims or drains unlinked browser data", async () => 
     assert.match(a.$("dictionaryQueueStatus").textContent,/disabled on this hosted build/);
     await signInFixture(a);
     assert.match(a.$("dictionaryQueueStatus").textContent,/Pending jobs stay in this browser/);
-    assert.match(a.$("dictionaryBuild").textContent,/settings-read-only-receipts.*queue-stage2.*auth-invitations/);
+    assert.match(a.$("dictionaryBuild").textContent,/settings-read-only-receipts.*queue-stage2.*auth-recovery/);
     assert.throws(() => a.run("dictionarySubmission.claim()"), /cannot be linked/);
     await tick();
     assert.deepEqual(mock.requests,[]);
