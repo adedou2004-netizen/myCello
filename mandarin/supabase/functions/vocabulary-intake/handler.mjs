@@ -113,10 +113,13 @@ export function vocabularyIntake({ projectUrl, publishableKey, secretKey, receip
       } catch {}
       return reply(503, "myCello enrollment could not be completed. Try again later.");
     }
-    if (!["scan", "new", "status"].includes(body?.mode))
+    if (!["scan", "new", "status", "capture-lookup"].includes(body?.mode))
       return reply(body?.mode === "historical" ? 403 : 400, body?.mode === "historical" ? "Historical submission is disabled." : "Invalid intake operation.");
     const readReceipts = body.mode === "status" && statusEnabled && Boolean(pilotSubject) && origin === accountOrigin;
-    if (!intakeEnabled && !readReceipts) return reply(403, "Vocabulary intake is paused.");
+    const captureLookup = body.mode === "capture-lookup";
+    const dedicatedPilot = Boolean(pilotSubject) && origin === accountOrigin;
+    if (captureLookup ? !dedicatedPilot : !intakeEnabled && !readReceipts)
+      return reply(403, "Vocabulary intake is paused.");
 
     let dictionaryOwner;
     try {

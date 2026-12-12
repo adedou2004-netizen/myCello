@@ -11,6 +11,39 @@ const receiptId = "44444444-4444-4444-8444-444444444444";
 const owner = "55555555-5555-4555-8555-555555555555";
 const words = [{ hanzi:"纸伞",pinyin:"zhǐsǎn",meaning_en:"paper umbrella",entry_type:"expression",personalExample:"PRIVATE" }];
 
+test("Capture exact lookup is read-only for the dedicated pilot while queue intake is paused", async () => {
+  const dedicated="https://learner.example";
+  const word={id:receiptId,hanzi:"司机",traditional_hanzi:"司機",pinyin:"sījī",meaning_en:"driver",entry_type:"expression",verification_status:"verified"};
+  let matches=[word], membership=owner;
+  const reads=[];
+  const handler=vocabularyIntake({projectUrl:base,publishableKey:"public",secretKey:"private",pilotSubject:first,
+    hostedOrigins:[dedicated,origin],accountOrigin:dedicated,request:async (url,options)=>{
+      const route=new URL(url);
+      if(route.pathname==="/auth/v1/user")return Response.json({id:options.headers.Authorization.includes("other")?second:first,role:"authenticated",email_confirmed_at:"2026-12-08"});
+      if(route.pathname==="/rest/v1/rpc/get_man_intake_owner")return Response.json(membership);
+      assert.equal(route.pathname,"/rest/v1/man_entries");
+      assert.equal(options.method,undefined);
+      assert.equal(route.searchParams.get("user_id"),"eq."+owner);
+      assert.equal(route.searchParams.get("or"),"(hanzi.eq.司机,traditional_hanzi.eq.司机)");
+      reads.push(route.pathname);
+      return Response.json(matches);
+    }});
+  const send=(body,from=dedicated,auth="fixture.jwt.user")=>handler(new Request(base,{
+    method:"POST",headers:{Origin:from,Authorization:"Bearer "+auth,"Content-Type":"application/json"},body:JSON.stringify(body),
+  }));
+  const lookup={mode:"capture-lookup",hanzi:"司机"};
+  assert.deepEqual(await (await send(lookup)).json(),{word,ambiguous:false});
+  matches=[word,{...word,pinyin:"sī jǐ"}];
+  assert.deepEqual(await (await send(lookup)).json(),{word:null,ambiguous:true});
+  assert.equal((await send({...lookup,hanzi:"司机\n她"})).status,400);
+  assert.equal((await send(lookup,origin)).status,403);
+  assert.equal((await send(lookup,dedicated,"other.jwt.user")).status,403);
+  assert.equal((await send({mode:"new",words})).status,403);
+  membership=null;
+  assert.equal((await send(lookup)).status,403);
+  assert.equal(reads.length,2);
+});
+
 test("hosted intake requires verified Auth, keeps historical off, stages allowed fields and scopes receipts", async () => {
   const writes = [];
   const called = [];

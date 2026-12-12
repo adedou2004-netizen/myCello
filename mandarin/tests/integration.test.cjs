@@ -1373,7 +1373,7 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
 });
 
 test('manual correction → confirmation → existing entry → save → reload preserves source and prevents duplicates',async()=>{
- const a=app();manual(a,'她今天非常高兴。');assert.equal(a.$('capSave').disabled,true);a.run('captureSetSelection(0,1)');assert.equal(a.$('capExisting').selectedOptions[0].textContent.includes('她'),true);a.$('capTranslation').value='She is very happy today.';a.$('capNote').value='Book page 3';a.$('capSave').click();await tick();a.$('capSave').click();await tick();
+ const a=app();manual(a,'她今天非常高兴。');assert.equal(a.$('capSave').disabled,false);assert.equal(a.$('capKind').value,'sentence');a.$('capTokens').querySelector('button').click();assert.equal(a.$('capKind').value,'character');assert.equal(a.$('capExisting').selectedOptions[0].textContent.includes('她'),true);a.$('capTranslation').value='She is very happy today.';a.$('capNote').value='Book page 3';a.$('capSave').click();await tick();a.$('capSave').click();await tick();
  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));assert.equal(saved.entries.filter(e=>e.simplified==='她').length,1);assert.equal(saved.examples.filter(e=>e.surface==='她今天非常高兴。').length,1);assert.equal(saved.examples.find(e=>e.surface==='她今天非常高兴。').note,'Book page 3');assert.equal(saved.entries.find(e=>e.simplified==='她').meaning,'she; her');
  const b=app(saved);assert.equal(b.run('db.examples.some(e=>e.surface==="她今天非常高兴。")'),true);a.dom.window.close();b.dom.window.close();
 });
@@ -1735,6 +1735,140 @@ test('diagnostics and displayed crop are the same blob submitted to OCR; raw lin
  await a.run('captureRecognize()');assert.equal(received,blob);assert.equal(a.$('capText').value,'她今天非常。\n人人都好。');assert.equal(a.$('capSave').disabled,true);assert.match(a.run('captureDiagnostic.raw'),/人人/);a.dom.window.close();});
 test('late OCR after cancel cannot replace manually corrected text',async()=>{const a=app();let finish;a.w.testCrop=new a.w.Blob(['crop']);a.run('captureCropBlob=testCrop');a.w.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:()=>new Promise(r=>finish=r),terminate:async()=>{}})};const promise=a.run('captureRecognize()');await tick();a.$('capCancel').click();manual(a,'她今天很好');finish({data:{text:'错误',confidence:90}});await promise;assert.equal(a.$('capText').value,'她今天很好');a.dom.window.close();});
 test('OCR engine error clears prior output and never falls back to sample characters',async()=>{const a=app();manual(a,'她今天非常');a.w.testCrop=new a.w.Blob(['crop']);a.run('captureCropBlob=testCrop');a.w.Tesseract={createWorker:async()=>{throw Error('model download unavailable');}};await a.run('captureRecognize()');assert.equal(a.$('capText').value,'');assert.match(a.$('capStatus').textContent,/Recognition failed/);assert.equal(a.$('capSave').disabled,true);a.dom.window.close();});
+test('Capture keeps the selected lesson across photo reset and restore and queues 司机 with reference metadata', async () => {
+ const state=learnerFixture();
+ const a=app(state);
+ const restored=app(state);
+ try{
+  a.$('capLesson').value='private';
+  a.$('capLesson').dispatchEvent(new a.w.Event('input'));
+  a.w.photo=new a.w.Blob(['photo']);
+  await a.run('captureReset();captureAcceptPhoto(photo)');
+  assert.equal(a.$('capLesson').value,'private');
+  manual(a,'司机');
+  await a.run('capturePersistDraft()');
+  restored.w.draft=await a.run("captureDraftStore('get')");
+  const queries=[];
+  restored.w.Worker=class {
+   postMessage({query}){
+    queries.push(query);
+    queueMicrotask(()=>this.onmessage({data:{words:[{simplified:'司机',traditional:'司機',pinyin:'si1 ji1',meaning:'driver; chauffeur; CL:個|个[ge4]'}]}}));
+   }
+   terminate(){}
+  };
+  await restored.run('captureResume=draft;captureRestore()');
+  assert.equal(restored.$('capLesson').value,'private');
+  assert.equal(restored.$('capSelected').textContent,'Selected: 司机');
+  await restored.run('captureSave()');
+  const saved=JSON.parse(restored.w.localStorage.getItem('mandarinAppV2'));
+  const word=saved.entries.find(entry=>entry.simplified==='司机');
+  assert.equal(word.pinyin,'sījī');
+  assert.equal(word.meaning,'driver; chauffeur');
+  assert.ok(saved.lessons[0].items.includes(word.id));
+  assert.equal(saved.dictionarySubmissions.find(job=>job.localId===word.id).mode,'new');
+  assert.deepEqual(queries,['司机']);
+  assert.match(restored.$('capStatus').textContent,/saved to lesson: Fixture lesson.*Waiting to sync/);
+ }finally{a.dom.window.close();restored.dom.window.close();}
+});
+
+test('Capture matches shared metadata by exact Hanzi and keeps an unmatched word and private multi-line text distinct', async () => {
+ const origin='https://mylexigomandarin.mamielemonde.com';
+ const a=app(learnerFixture(),true,origin,undefined,origin+'/');
+ try{
+  const calls=[];
+  a.w.captureSend=async (init)=>{
+   const body=JSON.parse(init.body);
+   calls.push(body);
+   const word=body.hanzi==='司机'?{id:centralWord,hanzi:'司机',pinyin:'sījī',meaning_en:'driver'}:null;
+   return {ok:true,json:async()=>({word,ambiguous:false})};
+  };
+  a.run('dictionaryAuth.account=()=>({id:"pilot"});dictionaryAuth.send=captureSend');
+  manual(a,'司机');
+  a.$('capNote').value='private context';
+  await a.run('captureSave()');
+  manual(a,'旯旮');
+  await a.run('captureSave()');
+  assert.match(a.$('capStatus').textContent,/Needs clarification.*Add pinyin and an English meaning/);
+  manual(a,'司机\n她');
+  assert.equal(a.$('capKind').selectedOptions[0].textContent,'More than one line');
+  await a.run('captureSave()');
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  const driver=saved.entries.find(word=>word.simplified==='司机');
+  assert.equal(driver.centralDictionaryId,centralWord);
+  assert.equal(driver.meaning,'driver');
+  assert.equal(saved.dictionarySubmissions.find(job=>job.localId===driver.id).mode,'lookup');
+  const unknown=saved.entries.find(word=>word.simplified==='旯旮');
+  assert.equal(saved.dictionarySubmissions.find(job=>job.localId===unknown.id).mode,'new');
+  const multiline=saved.entries.find(word=>word.simplified==='司机\n她');
+  assert.equal(multiline.type,'sentence');
+  assert.ok(!saved.dictionarySubmissions.some(job=>job.localId===multiline.id));
+  assert.deepEqual(calls,[{mode:'capture-lookup',hanzi:'司机'},{mode:'capture-lookup',hanzi:'旯旮'}]);
+ }finally{a.dom.window.close();}
+});
+
+for (const interruption of ['', 'visibilitychange', 'pagehide']) {
+ test(`recognized 司机 saves to My Words and IndexedDB with hosted intake paused${interruption ? ` after ${interruption}` : ''}`, async () => {
+  const origin = 'https://mylexigomandarin.mamielemonde.com';
+  const a = app(learnerFixture(), true, origin, (w, run) => {
+   run(fs.readFileSync(path.join(dir, 'progress-store.js'), 'utf8'));
+  }, origin + '/');
+  try {
+   const requests = [];
+   a.w.fetch = async (url) => { requests.push(String(url)); return { ok: false }; };
+   a.w.testCrop = new a.w.Blob(['crop']);
+   a.run('captureCropBlob=testCrop');
+   a.w.Tesseract = { createWorker: async () => ({
+    setParameters: async () => {},
+    recognize: async () => ({ data: { text: '司机', confidence: 95 } }),
+    terminate: async () => {},
+   }) };
+   await a.run('captureRecognize()');
+   a.$('capConfirm').click();
+   assert.equal(a.$('capSelected').textContent, 'Selected: 司机');
+   assert.equal(a.$('capKind').value, 'expression');
+   assert.match(a.$('capLookup').textContent, /New entry/);
+   a.$('capPinyin').value = 'sījī';
+   a.$('capMeaning').value = 'driver';
+
+   if (interruption === 'visibilitychange') {
+    for (const hidden of [true, false]) {
+     Object.defineProperty(a.w.document, 'hidden', { configurable: true, value: hidden });
+     a.w.document.dispatchEvent(new a.w.Event('visibilitychange'));
+    }
+   } else if (interruption === 'pagehide') {
+    a.w.dispatchEvent(new a.w.PageTransitionEvent('pagehide', { persisted: true }));
+    a.w.dispatchEvent(new a.w.PageTransitionEvent('pageshow', { persisted: true }));
+   }
+
+   assert.equal(a.$('capSave').disabled, false);
+   a.$('capSave').click();
+   await a.run('learningStore.flush()');
+   const checkpoint = await a.run('learningStore.read()');
+   const saved = checkpoint.database.entries.find(word => word.simplified === '司机');
+   assert.ok(saved);
+   assert.equal(saved.meaning, 'driver');
+   assert.equal(checkpoint.database.dictionarySubmissions.filter(job => job.localId === saved.id && job.mode === 'new').length, 1);
+   assert.equal(checkpoint.database.reviews['known-local'].next, 105);
+   assert.match(a.$('capStatus').textContent, /Saved new entry.*司机.*Saved on this device/);
+   await a.run('captureDraftWrites');
+   a.$('capSelectAll').click();
+   assert.equal(a.$('capExisting').value, saved.id);
+   assert.equal(a.$('capMeaning').value, 'driver');
+   a.$('capSave').click();
+   await a.run('learningStore.flush()');
+   const afterReuse = await a.run('learningStore.read()');
+   assert.equal(afterReuse.database.entries.filter(word => word.simplified === '司机').length, 1);
+   assert.equal(afterReuse.database.dictionarySubmissions.filter(job => job.localId === saved.id).length, 1);
+   assert.match(a.$('capStatus').textContent, /Updated existing entry.*司机/);
+   a.$('capSaved').querySelector('button:last-child').click();
+   assert.match(a.$('app').textContent, /司机/);
+   assert.equal(requests.some(url => url.includes('vocabulary-intake')), false);
+  } finally {
+   await a.run('captureDraftWrites');
+   a.dom.window.close();
+  }
+ });
+}
 test('crop preview draws only selected source pixels and exposes that exact blob to recognition',async()=>{const a=app();let draw;const crop=new a.w.Blob(['selected-pixels'],{type:'image/png'});Object.defineProperty(a.$('capPhoto'),'naturalWidth',{value:3000});Object.defineProperty(a.$('capPhoto'),'naturalHeight',{value:2000});a.$('capOptimize').checked=false;a.w.HTMLCanvasElement.prototype.getContext=()=>({drawImage:(...args)=>{draw=args;}});a.w.HTMLCanvasElement.prototype.toBlob=function(fn){fn(crop);};a.run('captureCrop={x:.25,y:.5,w:.5,h:.25}');await a.run('capturePreviewCrop()');assert.deepEqual(draw.slice(1),[750,1000,1500,500,0,0,1500,500]);assert.equal(a.run('captureCropBlob'),crop);assert.match(a.$('capCropPreview').src,/blob:test/);a.dom.window.close();});
 test('restoring a draft retains manual pinyin, translation and selected expression',async()=>{const a=app();manual(a,'她今天非常');a.run('captureSetSelection(3,5)');a.$('capPinyin').value='fēicháng';a.$('capMeaning').value='very';a.$('capTranslation').value='She is very…';await a.run('capturePersistDraft()');const draft=await a.run("captureDraftStore('get')");a.w.savedDraft=draft;a.run('captureResume=savedDraft;captureSession.clear();captureForm={};captureRestore()');assert.equal(a.$('capPinyin').value,'fēicháng');assert.equal(a.$('capMeaning').value,'very');assert.equal(a.$('capTranslation').value,'She is very…');assert.equal(a.run('captureSelection.text'),'非常');a.dom.window.close();});
 test('captured source text is rendered as text, never as injected HTML',async()=>{const a=app();manual(a,'她<script>alert(1)</script>');a.run('captureSetSelection(0,captureSession.text.length)');a.$('capKind').value='sentence';a.$('capSave').click();await tick();a.run("select('library')");assert.equal(a.w.document.querySelectorAll('#app script').length,0);assert.match(a.$('app').textContent,/<script>/);a.dom.window.close();});

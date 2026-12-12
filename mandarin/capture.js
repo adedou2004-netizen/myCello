@@ -5,7 +5,8 @@ const captureSession=new C.Session();
 let capturePhoto=null,capturePhotoURL='',captureCropURL='',captureCropBlob=null,captureCrop={x:0,y:0,w:1,h:1};
 let captureStream=null,captureCameraEpoch=0,captureWorkerPromise=null,captureWorkerEpoch=0,captureSelection=null,captureLastIndex=null;
 let captureDraftTimer=null,captureMounted=false,captureDBPromise=null,captureDraftEpoch=0,captureDraftWrites=Promise.resolve(),captureDiagnostic={},captureOrigin='manual',captureSaving=false;
-let captureForm={},captureResume=null,captureRange=false,captureLessonId=null;
+let captureForm={},captureResume=null,captureRange=false,captureLessonId=null,captureDestination='';
+let captureLookup=null;
 const captureId=()=>crypto.randomUUID();
 const cap=id=>document.getElementById(id);
 function captureMessage(message,error=false){const e=cap('capStatus');if(e){e.textContent=message;e.classList.toggle('error',error);}}
@@ -27,7 +28,13 @@ async function captureDraftStore(action,value){
   });
 }
 function captureCollect(){
-  for(const name of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capLesson','capKind','capExisting']) if(cap(name))captureForm[name]=cap(name).value;
+  if(cap('capLesson'))captureForm.capLesson=captureDestination=captureLessonId||cap('capLesson').value;
+  for(const name of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capKind','capExisting']) if(cap(name))captureForm[name]=cap(name).value;
+}
+function captureShowDestination(){
+  const select=cap('capLesson');
+  if(captureDestination&&![...select.options].some(option=>option.value===captureDestination))select.add(new Option('Lesson unavailable',captureDestination));
+  select.value=captureDestination;
 }
 function captureQueueDraft(){
   clearTimeout(captureDraftTimer);captureDraftTimer=setTimeout(()=>capturePersistDraft(),250);
@@ -35,7 +42,7 @@ function captureQueueDraft(){
 function capturePersistDraft(){
   if(!captureSession.text&&!captureSession.raw&&!capturePhoto)return Promise.resolve();
   captureCollect();const epoch=captureDraftEpoch;
-  const snapshot={version:1,text:captureSession.text,raw:captureSession.raw,verified:captureSession.verified,photo:capturePhoto,crop:{...captureCrop},form:{...captureForm},origin:captureOrigin,selection:captureSelection,updatedAt:Date.now()};
+  const snapshot={version:1,text:captureSession.text,raw:captureSession.raw,verified:captureSession.verified,photo:capturePhoto,crop:{...captureCrop},form:{...captureForm},origin:captureOrigin,selection:captureSelection,lessonId:captureDestination,lessonContextId:captureLessonId,updatedAt:Date.now()};
   captureDraftWrites=captureDraftWrites.catch(()=>{}).then(()=>{if(epoch!==captureDraftEpoch)return;return captureDraftStore('put',snapshot);});
   captureDraftWrites.catch(()=>captureMessage('Draft recovery is unavailable. Keep this tab open and export a backup after saving.',true));
   return captureDraftWrites;
@@ -50,9 +57,10 @@ function captureBackToLesson(){
   select('lessons');
   openLesson(lessonId);
 }
-function captureRender(lessonId=captureLessonId){
+function captureRender(lessonId=null){
   captureMounted=true;
   captureLessonId=lessonId;
+  if(lessonId)captureDestination=lessonId;
   const lesson=captureLessonId&&db.lessons.find(l=>l.id===captureLessonId);
   cap('app').innerHTML=`<section class="capture" aria-label="Capture Chinese text">
   ${captureLessonId?`<div class="card"><button id="capBackToLesson" type="button">← Back to lesson</button><p>Adding words to <strong>${captureEsc(lesson?.title||'the selected lesson')}</strong></p></div>`:''}
@@ -78,10 +86,10 @@ function captureRender(lessonId=captureLessonId){
   <p id="capPinyinHelp" class="muted" aria-live="polite">Suggestions come from your dictionary and common characters. Check each choice against the photograph.</p>
   </div>
   <div class="actions"><button id="capConfirm" class="primary">Confirm corrected text</button></div><p id="capVerified" role="status"></p>
-  <div id="capSavePanel" class="hidden"><h3>5 · Select and save</h3><p class="muted">Tap a character. For a phrase, enable Select range and tap the first and last characters. You can also highlight text in the field above and press Use highlighted text.</p>
+  <div id="capSavePanel" class="hidden"><h3>5 · Select and save</h3><p class="muted">The whole confirmed text is selected. To save part of it, tap a character, use Select range, or highlight text above and press Use highlighted text.</p>
   <div id="capTokens" class="selection" aria-label="Select characters from confirmed text"></div><div class="actions"><button id="capRange" aria-pressed="false">Select range</button><button id="capUseHighlight">Use highlighted text</button><button id="capSelectAll">Select whole text</button></div>
   <p id="capSelected" lang="zh-Hans" style="font-size:32px;white-space:pre-wrap"></p>
-  <label for="capKind">Save as</label><select id="capKind"><option value="character">Character</option><option value="expression">Expression</option><option value="sentence">Sentence</option></select>
+  <label for="capKind">Save as</label><select id="capKind"><option value="character">Character</option><option value="expression">Expression</option><option value="sentence">More than one line</option></select>
   <label for="capExisting">Existing dictionary entry</label><select id="capExisting"><option value="">Select text first</option></select>
   <p id="capLookup" class="muted"></p><div class="fields">
   <div><label for="capPinyin">Word pinyin (tone marks)</label><input id="capPinyin" placeholder="Check the reading in this context" aria-describedby="capToneHelp"><p id="capToneHelp" class="muted"><strong>Tones:</strong> 1 = ā (high and level) · 2 = á (rising) · 3 = ǎ (low, dipping) · 4 = à (falling). Put the number after each syllable: <strong>jiu3 yue4 → jiǔyuè</strong> (September). Use tone-mark pinyin in this field.</p></div>
@@ -98,17 +106,18 @@ function captureRender(lessonId=captureLessonId){
   for(const [id,fn] of Object.entries({capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureUpdateVerified();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
   if(captureLessonId){
     cap('capBackToLesson').onclick=captureBackToLesson;
-    cap('capLesson').value=captureLessonId;
   }
+  captureShowDestination();
   cap('capFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await captureReadFile(file);};
-  cap('capText').oninput=()=>{captureSession.edit(cap('capText').value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();};
+  cap('capText').oninput=()=>{captureStopLookup();captureSession.edit(cap('capText').value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();};
   cap('capText').addEventListener('click',captureRememberCursor);
   cap('capText').addEventListener('keyup',captureRememberCursor);
   cap('capText').addEventListener('select',captureRememberCursor);
   cap('capPinyinCorrect').addEventListener('input',captureOfferPinyin);
   cap('capPinyinCorrect').addEventListener('focus',captureOfferPinyin);
   cap('capExisting').onchange=()=>{captureFillEntry();captureQueueDraft();};
-  for(const id of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capLesson','capKind'])cap(id).oninput=()=>{captureQueueDraft();captureUpdateSave();};
+  cap('capLesson').oninput=()=>{captureDestination=cap('capLesson').value;captureQueueDraft();};
+  for(const id of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capKind'])cap(id).oninput=()=>{captureQueueDraft();captureUpdateSave();};
   cap('capOptimize').onchange=()=>captureChangeCrop({...captureCrop});
   cap('capLayout').onchange=()=>{captureCancel();captureSession.verified=false;captureUpdateVerified();};
   captureBindCrop();
@@ -122,16 +131,27 @@ function captureShowState(){
   cap('capCropPanel').classList.toggle('hidden',!capturePhoto);
   cap('capReview').classList.toggle('hidden',!captureSession.text&&!captureSession.raw&&captureOrigin!=='manual');
   cap('capText').value=captureSession.text;
-  for(const [name,value] of Object.entries(captureForm))if(cap(name))cap(name).value=value;
   if(capturePhoto)captureDisplayPhoto();
-  captureUpdateVerified();if(captureSelection){const form={...captureForm};captureSetSelection(captureSelection.start,captureSelection.end);for(const [name,value] of Object.entries(form))if(cap(name))cap(name).value=value;}
-  if(captureLessonId)cap('capLesson').value=captureLessonId;
+  captureUpdateVerified();
+  if(captureSession.verified){
+    const {start,end}=captureSelection||{start:0,end:captureSession.text.length};
+    captureSetSelection(start,end,false);
+    const existing=cap('capExisting');
+    if([...existing.options].some(option=>option.value===captureForm.capExisting))existing.value=captureForm.capExisting;
+    captureFillEntry();
+  }
+  for(const [name,value] of Object.entries(captureForm))if(cap(name)&&!cap(name).readOnly&&!['capLesson','capExisting'].includes(name))cap(name).value=value;
+  captureShowDestination();
+  if(captureSession.verified)captureStartLookup();
 }
 async function captureRestore(){
   const d=captureResume;if(!d)return;
   captureSession.clear();captureSession.text=String(d.text||'');captureSession.raw=String(d.raw||'');captureSession.verified=!!d.verified&&C.han(captureSession.text);
   capturePhoto=d.photo||null;captureCrop=d.crop||{x:0,y:0,w:1,h:1};captureForm=d.form||{};captureOrigin=d.origin||'manual';captureSelection=d.selection||null;
-  cap('capRecover').classList.add('hidden');captureShowState();captureMessage('Draft restored. Check the text and selected word before saving.');
+  captureDestination=captureLessonId??d.lessonContextId??d.lessonId??captureForm.capLesson??'';
+  if(!captureLessonId&&d.lessonContextId)captureRender(d.lessonContextId);
+  else captureShowState();
+  cap('capRecover').classList.add('hidden');captureMessage('Draft restored. Check the text and selected word before saving.');
 }
 async function captureDiscard(){
   try{await captureDeleteDraft();captureResume=null;cap('capRecover').classList.add('hidden');captureMessage('Draft discarded.');}catch(e){captureMessage('Could not discard the saved draft.',true);}
@@ -143,6 +163,7 @@ function captureStopCamera(){
   if(cap('capShutter'))cap('capShutter').classList.add('hidden');
 }
 function captureReset(){
+  captureDestination=captureLessonId||cap('capLesson').value;
   captureCancel();captureSession.clear();capturePreviewEpoch++;
   capturePhoto=null;captureCropBlob=null;captureCrop={x:0,y:0,w:1,h:1};
   captureSelection=null;captureLastIndex=null;captureForm={};captureResume=null;captureRange=false;captureOrigin='photo';
@@ -154,7 +175,7 @@ function captureReset(){
   for(const id of ['capText','capPinyinCorrect','capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote']){cap(id).value='';cap(id).readOnly=false;}
   for(const id of ['capPinyinChoices','capTokens','capSelected','capLookup'])cap(id).replaceChildren();
   cap('capExisting').innerHTML='<option value="">Select text first</option>';
-  cap('capLesson').value=captureLessonId||'';cap('capKind').value='character';
+  captureShowDestination();cap('capKind').value='character';
   cap('capRange').setAttribute('aria-pressed','false');cap('capRange').textContent='Select range';
   cap('capProgress').value=0;cap('capCameraStatus').textContent='';
   captureClearSaved();captureMessage('');captureDebug();captureBusy(false);captureUpdateVerified();
@@ -240,10 +261,13 @@ function captureRetake(){
   cap('capCameraStatus').scrollIntoView({block:'center',behavior:'smooth'});
 }
 function captureManual(){captureCancel();captureStopCamera();captureOrigin='manual';cap('capReview').classList.remove('hidden');cap('capText').focus();captureMessage('Enter Chinese text, then confirm it before saving.');captureQueueDraft();}
-function captureCancel(){
-  captureSession.invalidate();captureWorkerEpoch++;
+function captureStopWorker(){
+  captureWorkerEpoch++;
   const worker=captureWorkerPromise;captureWorkerPromise=null;
   if(worker)worker.then(w=>w.terminate()).catch(()=>{});
+}
+function captureCancel(){
+  captureSession.invalidate();captureStopWorker();captureStopLookup();
   captureBusy(false);captureUpdateVerified();
 }
 function captureBusy(busy){if(!captureMounted)return;cap('capRecognize').disabled=busy||!captureCropBlob;cap('capCancel').classList.toggle('hidden',!busy);cap('capProgress').classList.toggle('hidden',!busy);cap('capText').disabled=busy;cap('capConfirm').disabled=busy;captureUpdateSave();}
@@ -337,7 +361,7 @@ function captureInsertCorrection(ch){
 }
 
 function captureConfirm(){
-  try{captureSession.edit(cap('capText').value.normalize('NFC').trim());captureSession.confirm();cap('capText').value=captureSession.text;captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();captureMessage('Text confirmed. Select the character, expression, or sentence to save.');}catch(e){captureMessage(e.message,true);}
+  try{captureSession.edit(cap('capText').value.normalize('NFC').trim());captureSession.confirm();cap('capText').value=captureSession.text;captureLastIndex=null;captureUpdateVerified();captureSetSelection(0,captureSession.text.length);captureMessage('Text confirmed. The whole text is selected for saving.');}catch(e){captureMessage(e.message,true);}
 }
 function captureUpdateVerified(){
   if(!captureMounted)return;const yes=captureSession.verified;
@@ -346,17 +370,21 @@ function captureUpdateVerified(){
 }
 function captureRenderTokens(){
   const root=cap('capTokens');root.replaceChildren();let offset=0;
-  for(const char of captureSession.text){const start=offset;offset+=char.length;
+  for(const char of captureSession.text){
+    const start=offset;
+    const end=start+char.length;
+    offset=end;
     if(char==='\n'){root.append(document.createElement('br'));continue;}
-    const button=document.createElement('button');button.type='button';button.textContent=char;button.lang='zh-Hans';button.dataset.start=start;button.dataset.end=offset;button.setAttribute('aria-label','Select '+char);
-    button.onclick=e=>{if((e.shiftKey||captureRange)&&captureLastIndex!==null)captureSetSelection(Math.min(captureLastIndex,start),Math.max(captureLastIndex+([...captureSession.text.slice(captureLastIndex)][0]?.length||1),offset));else{captureLastIndex=start;captureSetSelection(start,offset);}};
+    const button=document.createElement('button');button.type='button';button.textContent=char;button.lang='zh-Hans';button.dataset.start=start;button.dataset.end=end;button.setAttribute('aria-label','Select '+char);
+    button.onclick=e=>{if((e.shiftKey||captureRange)&&captureLastIndex!==null)captureSetSelection(Math.min(captureLastIndex,start),Math.max(captureLastIndex+([...captureSession.text.slice(captureLastIndex)][0]?.length||1),end));else{captureLastIndex=start;captureSetSelection(start,end);}};
     root.append(button);
   }
 
 }
 function captureHighlight(){const field=cap('capText');captureSetSelection(field.selectionStart,field.selectionEnd);}
-function captureSetSelection(start,end){
+function captureSetSelection(start,end,lookup=true){
   if(!captureSession.verified||start===end){captureMessage('Highlight or tap the Chinese text to save.',true);return;}
+  captureStopLookup();
   const text=captureSession.text.slice(start,end);captureSelection={start,end,text};
   for(const b of cap('capTokens').querySelectorAll('button')){const selected=Number(b.dataset.start)>=start&&Number(b.dataset.end)<=end;b.classList.toggle('on',selected);b.setAttribute('aria-pressed',String(selected));}
   cap('capSelected').textContent='Selected: '+text;cap('capKind').value=[...text].length===1?'character':/[。！？\n]/u.test(text)?'sentence':'expression';
@@ -364,12 +392,83 @@ function captureSetSelection(start,end){
   cap('capExisting').innerHTML=candidates.length?candidates.map(e=>`<option value="${captureEsc(e.id)}">${captureEsc(e.simplified+' · '+(e.pinyin||'reading missing')+' · '+(e.meaning||'meaning missing'))}</option>`).join(''):'<option value="">New dictionary entry</option>';
   cap('capLookup').textContent=candidates.length?'Existing entry will be reused. Fill in any missing pinyin or meaning below; existing details and review history are preserved.':'New entry: enter the reading and meaning if known. They can be left blank for later review.';
   captureFillEntry();captureUpdateSave();captureQueueDraft();
+  if(lookup)captureStartLookup();
 }
 function captureFillEntry(){const e=db.entries.find(e=>e.id===cap('capExisting').value);for(const [id,key] of [['capPinyin','pinyin'],['capMeaning','meaning'],['capMeaningFr','meaning_fr']]){cap(id).value=e?.[key]||'';cap(id).readOnly=!!C.normalize(e?.[key]);}captureUpdateSave();}
+function captureStopLookup(){
+  captureLookup?.controller.abort();
+  captureLookup=null;
+}
+function captureReferenceWord(query,signal){
+  if(typeof Worker==='undefined'||signal.aborted)return Promise.resolve(null);
+  return new Promise(resolve=>{
+    let worker;
+    try{worker=new Worker('./lesson-dictionary-worker.js?v=1');}catch{resolve(null);return;}
+    function finish(word){
+      clearTimeout(timeout);signal.removeEventListener('abort',cancel);worker.terminate();resolve(word);
+    }
+    const cancel=()=>finish(null);
+    const timeout=setTimeout(cancel,12000);
+    signal.addEventListener('abort',cancel,{once:true});
+    worker.onerror=cancel;
+    worker.onmessage=({data})=>{
+      const exact=data.words?.filter(word=>word.simplified===query||word.traditional===query);
+      const word=!data.more&&exact?.length===1?exact[0]:null;
+      if(!word){finish(null);return;}
+      const glosses=word.meaning.split('; ').filter(gloss=>!C.han(gloss)&&/\p{L}/u.test(gloss));
+      while(glosses.join('; ').length>240)glosses.pop();
+      const meaning=glosses.join('; ');
+      finish({pinyin:AdminCore.displayPinyin(word.pinyin),meaning,reference:true});
+    };
+    try{worker.postMessage({query,request:1});}catch{cancel();}
+  });
+}
+async function captureFindMetadata(text,signal){
+  if(dictionaryAccountRelease&&dictionaryAuth?.account()){
+    try{
+      const response=await dictionaryAuth.send({method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mode:'capture-lookup',hanzi:text}),signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])},()=>!signal.aborted);
+      if(response.ok){
+        const result=await response.json();
+        if(result.ambiguous)return null;
+        const word=result.word;
+        if(word&&(word.hanzi===text||word.traditional_hanzi===text))return {pinyin:word.pinyin,meaning:word.meaning_en,id:word.id};
+      }
+    }catch{}
+  }
+  if(signal.aborted)return null;
+  const published=C.findEntries({entries:[...sharedWords.values()]},text);
+  if(published.length>1)return null;
+  if(published[0]?.pinyin&&published[0]?.meaning)return published[0];
+  return captureReferenceWord(text,signal);
+}
+function captureStartLookup(){
+  const text=C.normalize(captureSelection?.text),existingId=cap('capExisting').value;
+  const pinyin=cap('capPinyin'),meaning=cap('capMeaning');
+  if(cap('capKind').value==='sentence'||!/^\p{Script=Han}{1,16}$/u.test(text)||pinyin.value&&meaning.value||
+    cap('capExisting').options.length>1)return;
+  const controller=new AbortController();
+  const lookup={controller,word:null};
+  captureLookup=lookup;
+  lookup.done=captureFindMetadata(text,controller.signal).catch(()=>null).then(word=>{
+    if(!word||captureLookup!==lookup||!captureMounted||!captureSession.verified||cap('capExisting').value!==existingId||cap('capKind').value==='sentence')return;
+    const compatible=(!pinyin.value||AdminCore.pinyinKey(pinyin.value)===AdminCore.pinyinKey(word.pinyin))&&
+      (!meaning.value||C.normalize(meaning.value).toLowerCase()===C.normalize(word.meaning).toLowerCase());
+    if(!compatible)return;
+    pinyin.value ||= word.pinyin;
+    meaning.value ||= word.meaning;
+    if(word.reference){
+      const credit=cap('addWordAttribution');
+      if(credit)cap('capLookup').append(' ',...Array.from(credit.childNodes,node=>node.cloneNode(true)));
+    }
+    lookup.word=word;
+    captureQueueDraft();
+  });
+}
 function captureUpdateSave(){if(cap('capSave'))cap('capSave').disabled=captureSaving||captureSession.busy||!captureSession.verified||!captureSelection||!C.han(captureSelection.text);}
 async function captureNewLesson(){
   const title=prompt('Name the lesson, for example Le Petit Prince 1');if(!C.normalize(title))return;
-  try{const next=JSON.parse(JSON.stringify(db)),id=captureId();next.lessons.unshift({id,title:C.normalize(title),kind:'book',source:C.normalize(title),items:[]});captureCommit(next);const o=document.createElement('option');o.value=id;o.textContent=C.normalize(title);cap('capLesson').prepend(o);cap('capLesson').value=id;captureQueueDraft();captureMessage('Lesson created. Select text and save it into this lesson.');}catch(e){captureMessage('Lesson was not saved: '+e.message,true);}
+  try{const next=JSON.parse(JSON.stringify(db)),id=captureId();next.lessons.unshift({id,title:C.normalize(title),kind:'book',source:C.normalize(title),items:[]});captureCommit(next);const o=document.createElement('option');o.value=id;o.textContent=C.normalize(title);cap('capLesson').prepend(o);captureDestination=id;captureShowDestination();captureQueueDraft();captureMessage('Lesson created. Save the selected text into this lesson.');}catch(e){captureMessage('Lesson was not saved: '+e.message,true);}
 }
 function captureCommit(next){
   if(storageLoadError)throw Error('Existing saved data could not be read. Export or restore it before saving.');
@@ -386,12 +485,24 @@ function captureCommitVocabulary(result, isNew, isPrivate){
 async function captureSave(){
   if(captureSaving||!captureSession.verified||!captureSelection)return;captureSaving=true;captureUpdateSave();
   try{
+    const selection=captureSelection;
+    if(captureLookup&&cap('capKind').value!=='sentence'&&(!cap('capPinyin').value||!cap('capMeaning').value)){
+      captureMessage('Checking the dictionary before saving…');
+      await captureLookup.done;
+      if(!captureMounted||!captureSession.verified||captureSelection!==selection)return;
+    }
     captureCollect();
-    const lessonId=captureLessonId||cap('capLesson').value;
+    const lessonId=captureDestination;
     const result=C.saveVocabulary(db,{verified:captureSession.verified,text:captureSelection.text,surface:captureSession.text,start:captureSelection.start,end:captureSelection.end,kind:cap('capKind').value,existingId:cap('capExisting').value,pinyin:cap('capPinyin').value,meaning:cap('capMeaning').value,meaningFr:cap('capMeaningFr').value,translation:cap('capTranslation').value,sourcePinyin:cap('capSourcePinyin').value,sourceTitle:cap('capSource').value,note:cap('capNote').value,lessonId,origin:captureOrigin},captureId);
-    captureCommitVocabulary(result,!result.existed,cap('capKind').value==='sentence');
+    const metadata=captureLookup?.word;
+    if(metadata?.id&&cap('capKind').value!=='sentence'&&!DictionarySubmission.canonicalId(result.target)&&
+      C.normalize(result.target.pinyin)===C.normalize(metadata.pinyin)&&C.normalize(result.target.meaning)===C.normalize(metadata.meaning))
+      result.target.centralDictionaryId=metadata.id;
+    captureCommitVocabulary(result,!result.existed&&!DictionarySubmission.canonicalId(result.target),cap('capKind').value==='sentence');
     const lesson=db.lessons.find(l=>l.id===lessonId),target=result.target;
-    captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+target.simplified+' · '+(target.pinyin||'pinyin missing')+' · '+(target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device. '+dictionaryLabels[dictionaryStates()(target)]+'.');
+    const status=dictionaryStates()(target);
+    const clarification=status==='clarification'&&cap('capKind').value!=='sentence'&&(!target.pinyin||!target.meaning)?' Add pinyin and an English meaning in My Words to make it eligible for dictionary review.':'';
+    captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+target.simplified+' · '+(target.pinyin||'pinyin missing')+' · '+(target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device. '+dictionaryLabels[status]+'.'+clarification);
     const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(target.id);
     const review=document.createElement('button');review.textContent='Open My Words';review.onclick=()=>{study=null;dictionaryFilter=dictionaryStates()(entry(target.id)||target);select('library');};cap('capSaved').replaceChildren(button,review);
     if(captureLessonId){
@@ -434,11 +545,18 @@ async function captureImport(file, isCurrent = () => true) {
   return previous ? 'Backup restored. Previous data was retained on this device.' : 'Backup restored on this device.';
 }
 function captureLeave(){
-  if(!captureMounted)return;capturePersistDraft();captureMounted=false;captureStopCamera();captureCancel();capturePreviewEpoch++;
+  if(!captureMounted)return;captureSuspend();captureMounted=false;captureStopLookup();capturePreviewEpoch++;
   if(capturePhotoURL)URL.revokeObjectURL(capturePhotoURL);if(captureCropURL)URL.revokeObjectURL(captureCropURL);capturePhotoURL='';captureCropURL='';captureCropBlob=null;
 }
-window.addEventListener('pagehide',()=>{if(captureMounted){capturePersistDraft();captureStopCamera();captureCancel();}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&captureMounted){capturePersistDraft();captureStopCamera();captureCancel();}});
+function captureSuspend(){
+  if(!captureMounted)return;
+  capturePersistDraft();
+  captureStopCamera();
+  if(captureSession.busy)captureCancel();
+  else captureStopWorker();
+}
+window.addEventListener('pagehide',captureSuspend);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)captureSuspend();});
 
 
 

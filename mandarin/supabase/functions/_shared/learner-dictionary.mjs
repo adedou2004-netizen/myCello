@@ -118,6 +118,19 @@ function dictionaryAccess(request, rest, dictionaryOwner) {
 
 function learnerDictionary(request, rest, historicalEnabled, receiptKey, subject = "", dictionaryOwner) {
   const { query, readDictionary } = dictionaryAccess(request, rest, dictionaryOwner);
+  async function captureLookup(hanzi) {
+    if (!dictionaryOwner || typeof hanzi !== "string" || !/^[\p{Script=Han}]{1,16}$/u.test(hanzi))
+      throw error(400, "Select a single word or expression to look up.");
+    const rows = await query("man_entries", {
+      select: "id,hanzi,traditional_hanzi,pinyin,meaning_en,entry_type,verification_status",
+      user_id: "eq." + dictionaryOwner, or: `(hanzi.eq.${hanzi},traditional_hanzi.eq.${hanzi})`,
+      entry_type: "in.(character,expression)", limit: 2,
+    });
+    if (!Array.isArray(rows)) throw error(502, "Invalid central dictionary response.");
+    const [word] = rows;
+    return { ambiguous: rows.length > 1, word: rows.length === 1 && word.verification_status === "verified" &&
+      Core.pinyinKey(word.pinyin) && word.meaning_en?.trim() ? word : null };
+  }
   const encoder = new TextEncoder();
   let signingKey;
   const key = () => signingKey ??= crypto.subtle.importKey("raw", typeof receiptKey === "string" ? encoder.encode(receiptKey) : receiptKey,
@@ -164,8 +177,9 @@ function learnerDictionary(request, rest, historicalEnabled, receiptKey, subject
     }) };
   }
 
-  return async function run({ mode, words, receipts }) {
+  return async function run({ mode, words, receipts, hanzi }) {
     if (mode === "status") return readStatuses(receipts);
+    if (mode === "capture-lookup") return captureLookup(hanzi);
     if (!["scan", "new", "historical"].includes(mode) || !Array.isArray(words) || !words.length || words.length > limit)
       throw error(400, "Invalid vocabulary synchronization request.");
     if (mode === "historical" && !historicalEnabled)
