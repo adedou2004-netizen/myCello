@@ -18,22 +18,22 @@ The fix does not write to learning storage. The Chromium fixture compares the co
 | --- | --- | --- |
 | Existing email/password sign-in | PASS, synthetic authorized accounts | NOT RUN |
 | Incorrect credentials | PASS, actionable error in Chromium | NOT RUN |
-| Google sign-in | PASS, simulated PKCE redirect and exchange in Chromium | NOT RUN with Google credentials |
-| Recovery request | PASS, prefill, URL rejection, duplicate-submit guard and neutral confirmation | NOT RUN with real email |
+| Google sign-in | PASS, simulated PKCE redirect and exchange in Chromium | PASS, owner confirmed Google sign-in and active membership on production Android |
+| Recovery request | PASS, prefill, URL rejection, duplicate-submit guard and neutral confirmation | PASS, owner confirmed real recovery on production Android |
 | Fresh link in same tab | PASS, Chromium synthetic email link | NOT RUN with real email |
 | Fresh link in another tab of same profile | PASS, Chromium synthetic email link | NOT RUN with real email |
-| Android Chrome direct email link | NOT RUN on physical Android | NOT RUN |
+| Android Chrome direct email link | NOT RUN on physical Android in local testing | PASS, owner confirmed the Android recovery flow |
 | Desktop direct email link | PASS, Chromium loopback email fixture | NOT RUN with real email |
 | Keep me signed in on and off | PASS, both recovery choices and separate normal session persistence | NOT RUN on owner device |
 | Expired, used and malformed links | PASS, synthetic provider rejection, used-link replay and malformed input | NOT RUN with real email |
 | Missing verifier | PASS, no exchange or password form for an unrelated browser storage context | NOT RUN on a second physical device |
 | Password mismatch and server policy | PASS, local mismatch and synthetic `weak_password` response | NOT RUN against the shared password policy |
-| Successful update and subsequent sign-in | PASS, mock server enforces the changed password | NOT RUN against shared Auth |
+| Successful update and subsequent sign-in | PASS, mock server enforces the changed password | PASS for password creation on Android. Subsequent email/password sign-in was not separately reported. |
 | Old password rejected | PASS, mock server | NOT RUN against shared Auth |
 | Reload and Back/Forward | PASS, Chromium history checks and no duplicate exchange | NOT RUN with real email |
 | Different browser or device | PASS, isolated storage fixture rejects the link with guidance | NOT RUN on a separate physical device |
 | Unauthenticated password update | PASS, rejected without reaching the update endpoint | NOT RUN against shared Auth |
-| Learning data | PASS, snapshot and IndexedDB comparison through recovery, sign-in, sign-out and account switching | NOT RUN on owner data |
+| Learning data | PASS, snapshot and IndexedDB comparison through recovery, sign-in, sign-out and account switching | PASS, owner confirmed vocabulary, lessons and SRS progress were preserved |
 | Dictionary controls | PASS, full suite and browser checks keep the queue idle and recovery isolated | NOT RUN using the owner's account |
 | Build and project checks | PASS, 142 Node tests, local Pages build, JavaScript syntax, and diff whitespace. No standalone lint or type-check script is defined. | NOT RUN as a hosted release |
 
@@ -53,4 +53,14 @@ Recorded before the December 12 release. Production Git commit `3a27018711a9f24f
 4. Sign in with the new password, then sign out. Tap **Sign in with Google** and select the approved existing Google identity. Confirm that it returns to Mandarin and shows the expected account and membership.
 5. Reopen the learning items and compare the dictionary counts with the baseline. Keep the backup on the device and leave queue processing paused. If something fails, record the visible message and the step. Keep passwords, email links, and tokens private.
 
-These owner-device checks remain **NOT RUN** until the owner reports their results. [Specification and full matrix](AUTHENTICATION_RECOVERY_FIX.md)
+### Android membership follow-up
+
+On December 12 the owner confirmed that password recovery and new password creation worked on Android. After sign-in, Settings displayed “Membership could not be checked. Try again.” The three account requests observed at 11:28, 11:30 and 11:33 a.m. Toronto time returned HTTP 403 from deployed `vocabulary-intake` v9. The matching Auth user requests returned HTTP 200. The Edge source and request path place the denial at the pilot check, whose response is “This account does not have access to the dictionary pilot.” The HTTP status was logged. The response body was identified from the deployed handler because these logs omit bodies.
+
+Privacy-preserving comparisons showed that the requests used the same confirmed shared Auth identity, separate from the one active Mandarin member. A scoped database check found no Mandarin membership or Google identity on the requesting account. The Mandarin product uses `public.man_members` and `get_man_account_status(p_auth_user_id uuid)`. The RPC returned `not-enrolled` for the requesting subject. The active member has a linked Google identity, and the RPC returned `enrolled` using the `service_role` execution path. The RPC remains unavailable to `anon` and `authenticated` browser roles.
+
+The `auth-recovery.2` client distinguishes pilot denial, successful membership results including `not-enrolled`, and technical failures. The regression uses the existing handler to reproduce the pilot response and verifies that the client retains the signed-in session across these outcomes. The owner approved releasing only the message correction. [KI-025](KNOWN_ISSUES.md#ki-025--membership-check-disguises-pilot-access-denial)
+
+### Owner production verification
+
+The owner confirmed on December 12 that Google sign-in works on production Android, the approved account shows active Mandarin membership, password recovery works, and existing vocabulary, lessons, and SRS progress are preserved. This closes the reported authentication issue. The owner’s report covers the successful sign-in path. The pilot-denial message is covered by the local regression test. [KI-024](KNOWN_ISSUES.md#ki-024--password-recovery-fails-after-following-the-reset-link)

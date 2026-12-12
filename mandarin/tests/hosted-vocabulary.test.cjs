@@ -268,6 +268,41 @@ test("account status uses only the verified subject and vocabulary processing de
   assert.deepEqual(calls.filter(path => path.startsWith("/rest")), ["/rest/v1/rpc/get_man_account_status"]);
 });
 
+test("learner preserves the signed-in account and distinguishes pilot denial, membership and service failure", async () => {
+  let result, replyStatus;
+  let authChecks = 0;
+  const storage = authStorage();
+  const liveDenial = vocabularyIntake({projectUrl:base,publishableKey:"public",secretKey:"private",pilotSubject:first,
+    accountOrigin:origin,hostedOrigins:[origin],request:async url => {
+      assert.equal(new URL(url).pathname,"/auth/v1/user");
+      authChecks++;
+      return Response.json({id:second,role:"authenticated",email_confirmed_at:"2026-12-10"});
+    }});
+  const auth = create({projectUrl:base,publicKey:"public",storage,request:async (url,options) => {
+    if (url.endsWith("grant_type=password"))
+      return Response.json({user:{id:second},access_token:"fixture.access.token",refresh_token:"fixture-refresh",expires_in:900});
+    assert.deepEqual(JSON.parse(options.body),{mode:"account"});
+    if (replyStatus === undefined) return liveDenial(new Request(url,{...options,headers:{...options.headers,Origin:origin}}));
+    return Response.json(result,{status:replyStatus});
+  }});
+  await auth.signIn("fixture@example.test","fixture-password");
+  await assert.rejects(auth.membership(),error=>error.code === "pilot-account-required" &&
+    error.status === 403 && /approved Mandarin account/.test(error.message));
+  assert.equal(authChecks,1);
+  replyStatus=200;
+  for (const membership of ["enrolled","not-enrolled","revoked"]) {
+    result={membership,canEnroll:false};
+    assert.deepEqual(await auth.membership(),result);
+  }
+  result={error:"Upstream details"};
+  replyStatus=503;
+  await assert.rejects(auth.membership(),error=>error.code === "membership-check-failed" &&
+    error.status === 503 && !error.message.includes(result.error));
+  replyStatus=403;
+  await assert.rejects(auth.membership(),error=>error.code === "membership-access-denied");
+  assert.equal(auth.account().id,second);
+});
+
 test("Google PKCE denies a wrong purpose, canceled attempt, expired verifier and replay", async () => {
   const storage = authStorage();
   const calls = [];

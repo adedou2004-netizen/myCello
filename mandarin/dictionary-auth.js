@@ -1,7 +1,7 @@
 (function (root) {
   "use strict";
 
-  const build = "auth-recovery.1";
+  const build = "auth-recovery.2";
   const signedOut = "Sign in again to synchronize vocabulary.";
   const freshLink = "This reset link is expired, already used, or invalid. Request a new reset email.";
   const recoveryCodes = new Set(["bad_code_verifier", "flow_state_not_found", "flow_state_expired", "otp_expired",
@@ -372,8 +372,15 @@
       const response = await send({ method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "account" }), signal: AbortSignal.timeout(12000) });
       const result = await response.json().catch(() => null);
+      if (response.status === 403 && result?.error === "This account does not have access to the dictionary pilot.")
+        throw Object.assign(Error("This sign-in is outside the Mandarin pilot. Sign in with the approved Mandarin account."),
+          { code: "pilot-account-required", status: response.status });
+      if (response.status === 403)
+        throw Object.assign(Error("This sign-in cannot check Mandarin membership here."),
+          { code: "membership-access-denied", status: response.status });
       if (!response.ok || !["confirmation-required", "not-enrolled", "invited", "enrolled", "revoked"].includes(result?.membership))
-        throw Error("Membership could not be checked. Try again.");
+        throw Object.assign(Error("Membership could not be checked. Try again."),
+          { code: "membership-check-failed", status: response.status });
       return result;
     }
 

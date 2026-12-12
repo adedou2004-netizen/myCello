@@ -12,12 +12,6 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 ## Open issues
 
-### KI-024 — Password recovery fails after following the reset link
-
-**Priority** P0, commercialization blocker · **Status** Repair implemented locally, real-email and device verification pending · **Identified** December 12, 2026
-
-The served learner required the requesting tab’s PKCE verifier. A separate tab could fail before contacting Supabase, with the reason replaced by a generic sign-in error. The local repair shares only the expiring recovery verifier within the browser profile and keeps the verified recovery session separate from normal sign-in. The reported phone attempt has no attributable provider error in the available evidence. [Specification](AUTHENTICATION_RECOVERY_FIX.md) · [Diagnosis and acceptance](AUTHENTICATION_RECOVERY_RESULTS.md)
-
 ### KI-001 — Authentication and paid licensing
 
 **Priority** High, before commercial release · **Status** Deferred · **Identified** December 2, 2026
@@ -233,6 +227,18 @@ The bounded test starts by checking the existing 读 link and 花店 receipt in 
 **Acceptance criteria** Approved templates appear in the hosted viewer, and private uploads and learner pins are preserved.
 
 ## Resolved issues
+
+### KI-024 — Password recovery fails after following the reset link
+
+**Priority** P0, commercialization blocker · **Status** Resolved · **Identified and resolved** December 12, 2026
+
+The old client required the requesting tab’s PKCE verifier and replaced callback failures with a generic sign-in error. Release `b8a7e22` shares the expiring recovery verifier across tabs in the same browser profile and keeps the recovery session separate. The owner confirmed password recovery and new password creation on production Android. The owner also confirmed Google sign-in, active Mandarin membership, and preservation of vocabulary, lessons, and SRS progress. [Specification](AUTHENTICATION_RECOVERY_FIX.md) · [Android acceptance](AUTHENTICATION_RECOVERY_RESULTS.md#owner-production-verification)
+
+### KI-025 — Membership check disguises pilot access denial
+
+**Priority** High · **Status** Resolved in learner build `auth-recovery.2` · **Identified and resolved** December 12, 2026
+
+Three Android account checks returned HTTP 403 from `vocabulary-intake` v9. The signed-in identity differed from the active Mandarin member, and the client showed the rejection as a service error. The corrected message identifies pilot access denial separately from `not-enrolled` and technical failures. The owner confirmed the approved Google account shows active membership in production. The negative response was verified by regression test against the existing handler. Membership, pilot authorization, and dictionary processing permissions remain unchanged. [Investigation and test results](AUTHENTICATION_RECOVERY_RESULTS.md#android-membership-follow-up)
 
 ### KI-018 — Lesson practice Again did not advance
 
