@@ -2,6 +2,14 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## Capture on GitHub Pages · December 14, 2026
+
+The owner confirmed that the Phase 1 build (`f3ffb7d`) saved a captured word to My Words and its intended lesson, with both records still present after reopening. Later that day, `f7f7aab` published the three-step Capture flow and reset each new capture to Paragraph / multiple lines. [Capture UX release](https://github.com/adedou2004-netizen/myCello/actions/runs/49302726059)
+
+Release `6f65bdb` separated the original crop shown in Review from the oversized-print image sent to OCR. It also introduced width-fit preview zoom and four 9 px corner markers with 48 px touch targets. The exact committed HTML, JavaScript and CSS were verified on GitHub Pages after deployment. The release build passed 155 tests. Emulated touch and desktop checks covered the corners, scrolling, zoom and rotation, and the pinned Tesseract worker recognized the same synthetic 医院 photo in both builds with identical OCR input bytes. Physical Android acceptance of the revised controls remains open. [Preview fix release](https://github.com/adedou2004-netizen/myCello/actions/runs/49341678920)
+
+The reported Android OCR recognition failure was investigated separately. Identical synthetic inputs produced identical results before and after the refactor. The original failing photo was unavailable, so a recognition regression on the device remains unconfirmed.
+
 ## Lesson covers · December 11, 2026
 
 Personal covers can be added, replaced, and removed in the lesson editor. They persist in the browser snapshot and JSON backup. Admin uses the existing atomic lesson save for Included Lesson cover references and clears a new upload after a confirmed rejection. Hosted learners request short-lived URLs for published covers from `lesson-covers`. The local suite passed 140 tests, and Chromium exercised the cover flow with fixtures at 360, 390, 768, and 1280 pixels. [Shared lessons](SHARED_LESSONS.md#lesson-covers)

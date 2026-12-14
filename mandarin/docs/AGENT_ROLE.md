@@ -62,7 +62,7 @@ Keep documentation in the lowercase layout enforced by [AGENTS.md](../AGENTS.md)
 
 Do not rewrite approved requirements without a product-owner decision. Do not create additional Markdown files when the appropriate document already exists. Keep proposed changes separate from confirmed decisions. At completion, compare every active specification with implementation, actual tests, and verified deployment evidence; record only demonstrated results, archive completed or superseded specifications with a disposition, and update indexes and links. Documentation does not substitute for implementation or verification, and stale specifications do not authorize reopening completed work or reviving obsolete architecture.
 
-Report progress to the integration owner for incorporation into `PROGRESS.md` and `SCREENS.md`; avoid concurrent edits to these shared files unless explicitly assigned. Do not mark a design approved or a feature tested without evidence and the required approval.
+Report progress to the integration owner for incorporation into [implementation progress](IMPLEMENTATION_PROGRESS.md) and the [screen index](SCREENS.md); avoid concurrent edits to these shared files unless explicitly assigned. Do not mark a design approved or a feature tested without evidence and the required approval.
 
 An assignment is ready for integration when its approved acceptance criteria are satisfied, relevant tests pass, visual checks are completed or explicitly flagged, unrelated functionality remains intact, and the branch is ready for review. Passing tests alone does not constitute product-owner acceptance.
 

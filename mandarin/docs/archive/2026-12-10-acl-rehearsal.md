@@ -1,12 +1,12 @@
 # Mandarin — isolated ACL correction rehearsal
 
-Destination: `mandarin/docs/2026-12-10-acl-rehearsal.md` in the existing local repository `C:/Users/adedou/languageApps/mandarin-to-go`.
+Destination: `mandarin/docs/2026-12-10-acl-rehearsal.md` in the existing local repository `myCello`.
 
 ## Objective and approval boundary
 Prepare and, only after the owner explicitly authorizes the rehearsal and the isolated target is verified, test the existing TRUNCATE-only correction and exact rollback. This specification does not authorize production changes, creation of paid infrastructure, or deletion of any data. If no authorized isolated database exists, report the blocker and provide the exact local setup required; never substitute production.
 
 ## Inputs
-Read `docs/schema-audit.md`, `docs/schema-cleanup-plan.md`, `docs/schema.md`, `docs/active/schema-cleanup/revoke-legacy-truncate.proposed.sql`, and `docs/active/schema-cleanup/restore-legacy-truncate.rollback.proposed.sql`. Inspect actual SQL before execution. Preserve existing worktree changes. Verify current PostgreSQL/Supabase tooling and use supported commands. Do not activate the proposed files as migrations yet.
+Read the [schema audit](../schema-audit.md), [cleanup plan](schema-cleanup-plan.md), [schema inventory](../schema.md), [historical forward SQL proposal](schema-cleanup/revoke-legacy-truncate.proposed.sql), and [historical rollback proposal](schema-cleanup/restore-legacy-truncate.rollback.proposed.sql). Inspect actual SQL before execution. Preserve existing worktree changes. Verify current PostgreSQL/Supabase tooling and use supported commands. Do not activate the proposed files as migrations yet.
 
 ## Scope
 Expected direct grants from audit: anon and authenticated on public.memory_palace_cards and public.mandarin_character_examples; authenticated on public.mandarin_entries, public.mandarin_entry_links, public.mandarin_exposures, public.mandarin_review_events and public.mandarin_review_states. Nine grants across seven tables. Verify grantors, grant options, inherited privileges and current baseline; stop if inconsistent. No changes to other privileges, shared Auth, other applications, rows, buckets, RLS or Edge functions.

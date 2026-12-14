@@ -1,6 +1,6 @@
 # myLexiGo — Capture UX simplification
 
-Proposed repository destination: `mandarin/docs/CAPTURE_UX_SIMPLIFICATION.md`
+**Status:** Implemented and published to GitHub Pages on December 14, 2026, in `f7f7aab`. Local test results and remaining physical-device checks are recorded in the [Capture design reference](../design/capture.md#automated-checks). Owner acceptance of this revised flow remains open. The [December 14 implementation record](../IMPLEMENTATION_PROGRESS.md#capture-on-github-pages--december-14-2026) records the recognition investigation and its limits.
 
 ## Objective
 Simplify the existing mobile Capture workflow without replacing its working recognition, persistence, dictionary, synchronization, or lesson integration. This is a focused UX refactor, not a new capture implementation.

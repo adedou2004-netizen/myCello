@@ -30,5 +30,5 @@ Stop the pilot on any unexpected write, duplicate staging row, owner/receipt mis
 ## Evidence and boundaries
 
 - The [rollout record](../HOSTED_DICTIONARY_ROLLOUT_RECORD.md) preserves dated deployment, migration, test and phone observations. A record is not a current-state assertion.
-- The [schema inventory](../schema.md), [schema audit](../schema-audit.md), and [cleanup plan](../schema-cleanup-plan.md) are dated evidence. Refresh them from production before another migration or deletion decision.
+- The [schema inventory](../schema.md), [schema audit](../schema-audit.md), [archived cleanup plan](../archive/schema-cleanup-plan.md), and [ACL correction evidence](../archive/schema-acl-rehearsal-report.md#production-execution) are dated evidence. Refresh live evidence before another migration or deletion decision.
 - The latest code suite and build evidence belongs to the [Quiz and Dictionary implementation report](../QUIZ_STATS_AND_DICTIONARY_RESULTS.md). This specification does not claim that documentation work ran tests or changed production.

@@ -90,7 +90,7 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 **Proposed resolution** Trace and verify learner upload, exact vocabulary association, queue visibility, and administrator decisions. Complete any missing steps under an approved scope.
 
-**Acceptance criteria** A learner can submit a finished image as pending. An administrator can review the exact submitted image and approve, reject, or replace it. Pending and rejected images never become shared official cards. Approval does not generate a duplicate image. [Implementation progress](PROGRESS.md#remaining) · [Card production specification](design/adminVocabCards.md)
+**Acceptance criteria** A learner can submit a finished image as pending. An administrator can review the exact submitted image and approve, reject, or replace it. Pending and rejected images never become shared official cards. Approval does not generate a duplicate image. [November progress snapshot](archive/2026-11-26-PROGRESS.md#remaining) · [Card production specification](design/adminVocabCards.md)
 
 ### KI-009 — Hosted application deployment and mobile verification
 
@@ -110,7 +110,7 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 **Proposed resolution** Recheck the live inventory and review unresolved paths against exact word identities, readings, and senses.
 
-**Acceptance criteria** Each remaining object is linked to a verified entry or documented with a hold reason. Existing approval, sharing, and source image bytes survive. [Implementation progress](IMPLEMENTATION_PROGRESS.md) · [Naming standard](vocabulary-card-naming.md)
+**Acceptance criteria** Each remaining object is linked to a verified entry or documented with a hold reason. Existing approval, sharing, and source image bytes survive. [Implementation progress](IMPLEMENTATION_PROGRESS.md) · [Naming standard](vocabulary-card-naming.md) · [November inventory](archive/2026-11-26-RESEARCH.md)
 
 ### KI-011 — Administration backups and offline image access
 
@@ -180,7 +180,7 @@ KI-002 and KI-020 were updated December 11, 2026. Production statements are date
 
 **Proposed resolution** Run the capture release checklist on Android Chrome and iPhone Safari with representative photos and difficult lighting. Revisit the deferred cloud-engine comparison only if the current pipeline fails the real-photo benchmark.
 
-**Acceptance criteria** Verify camera permissions, touch crop handles, orientation, text correction, draft recovery, and backup restoration, with results recorded per device. [Capture release checks](design/capture.md#remaining-real-device-release-checks)
+**Acceptance criteria** Verify camera permissions, touch crop handles, orientation, text correction, draft recovery, and backup restoration, with results recorded per device. [Capture release checks](design/capture.md#remaining-real-device-release-checks) ·
 
 ### KI-020 — Personal vocabulary did not reach the central dictionary
 
@@ -232,7 +232,7 @@ The bounded test starts by checking the existing 读 link and 花店 receipt in 
 
 **Priority** P0, commercialization blocker · **Status** Resolved · **Identified and resolved** December 12, 2026
 
-The old client required the requesting tab’s PKCE verifier and replaced callback failures with a generic sign-in error. Release `b8a7e22` shares the expiring recovery verifier across tabs in the same browser profile and keeps the recovery session separate. The owner confirmed password recovery and new password creation on production Android. The owner also confirmed Google sign-in, active Mandarin membership, and preservation of vocabulary, lessons, and SRS progress. [Specification](AUTHENTICATION_RECOVERY_FIX.md) · [Android acceptance](AUTHENTICATION_RECOVERY_RESULTS.md#owner-production-verification)
+The old client required the requesting tab’s PKCE verifier and replaced callback failures with a generic sign-in error. Release `b8a7e22` shares the expiring recovery verifier across tabs in the same browser profile and keeps the recovery session separate. The owner confirmed password recovery and new password creation on production Android. The owner also confirmed Google sign-in, active Mandarin membership, and preservation of vocabulary, lessons, and SRS progress. [Specification](archive/AUTHENTICATION_RECOVERY_FIX.md) · [Android acceptance](AUTHENTICATION_RECOVERY_RESULTS.md#owner-production-verification)
 
 ### KI-025 — Membership check disguises pilot access denial
 

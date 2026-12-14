@@ -2,7 +2,7 @@
 
 **Priority:** P0 — commercialization blocker  
 **Date:** December 12, 2026  
-**Suggested repository destination:** `mandarin/docs/AUTHENTICATION_RECOVERY_FIX.md` (relative to the myCello repository root; adapt to the actual documentation convention if different).
+**Archived disposition:** The [recovery results](../AUTHENTICATION_RECOVERY_RESULTS.md#owner-production-verification) record December 12 owner acceptance on production Android. The original requirements and observations below describe the task before that verification.
 
 ## 1. Objective
 

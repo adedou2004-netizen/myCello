@@ -1,9 +1,9 @@
-# Active implementation specifications
+# Active specifications
 
-Only concrete, unfinished implementation work belongs here. Completed local features, production records, design reviews, and approval-only checklists belong in permanent documentation or the [archive](../archive/README.md). The [Mandarin agent guidance](../../AGENTS.md) requires status review and link maintenance at task completion.
+Use this directory for approved temporary work with implementation, investigation, or required owner acceptance still open. Keep permanent reports and procedures in the [documentation index](../README.md). The [Mandarin agent guidance](../../AGENTS.md) covers evidence, owner acceptance, and archival.
 
-- [Hosted dictionary pilot and legacy retirement](HOSTED_DICTIONARY_ROLLOUT_PLAN.md): the approved two-item phone test and separately gated legacy retirement remain unfinished.
+- [Hosted dictionary pilot and legacy retirement](HOSTED_DICTIONARY_ROLLOUT_PLAN.md) tracks the pending two-item phone reconciliation and separately gated legacy work.
+- [Capture UX simplification](CAPTURE_UX_SIMPLIFICATION.md) is implemented and published on GitHub Pages. Owner acceptance of the revised Capture flow remains open.
+- [Capture OCR preview and corner handles](CAPTURE_OCR_PREVIEW_FIX.md) is published on GitHub Pages. Physical Android acceptance remains open.
 
-- [Capture OCR preview and corner handles](CAPTURE_OCR_PREVIEW_FIX.md) tracks the local preview fix and pending Android acceptance.
-
-The [documentation index](../README.md) links permanent references and results. The [known issues register](../KNOWN_ISSUES.md) records separate device, asset, and product acceptance gaps; it is not a substitute for an implementation specification.
+The [known issues register](../KNOWN_ISSUES.md) records device, asset, and product acceptance gaps. Proposals awaiting approval belong in [Future progress](../FUTURE_PROGRESS.md).

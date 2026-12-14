@@ -33,7 +33,7 @@ Return to originating screen; exact transitions to confirm.
 
 ## Implemented flow
 
-The three-step workflow is implemented in the local checkout. See [Capture UX simplification](../CAPTURE_UX_SIMPLIFICATION.md) for the acceptance criteria.
+The three-step workflow is implemented in the local checkout. See [Capture UX simplification](../active/CAPTURE_UX_SIMPLIFICATION.md) for the acceptance criteria.
 
 1. **Capture and recognize.** Open the rear camera, choose an image, or enter text manually. After acquiring an image, move or resize the crop with touch, pointer, or keyboard arrows (Shift resizes). Rotate and retake are available. Every new capture starts in **Paragraph / multiple lines** mode. **Advanced recognition options** holds the layout selector, oversized-print optimization, and the exact crop submitted to the existing local Tesseract.js worker. A failed recognition attempt keeps the corrected text for another attempt or manual review.
 2. **Review and select.** Edit the source, view the original crop, or open **Correct with pinyin** to replace or insert a character. The whole source is selected initially. **Select part of the text** exposes character, range, and native textarea highlighting controls. Local dictionary and reference suggestions can appear while reviewing. The signed-in shared lookup uses the selected Hanzi after confirmation. Continue confirms the whole source and retains the vocabulary selection separately. An edit requires confirmation again.

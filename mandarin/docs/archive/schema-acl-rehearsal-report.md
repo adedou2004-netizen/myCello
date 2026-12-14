@@ -2,7 +2,7 @@
 
 **December 10, 2026 · Isolated rollback verified · Production ACL correction applied and verified**
 
-The membership-catalog observations below describe the ACL-correction checkpoint and are superseded by the later same-day membership cutover in the [hosted rollout record](HOSTED_DICTIONARY_ROLLOUT_RECORD.md).
+The membership-catalog observations below describe the ACL-correction checkpoint and are superseded by the later same-day membership cutover in the [hosted rollout record](../HOSTED_DICTIONARY_ROLLOUT_RECORD.md).
 
 ## Target and scope
 
@@ -24,7 +24,7 @@ Each triplet lists effective `TRUNCATE` for `anon` / `authenticated` / `service_
 | `public.mandarin_review_events` | no / yes / yes | no / no / yes | no / yes / yes | 5 / 3 |
 | `public.mandarin_review_states` | no / yes / yes | no / no / yes | no / yes / yes | 10 / 4 |
 
-The [archived forward proposal](archive/schema-cleanup/revoke-legacy-truncate.proposed.sql) removed exactly nine direct grants. Effective `TRUNCATE` was absent for every targeted pair. No residual inherited access remained. The [archived rollback proposal](archive/schema-cleanup/restore-legacy-truncate.rollback.proposed.sql) restored all nine grants with the original grantor and without grant option. Neither transaction ran a `TRUNCATE` statement.
+The [archived forward proposal](schema-cleanup/revoke-legacy-truncate.proposed.sql) removed exactly nine direct grants. Effective `TRUNCATE` was absent for every targeted pair. No residual inherited access remained. The [archived rollback proposal](schema-cleanup/restore-legacy-truncate.rollback.proposed.sql) restored all nine grants with the original grantor and without grant option. Neither transaction ran a `TRUNCATE` statement.
 
 The runner compared direct table grants and grant options, effective privileges, column ACLs, ownership, RLS flags and policy definitions, constraints, relevant role membership, default ACLs, and four application routine definitions and ACLs. It also compared counts and row fingerprints for 17 relations. All 20 pre-existing synthetic rows were identical after the correction and rollback. Unscoped permissions, including service access and legitimate row access, matched the baseline throughout.
 
@@ -50,7 +50,7 @@ The first fixture load was rolled back after a card fixture with a relative path
 ## Reproduce and review
 
 - `node mandarin/docs/archive/schema-cleanup/acl-rehearsal.cjs --check` validates SQL scope without opening a database.
-- `node mandarin/docs/archive/schema-cleanup/acl-rehearsal.cjs --run "<verified local data directory>" "<verified system ID>" "<PostgreSQL 17 bin directory>"` is the historical fresh-target entry point. Do not treat it as a production procedure. The successful run used `--resume` on the same verified cluster to reuse only the already-created synthetic cluster roles, then created a new fixture database. The [archived runner](archive/schema-cleanup/acl-rehearsal.cjs) and [fixtures](archive/schema-cleanup/acl-rehearsal-fixture.sql) contain no production credentials or data.
+- `node mandarin/docs/archive/schema-cleanup/acl-rehearsal.cjs --run "<verified local data directory>" "<verified system ID>" "<PostgreSQL 17 bin directory>"` is the historical fresh-target entry point. Do not treat it as a production procedure. The successful run used `--resume` on the same verified cluster to reuse only the already-created synthetic cluster roles, then created a new fixture database. The [archived runner](schema-cleanup/acl-rehearsal.cjs) and [fixtures](schema-cleanup/acl-rehearsal-fixture.sql) contain no production credentials or data.
 - PostgreSQL catalog inspection, read/write assertions against synthetic fixtures and cleanup were performed inside the local target. During the rehearsal, the production schema files and production state were unchanged.
 
 ## Production approval gate
@@ -65,7 +65,7 @@ This section records the pre-approval rehearsal gate. The forward change was lat
 
 Matched the authenticated Supabase project listing and repository linkage to `dbqrenlvinqheyjppxby` (MammieLemondeWordStorage Project, PostgreSQL 17.4). The normalized preflight matched the rehearsal's live baseline for all seven relations, including exact direct ACL items, owner and grantor, grant options, effective `TRUNCATE`, relevant memberships and default ACLs, RLS policy definitions and constraints. The full isolated fingerprint also contains synthetic rows and local database objects. The production comparison used the audited ACL and catalog evidence reproduced in the rehearsal.
 
-Registered and applied `20261210131253_revoke_legacy_mandarin_truncate` in the hosted migration registry. Its single PostgreSQL transaction block checks each table's expected ACL and effective privileges before and after the two reviewed revocations. The [repository migration](../supabase/migrations/20261210131253_revoke_legacy_mandarin_truncate.sql) mirrors the exact registered SQL.
+Registered and applied `20261210131253_revoke_legacy_mandarin_truncate` in the hosted migration registry. Its single PostgreSQL transaction block checks each table's expected ACL and effective privileges before and after the two reviewed revocations. The [repository migration](../../supabase/migrations/20261210131253_revoke_legacy_mandarin_truncate.sql) mirrors the exact registered SQL.
 
 ### Verified result
 
@@ -88,7 +88,7 @@ For recovery, the preflight recorded direct ACL item `role=arwdDxtm/postgres` fo
 - `public.mandarin_character_examples` and `public.memory_palace_cards`: `postgres`, `anon`, `authenticated`, and `service_role`.
 - `public.mandarin_entries`, `public.mandarin_entry_links`, `public.mandarin_exposures`, `public.mandarin_review_events`, and `public.mandarin_review_states`: `postgres`, `authenticated`, and `service_role`.
 
-No direct ACL item above carried an explicit grant option. The verified [exact rollback](archive/schema-cleanup/restore-legacy-truncate.rollback.proposed.sql) remains available. The before/after comparisons found no attributable regression, so rollback was unnecessary.
+No direct ACL item above carried an explicit grant option. The verified [exact rollback](schema-cleanup/restore-legacy-truncate.rollback.proposed.sql) remains available. The before/after comparisons found no attributable regression, so rollback was unnecessary.
 
 ### Hosted and local regression checks
 
@@ -104,4 +104,4 @@ No direct ACL item above carried an explicit grant option. The verified [exact r
 
 `npm.cmd test` passed **119 of 119**. Hosted tests used the existing public client identity and compared status codes and aggregate counts. Authenticated production journeys, admin writes, intake processing, asset playback and shared-app end-to-end checks were outside these endpoint results. Authenticated and service-role behavior had already passed the isolated SQL rehearsal.
 
-At this ACL checkpoint, the three membership migration versions and `public.man_members` were absent. The subsequent membership rollout supersedes that observation; no later schema snapshot was generated. No production Storage or deployment operations occurred during the ACL correction. The [inventory](schema.md), [SQL snapshot](schema.sql), and [diagram](schema.png) are dated artifacts, not a fully current post-cutover catalog. Legacy consolidation and retirement remain pending separate approval.
+At this ACL checkpoint, the three membership migration versions and `public.man_members` were absent. The subsequent membership rollout supersedes that observation; no later schema snapshot was generated. No production Storage or deployment operations occurred during the ACL correction. The [inventory](../schema.md), [SQL snapshot](../schema.sql), and [diagram](../schema.png) are dated artifacts, not a fully current post-cutover catalog. Legacy consolidation and retirement remain pending separate approval.
