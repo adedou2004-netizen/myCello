@@ -6,9 +6,10 @@ let capturePhoto=null,capturePhotoURL='',captureCropURL='',captureCropBlob=null,
 let captureStream=null,captureCameraEpoch=0,captureWorkerPromise=null,captureWorkerEpoch=0,captureSelection=null,captureLastIndex=null;
 let captureDraftTimer=null,captureMounted=false,captureDBPromise=null,captureDraftEpoch=0,captureDraftWrites=Promise.resolve(),captureDiagnostic={},captureOrigin='manual',captureSaving=false;
 let captureForm={},captureResume=null,captureRange=false,captureLessonId=null,captureDestination='';
-let captureLookup=null;
+let captureLookup=null,captureLookupTimer=null,captureStep=1,captureReferences=[];
+const captureLessonPreference='myCelloCaptureLastLesson';
 const captureId=()=>crypto.randomUUID();
-const cap=id=>document.getElementById(id);
+const cap=id=>globalThis.document?.getElementById(id);
 function captureMessage(message,error=false){const e=cap('capStatus');if(e){e.textContent=message;e.classList.toggle('error',error);}}
 function captureEsc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function captureDB(){
@@ -35,6 +36,37 @@ function captureShowDestination(){
   const select=cap('capLesson');
   if(captureDestination&&![...select.options].some(option=>option.value===captureDestination))select.add(new Option('Lesson unavailable',captureDestination));
   select.value=captureDestination;
+  const available=db.lessons.some(lesson=>lesson.id===captureDestination);
+  select.disabled=Boolean(captureLessonId&&available);
+  cap('capNewLesson').classList.toggle('hidden',select.disabled);
+  cap('capLessonWarning').textContent=captureDestination&&!available?'This lesson is unavailable. Choose a lesson or Dictionary only to continue.':'';
+  captureUpdateSave();
+}
+function captureRememberedLesson(){
+  try{return localStorage.getItem(captureLessonPreference)||'';}catch{return '';}
+}
+function captureShowStep(step,focus=false){
+  captureStep=step;
+  for(const [index,id] of ['capAcquire','capReview','capSavePanel'].entries())cap(id).classList.toggle('hidden',index+1!==step);
+  cap('capStep').textContent='Step '+step+' of 3';
+  cap('capBack').classList.toggle('hidden',step===1&&!captureLessonId);
+  cap('capFeedback'+step).append(cap('capFeedback'));
+  cap(step===3?'capSaveEditor':'capReviewEditor').append(cap('capWordEditor'));
+  captureUpdateSave();
+  if(step===3)captureShowMissingDetails();
+  if(focus){
+    const heading=cap(['capAcquire','capReview','capSavePanel'][step-1]).querySelector('h2');
+    heading.focus({preventScroll:true});
+    cap('app').scrollIntoView({block:'start'});
+  }
+}
+function captureBack(){
+  if(captureSaving)return;
+  if(captureStep===1){captureBackToLesson(captureLessonId);return;}
+  captureClearSaved();
+  captureMessage('');
+  captureShowStep(captureStep-1,true);
+  captureQueueDraft();
 }
 function captureQueueDraft(){
   clearTimeout(captureDraftTimer);captureDraftTimer=setTimeout(()=>capturePersistDraft(),250);
@@ -42,7 +74,7 @@ function captureQueueDraft(){
 function capturePersistDraft(){
   if(!captureSession.text&&!captureSession.raw&&!capturePhoto)return Promise.resolve();
   captureCollect();const epoch=captureDraftEpoch;
-  const snapshot={version:1,text:captureSession.text,raw:captureSession.raw,verified:captureSession.verified,photo:capturePhoto,crop:{...captureCrop},form:{...captureForm},origin:captureOrigin,selection:captureSelection,lessonId:captureDestination,lessonContextId:captureLessonId,updatedAt:Date.now()};
+  const snapshot={version:1,text:captureSession.text,raw:captureSession.raw,verified:captureSession.verified,photo:capturePhoto,crop:{...captureCrop},form:{...captureForm},origin:captureOrigin,selection:captureSelection,lessonId:captureDestination,lessonContextId:captureLessonId,step:captureStep,updatedAt:Date.now()};
   captureDraftWrites=captureDraftWrites.catch(()=>{}).then(()=>{if(epoch!==captureDraftEpoch)return;return captureDraftStore('put',snapshot);});
   captureDraftWrites.catch(()=>captureMessage('Draft recovery is unavailable. Keep this tab open and export a backup after saving.',true));
   return captureDraftWrites;
@@ -52,88 +84,131 @@ async function captureDeleteDraft(){
   captureDraftWrites=captureDraftWrites.catch(()=>{}).then(()=>captureDraftStore('delete'));
   await captureDraftWrites;
 }
-function captureBackToLesson(){
-  const lessonId=captureLessonId;
+function captureBackToLesson(lessonId){
   select('lessons');
-  openLesson(lessonId);
+  if(db.lessons.some(lesson=>lesson.id===lessonId))openLesson(lessonId);
 }
 function captureRender(lessonId=null){
+  const hasDraft=Boolean(captureSession.text||capturePhoto);
+  if(captureMounted)captureCollect();
   captureMounted=true;
-  captureLessonId=lessonId;
-  if(lessonId)captureDestination=lessonId;
-  const lesson=captureLessonId&&db.lessons.find(l=>l.id===captureLessonId);
+  captureLessonId=lessonId??(hasDraft?captureLessonId:null);
+  if(lessonId||!hasDraft)captureDestination=lessonId??captureRememberedLesson();
   cap('app').innerHTML=`<section class="capture" aria-label="Capture Chinese text">
-  ${captureLessonId?`<div class="card"><button id="capBackToLesson" type="button">← Back to lesson</button><p>Adding words to <strong>${captureEsc(lesson?.title||'the selected lesson')}</strong></p></div>`:''}
-  <div class="card"><h2>1 · Take a picture</h2><p class="privacy">Photos and recognition stay on this device. Internet is needed the first time OCR assets load.</p>
-  <div id="capRecover" class="hidden"><p>A previous capture draft is available.</p><div class="actions"><button id="capRestore">Restore draft</button><button id="capDiscard">Discard draft</button></div></div>
-  <div id="capCamera" class="camera-view hidden"><video id="capVideo" autoplay playsinline muted aria-label="Live camera preview"></video></div>
-  <div class="actions"><button id="capOpen" class="primary">Open camera</button><button id="capShutter" class="hidden primary">Take picture</button><button id="capChoose">Choose image</button><button id="capManual">Enter text manually</button></div>
-  <input id="capFile" class="hidden" type="file" accept="image/*"><p id="capCameraStatus" role="status"></p></div>
-  <div id="capCropPanel" class="card hidden"><h2>2 · Select the text area</h2><p id="capCropHelp" class="muted">Drag the green box or its corners. With a keyboard: arrows move, Shift + arrows resize. Keep pinyin annotations outside the box when possible.</p>
-  <div class="crop-stage" id="capStage"><img id="capPhoto" alt="Frozen captured photograph"><div class="crop-box" id="capBox" tabindex="0" role="group" aria-label="Text crop. Arrow keys move; Shift and arrows resize." aria-describedby="capCropHelp">${['nw','ne','sw','se'].map(h=>`<button type="button" class="crop-handle" data-handle="${h}" aria-label="Resize ${h} corner"></button>`).join('')}</div></div>
-  <div class="actions"><button id="capFull">Use full image</button><button id="capRotate">Rotate 90°</button><button id="capRetake">Retake / new image</button></div>
-  <label class="note"><input id="capOptimize" type="checkbox" checked style="width:auto"> Optimize oversized printed text</label><p class="muted">The preview below shows the exact OCR image, including any size optimization.</p><h3>Exact crop for recognition</h3><img id="capCropPreview" class="crop-preview" alt="Exact image crop that will be sent to OCR">
-  <label for="capLayout">Text layout</label><select id="capLayout"><option value="6">Paragraph / multiple lines</option><option value="7">Single line</option></select>
-  <div class="actions"><button id="capRecognize" class="primary">3 · Recognize selected area</button><button id="capCancel" class="hidden">Cancel recognition</button></div><progress id="capProgress" max="1" value="0" class="hidden" aria-label="Recognition progress"></progress></div>
-  <div id="capReview" class="card hidden"><h2>4 · Review and correct</h2><p class="muted">Compare with the crop above. Correct every mistake before confirming. Pinyin annotations are not vocabulary.</p>
-  <label for="capText">Recognized Chinese text — please check</label><textarea id="capText" class="chinese" lang="zh-Hans" spellcheck="false" rows="4"></textarea>
-  <div class="pinyin-correction" style="margin:14px 0;padding:12px;border:1px solid #d7ded5;border-radius:12px">
-  <label for="capPinyinCorrect">Correct with pinyin (keep your English keyboard)</label>
-  <p class="muted" style="margin:6px 0">Select a wrong character in the text above (long-press), type pinyin below, then tap the correct choice. To insert a missing character, place the cursor where it belongs.</p>
-  <input id="capPinyinCorrect" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. wu, wu3, xia, xia4">
-  <p class="muted"><strong>Tones:</strong> 1 = ā (high and level) · 2 = á (rising) · 3 = ǎ (low, dipping) · 4 = à (falling). Put the number after each syllable: <strong>jiu3 yue4 → jiǔyuè</strong> (September).</p>
-  <div id="capPinyinChoices" class="actions" aria-label="Chinese character suggestions" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px"></div>
-  <p id="capPinyinHelp" class="muted" aria-live="polite">Suggestions come from your dictionary and common characters. Check each choice against the photograph.</p>
+  <div class="capture-step">
+    <button id="capBack" type="button" class="${captureLessonId?'':'hidden'}">Back</button>
+    <span id="capStep">Step 1 of 3</span>
   </div>
-  <div class="actions"><button id="capConfirm" class="primary">Confirm corrected text</button></div><p id="capVerified" role="status"></p>
-  <div id="capSavePanel" class="hidden"><h3>5 · Select and save</h3><p class="muted">The whole confirmed text is selected. To save part of it, tap a character, use Select range, or highlight text above and press Use highlighted text.</p>
-  <div id="capTokens" class="selection" aria-label="Select characters from confirmed text"></div><div class="actions"><button id="capRange" aria-pressed="false">Select range</button><button id="capUseHighlight">Use highlighted text</button><button id="capSelectAll">Select whole text</button></div>
-  <p id="capSelected" lang="zh-Hans" style="font-size:32px;white-space:pre-wrap"></p>
-  <label for="capKind">Save as</label><select id="capKind"><option value="character">Character</option><option value="expression">Expression</option><option value="sentence">More than one line</option></select>
-  <label for="capExisting">Existing dictionary entry</label><select id="capExisting"><option value="">Select text first</option></select>
-  <p id="capLookup" class="muted"></p><div class="fields">
-  <div><label for="capPinyin">Word pinyin (tone marks)</label><input id="capPinyin" placeholder="Check the reading in this context" aria-describedby="capToneHelp"><p id="capToneHelp" class="muted"><strong>Tones:</strong> 1 = ā (high and level) · 2 = á (rising) · 3 = ǎ (low, dipping) · 4 = à (falling). Put the number after each syllable: <strong>jiu3 yue4 → jiǔyuè</strong> (September). Use tone-mark pinyin in this field.</p></div>
-  <div><label for="capMeaning">Word meaning in English</label><input id="capMeaning"></div>
-  <div><label for="capMeaningFr">Word meaning in French (optional)</label><input id="capMeaningFr"></div>
-  <div><label for="capSourcePinyin">Pinyin in this source context (optional)</label><input id="capSourcePinyin" placeholder="Confirm context-dependent readings"></div><div><label for="capTranslation">Source sentence translation (optional)</label><input id="capTranslation"></div>
-  <div><label for="capSource">Source title / page (optional)</label><input id="capSource"></div>
-  <div><label for="capNote">Personal context note (optional)</label><input id="capNote"></div></div>
-  <p class="muted">The complete confirmed text is preserved as the source. Dictionary suggestions are editable; a character may have a different reading in context.</p>
-  <div class="${captureLessonId?'hidden':''}"><label for="capLesson">Add to lesson</label><div class="row"><select id="capLesson" style="flex:1"><option value="">Dictionary only</option>${db.lessons.map(l=>`<option value="${captureEsc(l.id)}">${captureEsc(l.title)}</option>`).join('')}</select><button id="capNewLesson">New lesson</button></div></div>
-  <p class="muted">New vocabulary enters global SRS after three successful lesson passes.</p><div class="actions"><button id="capSave" class="primary" disabled>Save selected text</button></div></div></div>
-  <div class="card capture-feedback"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved"></div>
-  <details id="capDiagnostics" class="hidden"><summary>Development diagnostics</summary><p>The crop above is the exact OCR input. Diagnostics remain in this tab.</p><pre id="capDebug"></pre></details></div></section>`;
-  for(const [id,fn] of Object.entries({capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureUpdateVerified();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
-  if(captureLessonId){
-    cap('capBackToLesson').onclick=captureBackToLesson;
-  }
+  <div id="capAcquire" class="card">
+    <h2 tabindex="-1">Capture and recognize</h2>
+    <p class="privacy">Photos and recognition stay on this device. Internet is needed the first time OCR assets load.</p>
+    <div id="capRecover" class="hidden"><p>A previous capture draft is available.</p><div class="actions"><button id="capRestore">Restore draft</button><button id="capDiscard">Discard draft</button></div></div>
+    <div id="capCamera" class="camera-view hidden"><video id="capVideo" autoplay playsinline muted aria-label="Live camera preview"></video></div>
+    <div class="actions capture-input-actions"><button id="capOpen" class="primary">Open camera</button><button id="capShutter" class="hidden primary">Take picture</button><button id="capChoose">Choose image</button><button id="capManual">Enter text manually</button></div>
+    <input id="capFile" class="hidden" type="file" accept="image/*"><p id="capCameraStatus" role="status"></p>
+    <div id="capCropPanel" class="hidden">
+      <p id="capCropHelp" class="muted">Drag the crop box or its corners. Arrow keys move it, and Shift + arrows resize it.</p>
+      <div class="crop-stage" id="capStage"><img id="capPhoto" alt="Frozen captured photograph"><div class="crop-box" id="capBox" tabindex="0" role="group" aria-label="Text crop" aria-describedby="capCropHelp">${['nw','ne','sw','se'].map(h=>`<button type="button" class="crop-handle" data-handle="${h}" aria-label="Resize ${h} corner"></button>`).join('')}</div></div>
+      <div class="actions"><button id="capRecognize" class="primary" disabled>Recognize text</button><button id="capCancel" class="hidden">Cancel recognition</button></div>
+      <progress id="capProgress" max="1" value="0" class="hidden" aria-label="Recognition progress"></progress>
+      <div class="actions"><button id="capFull">Use full image</button><button id="capRotate">Rotate 90?</button><button id="capRetake">Retake photo</button></div>
+      <details><summary>Advanced recognition options</summary>
+        <label for="capLayout">Text layout</label><select id="capLayout"><option value="6">Paragraph / multiple lines</option><option value="7">Single line</option></select>
+        <label class="note"><input id="capOptimize" type="checkbox" checked style="width:auto"> Optimize oversized printed text</label>
+        <p class="muted">Keep pinyin annotations outside the crop when possible.</p>
+        <h3>Exact OCR crop</h3><img id="capCropPreview" class="crop-preview" alt="Exact crop sent to recognition">
+      </details>
+    </div>
+    <div id="capFeedback1"><div id="capFeedback" class="capture-feedback"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved" class="actions"></div></div></div>
+    <details id="capDiagnostics" class="hidden"><summary>Development diagnostics</summary><p>Diagnostics remain in this tab.</p><pre id="capDebug"></pre></details>
+  </div>
+  <div id="capReview" class="card hidden">
+    <h2 tabindex="-1">Review and select</h2>
+    <label for="capText">Chinese source text</label><div class="capture-source"><div id="capTextSize" aria-hidden="true"></div><textarea id="capText" class="chinese" lang="zh-Hans" spellcheck="false" rows="1"></textarea></div>
+    <div id="capSelectionControls">
+      <p id="capSelected" class="capture-hanzi" lang="zh-Hans"></p>
+      <div id="capSenses" class="hidden"><label for="capExisting">Choose the dictionary entry</label><select id="capExisting"><option value="">Select text first</option></select></div>
+      <div id="capReferenceChoices" class="hidden"><label for="capReference">Choose a reading and meaning</label><select id="capReference"></select></div>
+      <p id="capReviewMetadata" class="capture-metadata"></p>
+      <div id="capReviewEditor"></div>
+    </div>
+    <div class="actions"><button id="capConfirm" class="primary">Continue</button></div>
+    <div id="capFeedback2"></div>
+    <details id="capPart"><summary>Select part of the text</summary>
+      <p class="muted">Tap a character, select a range, or use text you highlighted in the source.</p>
+      <div id="capTokens" class="selection" aria-label="Select characters from source text"></div>
+      <div class="actions"><button id="capRange" aria-pressed="false">Select range</button><button id="capUseHighlight">Use highlighted text</button><button id="capSelectAll">Select whole text</button></div>
+    </details>
+    <details id="capCorrection"><summary>Correct with pinyin</summary>
+      <label for="capPinyinCorrect">Pinyin for the character</label>
+      <p class="muted">Highlight a character to replace it, or put the cursor where you want to insert one.</p>
+      <input id="capPinyinCorrect" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. wu or wu3">
+      <div id="capPinyinChoices" class="actions" aria-label="Chinese character suggestions"></div>
+      <p id="capPinyinHelp" class="muted" aria-live="polite">Type pinyin, then choose a character.</p>
+    </details>
+    <details id="capOriginal" class="hidden"><summary>View original crop</summary><img id="capReviewCrop" class="crop-preview" alt="Original crop used for recognition"></details>
+  </div>
+  <div id="capSavePanel" class="card hidden">
+    <h2 tabindex="-1">Save vocabulary</h2>
+    <div id="capSaveForm">
+      <p id="capSaveSelected" class="capture-hanzi" lang="zh-Hans"></p>
+      <p id="capSaveMetadata" class="capture-metadata"></p>
+      <div id="capSaveEditor"></div>
+      <div class="capture-destination"><div><label for="capLesson">Add to lesson</label><select id="capLesson"><option value="">Dictionary only</option>${db.lessons.map(l=>`<option value="${captureEsc(l.id)}">${captureEsc(l.title)}</option>`).join('')}</select></div><button id="capNewLesson" type="button"${captureLessonId?' class="hidden"':''}>New lesson</button></div>
+      <p id="capLessonWarning" class="error" role="status"></p>
+      <div class="actions"><button id="capSave" class="primary" disabled>Save vocabulary</button></div>
+      <details id="capAdditional"><summary>Additional information</summary><div class="fields">
+        <div><label for="capMeaningFr">French meaning</label><input id="capMeaningFr"></div>
+        <div><label for="capSourcePinyin">Pinyin in this source</label><input id="capSourcePinyin"></div>
+        <div><label for="capTranslation">Source translation</label><input id="capTranslation"></div>
+        <div><label for="capSource">Source title / page</label><input id="capSource"></div>
+        <div><label for="capNote">Personal notes</label><input id="capNote"></div>
+      </div></details>
+    </div>
+    <div id="capFeedback3"></div>
+  </div>
+  <details id="capWordEditor"><summary>Edit details or change type</summary>
+    <label for="capKind">Save as</label><select id="capKind"><option value="character">Character</option><option value="expression">Expression</option><option value="sentence">More than one line</option></select>
+    <p id="capLookup" class="muted"></p><div class="fields">
+      <div><label for="capPinyin">Word pinyin (tone marks)</label><input id="capPinyin" aria-describedby="capToneHelp"><p id="capToneHelp" class="muted">Use tone marks, for example ji?yu?. In pinyin correction, 1 = ?, 2 = ?, 3 = ?, 4 = ?.</p></div>
+      <div><label for="capMeaning">Word meaning in English</label><input id="capMeaning"></div>
+    </div><button id="capEditEntry" type="button" class="hidden">Edit existing entry in My Words</button>
+  </details></section>`;
+  for(const [id,fn] of Object.entries({capBack:captureBack,capOpen:captureOpenCamera,capShutter:captureShutter,capChoose:()=>cap('capFile').click(),capManual:captureManual,capFull:()=>captureChangeCrop({x:0,y:0,w:1,h:1}),capRotate:captureRotate,capRetake:captureRetake,capRecognize:captureRecognize,capCancel:()=>{captureCancel();captureMessage('Recognition cancelled. Retry or enter text manually.');},capConfirm:captureConfirm,capRange:()=>{captureRange=!captureRange;captureLastIndex=null;cap('capRange').setAttribute('aria-pressed',String(captureRange));cap('capRange').textContent=captureRange?'Range on: tap first, then last':'Select range';},capUseHighlight:captureHighlight,capSelectAll:()=>captureSetSelection(0,captureSession.text.length),capSave:captureSave,capNewLesson:captureNewLesson,capRestore:captureRestore,capDiscard:captureDiscard})) cap(id).onclick=fn;
   captureShowDestination();
   cap('capFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await captureReadFile(file);};
-  cap('capText').oninput=()=>{captureStopLookup();captureSession.edit(cap('capText').value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();};
+  cap('capText').oninput=captureEditText;
   cap('capText').addEventListener('click',captureRememberCursor);
   cap('capText').addEventListener('keyup',captureRememberCursor);
   cap('capText').addEventListener('select',captureRememberCursor);
   cap('capPinyinCorrect').addEventListener('input',captureOfferPinyin);
   cap('capPinyinCorrect').addEventListener('focus',captureOfferPinyin);
-  cap('capExisting').onchange=()=>{captureFillEntry();captureQueueDraft();};
-  cap('capLesson').oninput=()=>{captureDestination=cap('capLesson').value;captureQueueDraft();};
-  for(const id of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capKind'])cap(id).oninput=()=>{captureQueueDraft();captureUpdateSave();};
+  cap('capExisting').onchange=()=>{captureStopLookup();captureFillEntry();captureStartLookup();captureQueueDraft();};
+  cap('capReference').onchange=captureChooseReference;
+  cap('capEditEntry').onclick=()=>openDictionaryEntry(cap('capExisting').value);
+  cap('capLesson').onchange=()=>{captureLessonId=null;captureDestination=cap('capLesson').value;captureShowDestination();captureQueueDraft();};
+  cap('capLesson').oninput=()=>{if(!cap('capLesson').disabled){captureDestination=cap('capLesson').value;captureShowDestination();captureQueueDraft();}};
+  for(const id of ['capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote','capKind'])cap(id).oninput=()=>{
+    if(id==='capKind'){captureStopLookup();captureStartLookup();}
+    captureQueueDraft();captureUpdateSave();
+  };
   cap('capOptimize').onchange=()=>captureChangeCrop({...captureCrop});
   cap('capLayout').onchange=()=>{captureCancel();captureSession.verified=false;captureUpdateVerified();};
   captureBindCrop();
   const debug=location.hostname==='localhost'||location.hostname==='127.0.0.1'||new URLSearchParams(location.search).get('captureDebug')==='1';
   cap('capDiagnostics').classList.toggle('hidden',!debug);
-  if(captureSession.text||capturePhoto){captureShowState();}
+  if(hasDraft){captureShowState();}
   else {const epoch=captureDraftEpoch;captureDraftStore('get').then(draft=>{if(captureMounted&&epoch===captureDraftEpoch&&draft){captureResume=draft;cap('capRecover').classList.remove('hidden');}}).catch(()=>captureMessage('Draft recovery is unavailable in this browser.',true));}
+  if(!hasDraft)captureShowStep(1);
 }
 function captureShowState(){
   if(!captureMounted)return;
   cap('capCropPanel').classList.toggle('hidden',!capturePhoto);
-  cap('capReview').classList.toggle('hidden',!captureSession.text&&!captureSession.raw&&captureOrigin!=='manual');
   cap('capText').value=captureSession.text;
   if(capturePhoto)captureDisplayPhoto();
+  else cap('capOriginal').classList.add('hidden');
   captureUpdateVerified();
-  if(captureSession.verified){
+  if(C.han(captureSession.text)){
     const {start,end}=captureSelection||{start:0,end:captureSession.text.length};
     captureSetSelection(start,end,false);
     const existing=cap('capExisting');
@@ -142,16 +217,18 @@ function captureShowState(){
   }
   for(const [name,value] of Object.entries(captureForm))if(cap(name)&&!cap(name).readOnly&&!['capLesson','capExisting'].includes(name))cap(name).value=value;
   captureShowDestination();
-  if(captureSession.verified)captureStartLookup();
+  captureShowStep(captureStep===3&&!captureSession.verified?2:captureStep);
+  if(captureSelection)captureStartLookup();
 }
 async function captureRestore(){
   const d=captureResume;if(!d)return;
   captureSession.clear();captureSession.text=String(d.text||'');captureSession.raw=String(d.raw||'');captureSession.verified=!!d.verified&&C.han(captureSession.text);
   capturePhoto=d.photo||null;captureCrop=d.crop||{x:0,y:0,w:1,h:1};captureForm=d.form||{};captureOrigin=d.origin||'manual';captureSelection=d.selection||null;
-  captureDestination=captureLessonId??d.lessonContextId??d.lessonId??captureForm.capLesson??'';
+  captureStep=d.step===1?1:d.step===2?2:captureSession.verified?3:captureSession.text?2:1;
+  captureDestination=captureLessonId??d.lessonContextId??d.lessonId??captureForm.capLesson??captureRememberedLesson();
   if(!captureLessonId&&d.lessonContextId)captureRender(d.lessonContextId);
   else captureShowState();
-  cap('capRecover').classList.add('hidden');captureMessage('Draft restored. Check the text and selected word before saving.');
+  cap('capRecover').classList.add('hidden');captureShowStep(captureStep,true);captureMessage('Draft restored. Check the text and selected word before saving.');
 }
 async function captureDiscard(){
   try{await captureDeleteDraft();captureResume=null;cap('capRecover').classList.add('hidden');captureMessage('Draft discarded.');}catch(e){captureMessage('Could not discard the saved draft.',true);}
@@ -170,20 +247,24 @@ function captureReset(){
   captureCorrectionCursor={start:0,end:0};captureDiagnostic={};
   for(const url of [capturePhotoURL,captureCropURL])if(url)URL.revokeObjectURL(url);
   capturePhotoURL='';captureCropURL='';
-  for(const id of ['capPhoto','capCropPreview']){cap(id).onload=null;cap(id).removeAttribute('src');}
-  for(const id of ['capCropPanel','capReview','capRecover','capSavePanel'])cap(id).classList.add('hidden');
+  for(const id of ['capPhoto','capCropPreview','capReviewCrop']){cap(id).onload=null;cap(id).removeAttribute('src');}
+  for(const id of ['capCropPanel','capRecover','capOriginal'])cap(id).classList.add('hidden');
+  for(const id of ['capPart','capCorrection','capAdditional','capWordEditor'])cap(id).open=false;
   for(const id of ['capText','capPinyinCorrect','capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote']){cap(id).value='';cap(id).readOnly=false;}
   for(const id of ['capPinyinChoices','capTokens','capSelected','capLookup'])cap(id).replaceChildren();
   cap('capExisting').innerHTML='<option value="">Select text first</option>';
+  cap('capSenses').classList.add('hidden');
   captureShowDestination();cap('capKind').value='character';
+  cap('capLayout').selectedIndex=0;
   cap('capRange').setAttribute('aria-pressed','false');cap('capRange').textContent='Select range';
   cap('capProgress').value=0;cap('capCameraStatus').textContent='';
-  captureClearSaved();captureMessage('');captureDebug();captureBusy(false);captureUpdateVerified();
+  captureClearSaved();captureMessage('');captureDebug();captureBusy(false);captureUpdateVerified();captureShowStep(1);
   // Invalidate queued draft writes synchronously; delete after any write already in flight.
   captureDeleteDraft().catch(()=>captureMessage('Could not clear the previous recovery draft.',true));
 }
 async function captureOpenCamera(){
-  captureStopCamera();captureReset();const epoch=captureCameraEpoch;
+  if(captureSession.busy)captureCancel();
+  captureStopCamera();const epoch=captureCameraEpoch;
   if(!navigator.mediaDevices?.getUserMedia){captureMessage('Camera is unavailable. Choose an image or enter text manually.',true);return;}
   cap('capCameraStatus').textContent='Opening camera…';
   try{
@@ -197,24 +278,32 @@ async function captureOpenCamera(){
 function captureCanvasBlob(canvas){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not create the image.')),'image/png'));}
 async function captureShutter(){
   const v=cap('capVideo');if(!v?.videoWidth||v.readyState<2){captureMessage('The camera is not ready yet. Try again.',true);return;}
-  captureReset();const token=captureSession.revision;
-  try{const canvas=document.createElement('canvas');canvas.width=v.videoWidth;canvas.height=v.videoHeight;canvas.getContext('2d').drawImage(v,0,0);const blob=await captureCanvasBlob(canvas);if(!captureMounted||token!==captureSession.revision)return;await captureAcceptPhoto(blob);captureStopCamera();}catch(e){captureMessage(e.message,true);}
+  const epoch=captureCameraEpoch;
+  try{
+    const canvas=document.createElement('canvas');canvas.width=v.videoWidth;canvas.height=v.videoHeight;
+    canvas.getContext('2d').drawImage(v,0,0);
+    const blob=await captureCanvasBlob(canvas);
+    if(!captureMounted||epoch!==captureCameraEpoch)return;
+    captureStopCamera();await captureAcceptPhoto(blob);
+  }catch(e){if(captureMounted&&epoch===captureCameraEpoch)captureMessage(e.message,true);}
 }
 async function captureReadFile(file){
   // ImageBitmap applies EXIF orientation once; storing the normalized PNG avoids double rotation.
-  captureReset();const token=captureSession.revision;
+  if(captureSession.busy)captureCancel();
+  captureStopCamera();const token=captureCameraEpoch;
   captureMessage('Opening image…');
   try{
     const bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
-    if(!captureMounted||token!==captureSession.revision){bitmap.close();return;}
+    if(!captureMounted||token!==captureCameraEpoch){bitmap.close();return;}
     if(bitmap.width*bitmap.height>36000000){bitmap.close();throw Error('This image is too large for mobile recognition. Choose a photo under 36 megapixels.');}
     const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
-    const blob=await captureCanvasBlob(canvas);if(!captureMounted||token!==captureSession.revision)return;
+    const blob=await captureCanvasBlob(canvas);if(!captureMounted||token!==captureCameraEpoch)return;
     await captureAcceptPhoto(blob);captureStopCamera();
-  }catch(e){captureMessage('Could not open that image. Try JPEG, PNG, or a screenshot. '+e.message,true);}
+  }catch(e){if(captureMounted&&token===captureCameraEpoch)captureMessage('Could not open that image. Try JPEG, PNG, or a screenshot. '+e.message,true);}
 }
 async function captureAcceptPhoto(blob){
-  captureCancel();captureSession.clear();captureDraftEpoch++;capturePhoto=blob;captureOrigin='photo';captureCrop={x:0,y:0,w:1,h:1};captureSelection=null;captureLastIndex=null;captureForm={};captureResume=null;
+  if(captureSession.text&&!confirm('Replace this text and its draft with a new image?'))return;
+  captureReset();capturePhoto=blob;
   cap('capRecover').classList.add('hidden');captureClearSaved();captureShowState();captureMessage('Photograph frozen. Select the text area, check the crop, then recognize.');captureQueueDraft();
 }
 function captureDisplayPhoto(){
@@ -240,7 +329,9 @@ async function capturePreviewCrop(){
       if(scale!==1){ocrCanvas=document.createElement('canvas');ocrCanvas.width=Math.max(1,Math.round(canvas.width*scale));ocrCanvas.height=Math.max(1,Math.round(canvas.height*scale));ocrCanvas.getContext('2d').drawImage(canvas,0,0,ocrCanvas.width,ocrCanvas.height);}
     }
     const blob=await captureCanvasBlob(ocrCanvas);if(!captureMounted||epoch!==capturePreviewEpoch)return;
-    if(captureCropURL)URL.revokeObjectURL(captureCropURL);captureCropURL=URL.createObjectURL(blob);captureCropBlob=blob;cap('capCropPreview').src=captureCropURL;cap('capRecognize').disabled=false;
+    if(captureCropURL)URL.revokeObjectURL(captureCropURL);captureCropURL=URL.createObjectURL(blob);captureCropBlob=blob;
+    cap('capCropPreview').src=cap('capReviewCrop').src=captureCropURL;
+    cap('capOriginal').classList.remove('hidden');cap('capRecognize').disabled=captureSession.busy;
     captureDiagnostic={...captureDiagnostic,source:{width:image.naturalWidth,height:image.naturalHeight},crop:p,ocrImage:{width:ocrCanvas.width,height:ocrCanvas.height,scale}};captureDebug();
   }catch(e){captureMessage(e.message,true);}
 }
@@ -255,12 +346,21 @@ async function captureRotate(){
   if(!capturePhoto)return;captureCancel();const token=++captureSession.revision;
   try{const bitmap=await createImageBitmap(capturePhoto);const canvas=document.createElement('canvas');canvas.width=bitmap.height;canvas.height=bitmap.width;const ctx=canvas.getContext('2d');ctx.translate(canvas.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(bitmap,0,0);bitmap.close();const blob=await captureCanvasBlob(canvas);if(!captureMounted||token!==captureSession.revision)return;capturePhoto=blob;captureChangeCrop({x:0,y:0,w:1,h:1});captureDisplayPhoto();}catch(e){captureMessage('Could not rotate the image.',true);}
 }
-function captureClearSaved(){if(cap('capSaved'))cap('capSaved').replaceChildren();}
+function captureClearSaved(){
+  cap('capSaved')?.replaceChildren();
+  cap('capSaveForm')?.classList.remove('hidden');
+}
 function captureRetake(){
   captureOpenCamera();
-  cap('capCameraStatus').scrollIntoView({block:'center',behavior:'smooth'});
 }
-function captureManual(){captureCancel();captureStopCamera();captureOrigin='manual';cap('capReview').classList.remove('hidden');cap('capText').focus();captureMessage('Enter Chinese text, then confirm it before saving.');captureQueueDraft();}
+function captureManual(){
+  if(captureSession.busy)captureCancel();
+  captureStopCamera();
+  if(!captureSession.text)captureOrigin='manual';
+  if(captureSession.text&&!captureSelection)captureSetSelection(0,captureSession.text.length);
+  captureShowStep(2,true);cap('capText').focus();
+  captureMessage('');captureQueueDraft();
+}
 function captureStopWorker(){
   captureWorkerEpoch++;
   const worker=captureWorkerPromise;captureWorkerPromise=null;
@@ -282,20 +382,24 @@ async function captureGetWorker(token){
 async function captureRecognize(){
   if(!captureCropBlob||captureSession.busy)return;
   if(captureSession.text&&!confirm('Recognize this crop again? This replaces the current corrected text.'))return;
-  captureSession.text='';captureSession.raw='';captureSelection=null;captureLastIndex=null;cap('capText').value='';captureUpdateVerified();captureClearSaved();
+  captureStopLookup();captureClearSaved();
   const token=captureSession.begin(),blob=captureCropBlob,started=performance.now();captureBusy(true);captureMessage('Loading Chinese recognition…');
   captureDiagnostic={...captureDiagnostic,captureRevision:token.revision,job:token.job,engine:'Tesseract.js 5.1.1',language:'chi_sim',layout:cap('capLayout').value};
   const timeout=setTimeout(()=>{if(captureSession.current(token)&&captureMounted){captureCancel();captureMessage('Recognition timed out. Try a smaller crop, a clearer photograph, or manual entry.',true);}},90000);
   try{
     const worker=await captureGetWorker(token);if(!captureSession.current(token))return;
     await worker.setParameters({tessedit_pageseg_mode:cap('capLayout').value,preserve_interword_spaces:'1'});
-    const result=await worker.recognize(blob);if(!captureMounted||!captureSession.apply(token,result.data))return;
+    const result=await worker.recognize(blob);if(!captureMounted||!captureSession.current(token))return;
     captureDiagnostic={...captureDiagnostic,elapsedMs:Math.round(performance.now()-started),confidence:result.data.confidence,raw:result.data.text,lines:result.data.lines?.map(l=>({text:l.text,confidence:l.confidence,bbox:l.bbox}))};captureDebug();
-    cap('capReview').classList.remove('hidden');cap('capText').value=captureSession.text;
-    if(!C.han(captureSession.text))captureMessage('No Chinese text recognized. Retry with a closer, clearer crop or enter the text manually.',true);
-    else captureMessage((result.data.confidence<65?'Low-confidence result. ':'')+'Check every character against the crop and correct mistakes. Nothing has been saved.');
+    if(!C.han(result.data.text||'')){
+      captureMessage('No Chinese text recognized. Retry with a closer crop or enter the text manually.',true);
+      return;
+    }
+    captureSession.apply(token,result.data);captureOrigin='photo';
+    cap('capText').value=captureSession.text;captureEditText();captureShowStep(2,true);
+    if(result.data.confidence<65)captureMessage('Low-confidence result. Compare the text with the original crop.',true);
     captureQueueDraft();
-  }catch(e){if(captureMounted&&captureSession.current(token)){captureSession.busy=false;captureSession.text='';cap('capText').value='';cap('capReview').classList.remove('hidden');captureMessage('Recognition failed. '+e.message+' Retry or enter text manually.',true);captureQueueDraft();}}
+  }catch(e){if(captureMounted&&captureSession.current(token)){captureMessage('Recognition failed. '+e.message+' Retry or enter text manually.',true);captureQueueDraft();}}
   finally{clearTimeout(timeout);if(captureSession.current(token)){captureSession.busy=false;captureBusy(false);}}
 }
 function captureDebug(){if(cap('capDebug'))cap('capDebug').textContent=JSON.stringify(captureDiagnostic,null,2);}
@@ -353,20 +457,56 @@ function captureInsertCorrection(ch){
   const field=cap('capText');if(!field)return;
   const old=field.value;let {start,end}=captureCorrectionCursor;
   start=Math.max(0,Math.min(start,old.length));end=Math.max(start,Math.min(end,old.length));
-  //   field.value=old.slice(0,start)+ch+old.slice(end);
+  field.value=old.slice(0,start)+ch+old.slice(end);
   const next=start+ch.length;field.focus();field.setSelectionRange(next,next);
   captureCorrectionCursor={start:next,end:next};
-  captureSession.edit(field.value);captureSelection=null;captureLastIndex=null;captureUpdateVerified();captureQueueDraft();
+  captureEditText();
   cap('capPinyinCorrect').value='';captureOfferPinyin();
 }
 
+function captureEditText(event){
+  captureStopLookup();captureClearSaved();
+  captureSession.edit(cap('capText').value);
+  captureSelection=null;captureLastIndex=null;
+  captureUpdateVerified();
+  if(C.han(captureSession.text)){
+    captureSetSelection(0,captureSession.text.length,!event);
+    if(event)captureLookupTimer=setTimeout(()=>{captureLookupTimer=null;captureStartLookup();},250);
+  }
+  else{
+    cap('capExisting').replaceChildren();
+    cap('capSenses').classList.add('hidden');
+    cap('capLookup').textContent='';
+    captureFillEntry();
+  }
+  captureQueueDraft();
+}
 function captureConfirm(){
-  try{captureSession.edit(cap('capText').value.normalize('NFC').trim());captureSession.confirm();cap('capText').value=captureSession.text;captureLastIndex=null;captureUpdateVerified();captureSetSelection(0,captureSession.text.length);captureMessage('Text confirmed. The whole text is selected for saving.');}catch(e){captureMessage(e.message,true);}
+  try{
+    const raw=cap('capText').value,text=C.normalize(raw);
+    if(raw!==captureSession.text)captureEditText();
+    if(!C.han(text))throw Error('Enter Chinese text before continuing.');
+    if(!captureSelection||!C.han(captureSelection.text))throw Error('Select the Chinese text you want to save.');
+    if(!cap('capSenses').classList.contains('hidden')&&!cap('capExisting').value){
+      cap('capExisting').focus();throw Error('Choose the reading and meaning you want to save.');
+    }
+    const {start,end}=captureSelection,leading=raw.normalize('NFC').length-raw.normalize('NFC').trimStart().length;
+    const offset=index=>Math.max(0,Math.min(text.length,raw.slice(0,index).normalize('NFC').length-leading));
+    captureSelection={start:offset(start),end:offset(end),text:text.slice(offset(start),offset(end))};
+    captureSession.edit(text);captureSession.confirm();cap('capText').value=text;
+    captureUpdateVerified();captureMessage('');
+    const hosted=Boolean(dictionaryAccountRelease&&dictionaryAuth?.account());
+    if(captureLookupTimer||hosted&&!captureLookup?.hosted)captureStartLookup(hosted);
+    captureShowStep(3,true);
+    captureUpdateSave();captureQueueDraft();
+  }catch(e){captureMessage(e.message,true);}
 }
 function captureUpdateVerified(){
-  if(!captureMounted)return;const yes=captureSession.verified;
-  cap('capSavePanel').classList.toggle('hidden',!yes);cap('capVerified').textContent=yes?'Confirmed. Editing the text requires confirmation again.':'Not confirmed — saving is disabled.';
-  if(yes)captureRenderTokens();captureUpdateSave();
+  if(!captureMounted)return;
+  cap('capManual').textContent=captureSession.text?'Review current text':'Enter text manually';
+  cap('capTextSize').textContent=cap('capText').value+' ';
+  cap('capSelectionControls').classList.toggle('hidden',!C.han(captureSession.text));
+  captureRenderTokens();captureMarkSelection();captureUpdateSave();
 }
 function captureRenderTokens(){
   const root=cap('capTokens');root.replaceChildren();let offset=0;
@@ -381,91 +521,174 @@ function captureRenderTokens(){
   }
 
 }
-function captureHighlight(){const field=cap('capText');captureSetSelection(field.selectionStart,field.selectionEnd);}
+function captureHighlight(){
+  const {selectionStart,selectionEnd}=cap('capText');
+  const {start,end}=selectionStart!==selectionEnd?{start:selectionStart,end:selectionEnd}:captureCorrectionCursor;
+  captureSetSelection(start,end);
+}
 function captureSetSelection(start,end,lookup=true){
-  if(!captureSession.verified||start===end){captureMessage('Highlight or tap the Chinese text to save.',true);return;}
+  const text=captureSession.text.slice(start,end);
+  if(!C.han(text)){captureMessage('Highlight or tap the Chinese text to save.',true);return;}
   captureStopLookup();
-  const text=captureSession.text.slice(start,end);captureSelection={start,end,text};
-  for(const b of cap('capTokens').querySelectorAll('button')){const selected=Number(b.dataset.start)>=start&&Number(b.dataset.end)<=end;b.classList.toggle('on',selected);b.setAttribute('aria-pressed',String(selected));}
-  cap('capSelected').textContent='Selected: '+text;cap('capKind').value=[...text].length===1?'character':/[。！？\n]/u.test(text)?'sentence':'expression';
+  captureSelection={start,end,text};
+  captureMarkSelection();
+  const normalized=C.normalize(text);
+  cap('capKind').value=[...normalized].length===1?'character':/^[\p{Script=Han}]{2,16}$/u.test(normalized)?'expression':'sentence';
   const candidates=C.findEntries(db,text);
-  cap('capExisting').innerHTML=candidates.length?candidates.map(e=>`<option value="${captureEsc(e.id)}">${captureEsc(e.simplified+' · '+(e.pinyin||'reading missing')+' · '+(e.meaning||'meaning missing'))}</option>`).join(''):'<option value="">New dictionary entry</option>';
-  cap('capLookup').textContent=candidates.length?'Existing entry will be reused. Fill in any missing pinyin or meaning below; existing details and review history are preserved.':'New entry: enter the reading and meaning if known. They can be left blank for later review.';
+  cap('capExisting').replaceChildren(...candidates.map(e=>new Option(e.simplified+' · '+(e.pinyin||'reading missing')+' · '+(e.meaning||'meaning missing'),e.id)));
+  if(candidates.length!==1){
+    cap('capExisting').prepend(new Option(candidates.length?'Choose a reading and meaning':'New dictionary entry',''));
+    cap('capExisting').value='';
+  }
+  cap('capSenses').classList.toggle('hidden',candidates.length<2);
+  cap('capLookup').textContent=candidates.length?'Existing entries keep their saved details and review history.':'New entry: enter the reading and meaning if known, or save for later review.';
   captureFillEntry();captureUpdateSave();captureQueueDraft();
   if(lookup)captureStartLookup();
 }
-function captureFillEntry(){const e=db.entries.find(e=>e.id===cap('capExisting').value);for(const [id,key] of [['capPinyin','pinyin'],['capMeaning','meaning'],['capMeaningFr','meaning_fr']]){cap(id).value=e?.[key]||'';cap(id).readOnly=!!C.normalize(e?.[key]);}captureUpdateSave();}
+function captureMarkSelection(){
+  for(const button of cap('capTokens').querySelectorAll('button')){
+    const selected=Boolean(captureSelection&&Number(button.dataset.start)>=captureSelection.start&&Number(button.dataset.end)<=captureSelection.end);
+    button.classList.toggle('on',selected);button.setAttribute('aria-pressed',String(selected));
+  }
+}
+function captureFillEntry(){
+  const entry=db.entries.find(item=>item.id===cap('capExisting').value);
+  for(const [id,key] of [['capPinyin','pinyin'],['capMeaning','meaning'],['capMeaningFr','meaning_fr']]){
+    cap(id).value=entry?.[key]||'';cap(id).readOnly=Boolean(C.normalize(entry?.[key]));
+  }
+  cap('capEditEntry').classList.toggle('hidden',!entry);
+  captureUpdateSave();
+}
 function captureStopLookup(){
+  clearTimeout(captureLookupTimer);captureLookupTimer=null;
   captureLookup?.controller.abort();
   captureLookup=null;
+  captureReferences=[];
+  cap('capReferenceChoices')?.classList.add('hidden');
 }
-function captureReferenceWord(query,signal){
-  if(typeof Worker==='undefined'||signal.aborted)return Promise.resolve(null);
+function captureReferenceWords(query,signal){
+  if(typeof Worker==='undefined'||signal.aborted)return Promise.resolve({words:[]});
   return new Promise(resolve=>{
     let worker;
-    try{worker=new Worker('./lesson-dictionary-worker.js?v=1');}catch{resolve(null);return;}
-    function finish(word){
-      clearTimeout(timeout);signal.removeEventListener('abort',cancel);worker.terminate();resolve(word);
+    try{worker=new Worker('./lesson-dictionary-worker.js?v=1');}catch{resolve({words:[]});return;}
+    function finish(result){
+      clearTimeout(timeout);signal.removeEventListener('abort',cancel);worker.terminate();resolve(result);
     }
-    const cancel=()=>finish(null);
+    const cancel=()=>finish({words:[]});
     const timeout=setTimeout(cancel,12000);
     signal.addEventListener('abort',cancel,{once:true});
     worker.onerror=cancel;
     worker.onmessage=({data})=>{
-      const exact=data.words?.filter(word=>word.simplified===query||word.traditional===query);
-      const word=!data.more&&exact?.length===1?exact[0]:null;
-      if(!word){finish(null);return;}
-      const glosses=word.meaning.split('; ').filter(gloss=>!C.han(gloss)&&/\p{L}/u.test(gloss));
-      while(glosses.join('; ').length>240)glosses.pop();
-      const meaning=glosses.join('; ');
-      finish({pinyin:AdminCore.displayPinyin(word.pinyin),meaning,reference:true});
+      const exact=(data.words||[]).filter(word=>word.simplified===query||word.traditional===query);
+      const words=exact.map(word=>{
+        const glosses=word.meaning.split('; ').filter(gloss=>!C.han(gloss)&&/\p{L}/u.test(gloss));
+        while(glosses.join('; ').length>240)glosses.pop();
+        return {pinyin:AdminCore.displayPinyin(word.pinyin),meaning:glosses.join('; '),reference:true};
+      });
+      finish({words,ambiguous:Boolean(data.more)||exact.length>1});
     };
     try{worker.postMessage({query,request:1});}catch{cancel();}
   });
 }
-async function captureFindMetadata(text,signal){
-  if(dictionaryAccountRelease&&dictionaryAuth?.account()){
+async function captureFindMetadata(text,signal,hosted){
+  let ambiguous=false;
+  if(hosted&&dictionaryAccountRelease&&dictionaryAuth?.account()){
     try{
       const response=await dictionaryAuth.send({method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({mode:'capture-lookup',hanzi:text}),signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])},()=>!signal.aborted);
       if(response.ok){
         const result=await response.json();
-        if(result.ambiguous)return null;
+        ambiguous=Boolean(result.ambiguous);
         const word=result.word;
-        if(word&&(word.hanzi===text||word.traditional_hanzi===text))return {pinyin:word.pinyin,meaning:word.meaning_en,id:word.id};
+        if(!ambiguous&&word&&(word.hanzi===text||word.traditional_hanzi===text))return {words:[{pinyin:word.pinyin,meaning:word.meaning_en,id:word.id}]};
       }
     }catch{}
   }
-  if(signal.aborted)return null;
-  const published=C.findEntries({entries:[...sharedWords.values()]},text);
-  if(published.length>1)return null;
-  if(published[0]?.pinyin&&published[0]?.meaning)return published[0];
-  return captureReferenceWord(text,signal);
+  if(signal.aborted)return {words:[]};
+  const published=C.findEntries({entries:[...sharedWords.values()]},text).filter(word=>word.pinyin&&word.meaning);
+  if(published.length)return {words:published,ambiguous:ambiguous||published.length>1};
+  const reference=await captureReferenceWords(text,signal);
+  return {...reference,ambiguous:ambiguous||reference.ambiguous};
 }
-function captureStartLookup(){
+function captureStartLookup(hosted=captureSession.verified){
   const text=C.normalize(captureSelection?.text),existingId=cap('capExisting').value;
   const pinyin=cap('capPinyin'),meaning=cap('capMeaning');
-  if(cap('capKind').value==='sentence'||!/^\p{Script=Han}{1,16}$/u.test(text)||pinyin.value&&meaning.value||
-    cap('capExisting').options.length>1)return;
-  const controller=new AbortController();
-  const lookup={controller,word:null};
-  captureLookup=lookup;
-  lookup.done=captureFindMetadata(text,controller.signal).catch(()=>null).then(word=>{
-    if(!word||captureLookup!==lookup||!captureMounted||!captureSession.verified||cap('capExisting').value!==existingId||cap('capKind').value==='sentence')return;
-    const compatible=(!pinyin.value||AdminCore.pinyinKey(pinyin.value)===AdminCore.pinyinKey(word.pinyin))&&
-      (!meaning.value||C.normalize(meaning.value).toLowerCase()===C.normalize(word.meaning).toLowerCase());
-    if(!compatible)return;
-    pinyin.value ||= word.pinyin;
-    meaning.value ||= word.meaning;
-    if(word.reference){
-      const credit=cap('addWordAttribution');
-      if(credit)cap('capLookup').append(' ',...Array.from(credit.childNodes,node=>node.cloneNode(true)));
+  if(cap('capKind').value==='sentence'||!/^\p{Script=Han}{1,16}$/u.test(text)||
+    (pinyin.value&&meaning.value&&(existingId||!hosted))||
+    (!cap('capSenses').classList.contains('hidden')&&!existingId))return;
+  if(hosted&&!captureLookup?.hosted){
+    for(const [id,value] of Object.entries(captureLookup?.autofilled||{})){
+      if(cap(id).value===value)cap(id).value='';
     }
-    lookup.word=word;
-    captureQueueDraft();
+  }
+  captureStopLookup();
+  const controller=new AbortController();
+  const lookup={controller,word:null,pending:true,hosted,autofilled:{}};
+  captureLookup=lookup;
+  lookup.done=captureFindMetadata(text,controller.signal,hosted).catch(()=>({words:[]})).then(({words,ambiguous})=>{
+    if(captureLookup!==lookup||!captureMounted||!cap('capExisting')||cap('capExisting').value!==existingId)return;
+    lookup.pending=false;
+    if(ambiguous){
+      captureReferences=words;
+      cap('capReference').replaceChildren(new Option('Choose a dictionary match',''),...words.map((word,index)=>new Option(word.pinyin+' · '+word.meaning,String(index))));
+      cap('capReferenceChoices').classList.toggle('hidden',!words.length);
+      cap('capLookup').textContent=words.length?'Multiple matches found. Choose a reading and meaning or enter your own.':'The shared dictionary has multiple matches. Enter the reading and meaning if known.';
+    }else if(words.length){
+      const word=words[0];
+      const compatible=(!pinyin.value||AdminCore.pinyinKey(pinyin.value)===AdminCore.pinyinKey(word.pinyin))&&
+        (!meaning.value||C.normalize(meaning.value).toLowerCase()===C.normalize(word.meaning).toLowerCase());
+      if(compatible)captureUseMetadata(word);
+    }
+    captureUpdateSave();
+    if(captureStep===3)captureShowMissingDetails();
   });
+  captureUpdateSave();
 }
-function captureUpdateSave(){if(cap('capSave'))cap('capSave').disabled=captureSaving||captureSession.busy||!captureSession.verified||!captureSelection||!C.han(captureSelection.text);}
+function captureUseMetadata(word,chosen=false){
+  const pinyin=cap('capPinyin'),meaning=cap('capMeaning');
+  if(!chosen){
+    if(!pinyin.value)captureLookup.autofilled.capPinyin=word.pinyin;
+    if(!meaning.value)captureLookup.autofilled.capMeaning=word.meaning;
+  }else captureLookup.autofilled={};
+  pinyin.value ||= word.pinyin;
+  meaning.value ||= word.meaning;
+  if(word.reference){
+    const credit=cap('addWordAttribution');
+    cap('capLookup').textContent='Reference dictionary match.';
+    if(credit)cap('capLookup').append(' ',...Array.from(credit.childNodes,node=>node.cloneNode(true)));
+  }
+  captureLookup.word=word;
+  captureQueueDraft();
+}
+function captureChooseReference(){
+  const value=cap('capReference').value;
+  if(value==='')return;
+  for(const id of ['capPinyin','capMeaning'])if(!cap(id).readOnly)cap(id).value='';
+  captureUseMetadata(captureReferences[Number(value)],true);
+  captureUpdateSave();
+}
+function captureShowMissingDetails(){
+  if(!captureLookup?.pending&&cap('capKind').value!=='sentence'&&
+    (!C.normalize(cap('capPinyin').value)||!C.normalize(cap('capMeaning').value)))cap('capWordEditor').open=true;
+}
+function captureUpdateSave(){
+  const save=cap('capSave');
+  if(!save)return;
+  const text=captureSelection?.text||'';
+  cap('capSelected').textContent=text?'Selected: '+text:'';
+  cap('capSaveSelected').textContent=text;
+  const pinyin=C.normalize(cap('capPinyin').value),meaning=C.normalize(cap('capMeaning').value);
+  const awaiting=captureLookup?.pending&&(!pinyin||!meaning);
+  const choices=cap('capReferenceChoices');
+  const metadata=cap(captureStep===3?'capSaveMetadata':'capReviewMetadata');
+  if(metadata.previousElementSibling!==choices)metadata.before(choices);
+  const details=awaiting?'Looking up dictionary details…':cap('capKind').value==='sentence'?
+    [pinyin,meaning].filter(Boolean).join(' · '):[pinyin||'Pinyin missing',meaning||'English meaning missing'].join(' · ');
+  for(const id of ['capReviewMetadata','capSaveMetadata'])cap(id).textContent=text?details:'';
+  save.textContent=cap('capLesson').value?'Save to lesson':'Save vocabulary';
+  save.disabled=captureSaving||captureSession.busy||!captureSession.verified||!C.han(text)||!!cap('capLessonWarning').textContent;
+  cap('capBack').disabled=captureSaving;
+}
 async function captureNewLesson(){
   const title=prompt('Name the lesson, for example Le Petit Prince 1');if(!C.normalize(title))return;
   try{const next=JSON.parse(JSON.stringify(db)),id=captureId();next.lessons.unshift({id,title:C.normalize(title),kind:'book',source:C.normalize(title),items:[]});captureCommit(next);const o=document.createElement('option');o.value=id;o.textContent=C.normalize(title);cap('capLesson').prepend(o);captureDestination=id;captureShowDestination();captureQueueDraft();captureMessage('Lesson created. Save the selected text into this lesson.');}catch(e){captureMessage('Lesson was not saved: '+e.message,true);}
@@ -486,10 +709,14 @@ async function captureSave(){
   if(captureSaving||!captureSession.verified||!captureSelection)return;captureSaving=true;captureUpdateSave();
   try{
     const selection=captureSelection;
-    if(captureLookup&&cap('capKind').value!=='sentence'&&(!cap('capPinyin').value||!cap('capMeaning').value)){
+    if(captureLookup?.pending){
       captureMessage('Checking the dictionary before saving…');
       await captureLookup.done;
       if(!captureMounted||!captureSession.verified||captureSelection!==selection)return;
+    }
+    if(captureReferences.length&&!cap('capReference').value&&!C.normalize(cap('capPinyin').value)&&!C.normalize(cap('capMeaning').value)){
+      cap('capReference').focus();
+      throw Error('Choose a dictionary match or enter the reading and meaning');
     }
     captureCollect();
     const lessonId=captureDestination;
@@ -500,19 +727,30 @@ async function captureSave(){
       result.target.centralDictionaryId=metadata.id;
     captureCommitVocabulary(result,!result.existed&&!DictionarySubmission.canonicalId(result.target),cap('capKind').value==='sentence');
     const lesson=db.lessons.find(l=>l.id===lessonId),target=result.target;
+    if(lesson)try{localStorage.setItem(captureLessonPreference,lesson.id);}catch{/* The vocabulary save already succeeded. */}
     const status=dictionaryStates()(target);
     const clarification=status==='clarification'&&cap('capKind').value!=='sentence'&&(!target.pinyin||!target.meaning)?' Add pinyin and an English meaning in My Words to make it eligible for dictionary review.':'';
     captureMessage((result.existed?'Updated existing entry. ':'Saved new entry. ')+target.simplified+' · '+(target.pinyin||'pinyin missing')+' · '+(target.meaning||'English meaning missing')+' — '+(lesson?'saved to lesson: '+lesson.title:'saved to Dictionary only (no lesson selected)')+'. Saved on this device. '+dictionaryLabels[status]+'.'+clarification);
     const button=document.createElement('button');button.textContent='Open saved entry';button.onclick=()=>openDictionaryEntry(target.id);
     const review=document.createElement('button');review.textContent='Open My Words';review.onclick=()=>{study=null;dictionaryFilter=dictionaryStates()(entry(target.id)||target);select('library');};cap('capSaved').replaceChildren(button,review);
-    if(captureLessonId){
-      const back=document.createElement('button');
-      back.textContent='Back to lesson';
-      back.onclick=captureBackToLesson;
-      cap('capSaved').append(back);
+    if(lesson){
+      const view=document.createElement('button');
+      view.id='capBackToLesson';view.textContent='View lesson';view.onclick=()=>captureBackToLesson(lesson.id);
+      cap('capSaved').append(view);
+    }
+    const another=document.createElement('button');another.className='primary';another.textContent='Capture another word';
+    another.onclick=()=>{captureReset();captureShowStep(1,true);};
+    cap('capSaved').append(another);
+    if(captureStep===3){
+      cap('capSaveForm').classList.add('hidden');
+      cap('capSavePanel').querySelector('h2').focus({preventScroll:true});
     }
     await capturePersistDraft().catch(()=>{});
-  }catch(e){captureMessage('Not saved: '+e.message+'. Your corrected text is still here.',true);}
+  }catch(e){
+    captureShowDestination();
+    captureMessage('Not saved: '+e.message.replace(/\.$/,'')+'. Your corrected text is still here.',true);
+    captureQueueDraft();
+  }
   finally{captureSaving=false;captureUpdateSave();}
 }
 function captureExport(){

@@ -1706,6 +1706,156 @@ test('Add Word uses the full dictionary to fill missing Hanzi, pinyin and meanin
  }finally{a.dom.window.close()}
 });
 
+test('each new Capture defaults to paragraph OCR and keeps the advanced single-line option',async()=>{
+ const a=app();
+ try{
+  const layout=a.$('capLayout');
+  const advanced=layout.closest('details');
+  assert.equal(advanced.querySelector('summary').textContent,'Advanced recognition options');
+  assert.equal(advanced.open,false);
+  assert.equal(layout.value,'6');
+  assert.equal(layout.selectedOptions[0].textContent,'Paragraph / multiple lines');
+  advanced.open=true;
+  layout.value='7';
+  assert.equal(layout.selectedOptions[0].textContent,'Single line');
+  const modes=[];
+  a.w.photo=new a.w.Blob(['photo']);
+  a.w.Tesseract={createWorker:async()=>({
+   setParameters:async options=>modes.push(options.tessedit_pageseg_mode),
+   recognize:async()=>({data:{text:'公司',confidence:95}}),terminate:async()=>{}
+  })};
+  a.run('captureCropBlob=photo');
+  await a.run('captureRecognize()');
+  await a.run('captureAcceptPhoto(photo)');
+  assert.equal(layout.value,'6');
+  a.run('captureCropBlob=photo');
+  await a.run('captureRecognize()');
+  assert.deepEqual(modes,['7','6']);
+  layout.value='7';
+  a.run('captureReset()');
+  assert.equal(layout.value,'6');
+ }finally{await a.run('captureDraftWrites');a.dom.window.close();}
+});
+
+test('Capture reviews 公司, saves it once to hsk1, and remembers the successful lesson',async()=>{
+ const state=learnerFixture();
+ state.lessons.push({id:'hsk1',title:'hsk1',kind:'book',items:[]});
+ const a=app(state);
+ try{
+  a.w.Worker=class {
+   postMessage({query}){
+    queueMicrotask(()=>this.onmessage({data:{words:query==='公司'?
+     [{simplified:'公司',pinyin:'gong1 si1',meaning:'company'}]:[]}}));
+   }
+   terminate(){}
+  };
+  const photo=new a.w.Blob(['company photo']);
+  a.w.photo=photo;await a.run('captureAcceptPhoto(photo)');
+  a.run('captureCropBlob=photo');
+  a.w.Tesseract={createWorker:async()=>({
+   setParameters:async()=>{},recognize:async blob=>{
+    assert.equal(blob,photo);return {data:{text:'公司',confidence:96}};
+   },terminate:async()=>{}
+  })};
+  assert.equal(a.$('capStep').textContent,'Step 1 of 3');
+  await a.run('captureRecognize()');
+  await a.run('captureLookup?.done');
+  assert.equal(a.$('capStep').textContent,'Step 2 of 3');
+  assert.equal(a.$('capSelected').textContent,'Selected: 公司');
+  assert.match(a.$('capReviewMetadata').textContent,/gōngsī · company/);
+  a.$('capConfirm').click();
+  assert.equal(a.$('capStep').textContent,'Step 3 of 3');
+  assert.equal(a.$('capWordEditor').open,false);
+  a.$('capLesson').value='hsk1';
+  a.$('capLesson').dispatchEvent(new a.w.Event('input'));
+  assert.equal(a.$('capSave').textContent,'Save to lesson');
+  await Promise.all([a.run('captureSave()'),a.run('captureSave()')]);
+  const first=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  const word=first.entries.find(entry=>entry.simplified==='公司');
+  assert.equal(word.pinyin,'gōngsī');
+  assert.equal(word.meaning,'company');
+  assert.equal(word.srsEligible,false);
+  assert.deepEqual(first.lessons[1].items,[word.id]);
+  assert.match(a.$('capStatus').textContent,/saved to lesson: hsk1.*Waiting to sync/);
+  [...a.$('capSaved').children].find(button=>button.textContent==='Capture another word').click();
+  assert.equal(a.$('capStep').textContent,'Step 1 of 3');
+  assert.equal(a.$('capText').value,'');
+  manual(a,'公司');await a.run('captureSave()');
+  const second=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.equal(second.entries.filter(entry=>entry.simplified==='公司').length,1);
+  assert.deepEqual(second.lessons[1].items,[word.id]);
+  assert.deepEqual(second.reviews,state.reviews);
+  a.run('captureReset(); select("library"); select("capture")');
+  assert.equal(a.$('capLesson').value,'hsk1');
+  a.run('select("capture","personal","private")');
+  assert.equal(a.$('capLesson').value,'private');
+  assert.equal(a.$('capLesson').disabled,true);
+ }finally{await a.run('captureDraftWrites');a.dom.window.close();}
+});
+
+test('Capture Back retains optional fields and pinyin correction reconfirms the complete source and subset',async()=>{
+ const a=app(learnerFixture());
+ try{
+  manual(a,'他去上班。\n她也去。');
+  a.$('capTranslation').value='He goes to work.';
+  a.$('capNote').value='Personal context';
+  a.$('capSource').value='Book p. 3';
+  a.$('capBack').click();
+  assert.equal(a.$('capStep').textContent,'Step 2 of 3');
+  const source=a.$('capText');
+  source.setSelectionRange(0,1);
+  source.dispatchEvent(new a.w.Event('select'));
+  a.$('capCorrection').open=true;
+  a.$('capPinyinCorrect').value='ta';
+  a.$('capPinyinCorrect').dispatchEvent(new a.w.Event('input'));
+  [...a.$('capPinyinChoices').children].find(button=>button.textContent==='她').click();
+  assert.equal(source.value,'她去上班。\n她也去。');
+  assert.equal(a.$('capSave').disabled,true);
+  a.$('capPart').open=true;
+  source.setSelectionRange(2,4);
+  a.$('capUseHighlight').click();
+  assert.equal(a.$('capSelected').textContent,'Selected: 上班');
+  a.$('capConfirm').click();
+  assert.equal(a.$('capSaveSelected').textContent,'上班');
+  assert.equal(a.$('capAdditional').open,false);
+  a.$('capPinyin').value='shàngbān';a.$('capMeaning').value='go to work';
+  await a.run('captureSave()');
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.ok(saved.entries.some(entry=>entry.simplified==='上班'&&entry.pinyin==='shàngbān'));
+  assert.ok(saved.examples.some(example=>example.surface==='她去上班。\n她也去。'&&
+   example.selectedText==='上班'&&example.note==='Personal context'&&
+   example.meaning==='He goes to work.'&&example.source==='Book p. 3'));
+ }finally{await a.run('captureDraftWrites');a.dom.window.close();}
+});
+
+test('Capture asks for an ambiguous sense and retries an unavailable lesson without a partial save',async()=>{
+ const state=learnerFixture();
+ state.entries.push({id:'go',simplified:'行',pinyin:'xíng',meaning:'to go'},
+  {id:'row',simplified:'行',pinyin:'háng',meaning:'row'});
+ const a=app(state);
+ try{
+  a.w.localStorage.setItem('myCelloCaptureLastLesson','removed');
+  a.run('captureRender()');manual(a,'行');
+  assert.equal(a.$('capStep').textContent,'Step 2 of 3');
+  assert.match(a.$('capStatus').textContent,/Choose the reading/);
+  a.$('capExisting').value='row';a.$('capExisting').dispatchEvent(new a.w.Event('change'));
+  a.$('capConfirm').click();
+  assert.equal(a.$('capLesson').value,'removed');
+  assert.match(a.$('capLessonWarning').textContent,/unavailable/);
+  assert.equal(a.$('capSave').disabled,true);
+  await a.run('captureSave()');
+  assert.match(a.$('capStatus').textContent,/Not saved.*lesson no longer exists/);
+  assert.deepEqual(JSON.parse(a.w.localStorage.getItem('mandarinAppV2')),state);
+  a.w.prompt=()=> 'New lesson';
+  a.$('capNewLesson').click();
+  await a.run('captureSave()');
+  const saved=JSON.parse(a.w.localStorage.getItem('mandarinAppV2'));
+  assert.equal(saved.entries.filter(entry=>entry.simplified==='行').length,2);
+  assert.deepEqual(saved.lessons.find(lesson=>lesson.title==='New lesson').items,['row']);
+  assert.equal(saved.entries.find(entry=>entry.id==='row').meaning,'row');
+ }finally{await a.run('captureDraftWrites');a.dom.window.close();}
+});
+
 test('lesson Capture keeps its destination through camera reset and reopening a saved draft',async()=>{
  const state={entries:[],lessons:[{id:'personal',title:'My lesson',kind:'book',items:[]},{id:'other',title:'Other lesson',kind:'book',items:[]}],examples:[],palace:{},reviews:{}};
  const a=app(state,false);
@@ -1734,7 +1884,21 @@ test('camera permission resolving after leaving stops every track',async()=>{con
 test('diagnostics and displayed crop are the same blob submitted to OCR; raw lines preserved',async()=>{const a=app();let received;const blob=new a.w.Blob(['real-crop'],{type:'image/png'});a.w.testCrop=blob;a.run('captureCropBlob=testCrop');a.w.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async b=>{received=b;return {data:{text:'她今天非常。\n人人都好。',confidence:90,lines:[]}};},terminate:async()=>{}})};
  await a.run('captureRecognize()');assert.equal(received,blob);assert.equal(a.$('capText').value,'她今天非常。\n人人都好。');assert.equal(a.$('capSave').disabled,true);assert.match(a.run('captureDiagnostic.raw'),/人人/);a.dom.window.close();});
 test('late OCR after cancel cannot replace manually corrected text',async()=>{const a=app();let finish;a.w.testCrop=new a.w.Blob(['crop']);a.run('captureCropBlob=testCrop');a.w.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:()=>new Promise(r=>finish=r),terminate:async()=>{}})};const promise=a.run('captureRecognize()');await tick();a.$('capCancel').click();manual(a,'她今天很好');finish({data:{text:'错误',confidence:90}});await promise;assert.equal(a.$('capText').value,'她今天很好');a.dom.window.close();});
-test('OCR engine error clears prior output and never falls back to sample characters',async()=>{const a=app();manual(a,'她今天非常');a.w.testCrop=new a.w.Blob(['crop']);a.run('captureCropBlob=testCrop');a.w.Tesseract={createWorker:async()=>{throw Error('model download unavailable');}};await a.run('captureRecognize()');assert.equal(a.$('capText').value,'');assert.match(a.$('capStatus').textContent,/Recognition failed/);assert.equal(a.$('capSave').disabled,true);a.dom.window.close();});
+test('OCR engine failure preserves corrected input and requires review before saving',async()=>{
+ const a=app();
+ try{
+  manual(a,'她今天非常');
+  a.$('capBack').click();a.$('capBack').click();
+  a.w.testCrop=new a.w.Blob(['crop']);a.run('captureCropBlob=testCrop');
+  a.w.Tesseract={createWorker:async()=>{throw Error('model download unavailable');}};
+  await a.run('captureRecognize()');
+  assert.equal(a.$('capText').value,'她今天非常');
+  assert.match(a.$('capStatus').textContent,/Recognition failed/);
+  assert.equal(a.$('capSave').disabled,true);
+  a.$('capManual').click();a.$('capConfirm').click();
+  assert.equal(a.$('capSave').disabled,false);
+ }finally{await a.run('capturePersistDraft()');a.dom.window.close();}
+});
 test('Capture keeps the selected lesson across photo reset and restore and queues 司机 with reference metadata', async () => {
  const state=learnerFixture();
  const a=app(state);
@@ -1860,7 +2024,7 @@ for (const interruption of ['', 'visibilitychange', 'pagehide']) {
    assert.equal(afterReuse.database.entries.filter(word => word.simplified === '司机').length, 1);
    assert.equal(afterReuse.database.dictionarySubmissions.filter(job => job.localId === saved.id).length, 1);
    assert.match(a.$('capStatus').textContent, /Updated existing entry.*司机/);
-   a.$('capSaved').querySelector('button:last-child').click();
+   [...a.$('capSaved').querySelectorAll('button')].find(button=>button.textContent==='Open My Words').click();
    assert.match(a.$('app').textContent, /司机/);
    assert.equal(requests.some(url => url.includes('vocabulary-intake')), false);
   } finally {
@@ -1874,16 +2038,23 @@ test('restoring a draft retains manual pinyin, translation and selected expressi
 test('captured source text is rendered as text, never as injected HTML',async()=>{const a=app();manual(a,'她<script>alert(1)</script>');a.run('captureSetSelection(0,captureSession.text.length)');a.$('capKind').value='sentence';a.$('capSave').click();await tick();a.run("select('library')");assert.equal(a.w.document.querySelectorAll('#app script').length,0);assert.match(a.$('app').textContent,/<script>/);a.dom.window.close();});
 test('changing the crop preserves corrected text as an unverified draft',()=>{const a=app();manual(a,'她今天很好');a.run('captureChangeCrop({x:.1,y:.1,w:.8,h:.8})');assert.equal(a.$('capText').value,'她今天很好');assert.equal(a.run('captureSession.verified'),false);assert.match(a.$('capStatus').textContent,/kept as a draft/);a.dom.window.close();});
 
-test('opening camera clears previous capture, form, selection and recovery draft without changing vocabulary',async()=>{
+test('camera failure keeps the draft and a successfully acquired replacement clears it without changing vocabulary',async()=>{
  const a=app();manual(a,'她今天非常');a.run('captureSetSelection(0,1)');a.$('capSource').value='Old book';a.$('capPinyinCorrect').value='wu';a.run('captureOfferPinyin();capturePhoto=new Blob(["old-photo"]);captureCropBlob=new Blob(["old-crop"]);capturePhotoURL="blob:old-photo";captureCropURL="blob:old-crop"');
  await a.run('capturePersistDraft()');const before=a.run('JSON.stringify(db)');
- let resolve;a.w.navigator.mediaDevices={getUserMedia:()=>new Promise(r=>resolve=r)};a.$('capOpen').click();
- for(const id of ['capCropPanel','capReview','capSavePanel','capRecover'])assert.equal(a.$(id).classList.contains('hidden'),true,id);
+ a.$('capBack').click();a.$('capBack').click();
+ a.w.navigator.mediaDevices={getUserMedia:async()=>{throw new a.w.DOMException('Denied','NotAllowedError');}};
+ a.$('capOpen').click();await tick();
+ assert.match(a.$('capCameraStatus').textContent,/denied/);
+ assert.equal((await a.run("captureDraftStore('get')")).text,'她今天非常');
+ assert.equal(a.$('capSource').value,'Old book');
+ a.w.photo=new a.w.Blob(['new-photo']);await a.run('captureAcceptPhoto(photo)');
+ assert.equal(a.$('capCropPanel').classList.contains('hidden'),false);
+ for(const id of ['capReview','capSavePanel','capRecover'])assert.equal(a.$(id).classList.contains('hidden'),true,id);
  for(const id of ['capText','capPinyinCorrect','capSource','capPinyin','capMeaning'])assert.equal(a.$(id).value,'',id);
- assert.equal(a.$('capPinyinChoices').children.length,0);assert.equal(a.$('capPhoto').hasAttribute('src'),false);
- assert.equal(a.run('capturePhoto'),null);assert.equal(a.run('captureCropBlob'),null);assert.equal(a.run('captureSelection'),null);assert.equal(a.$('capSave').disabled,true);
+ assert.equal(a.$('capPinyinChoices').children.length,0);assert.notEqual(a.$('capPhoto').getAttribute('src'),'blob:old-photo');
+ assert.equal(a.run('capturePhoto'),a.w.photo);assert.equal(a.run('captureCropBlob'),null);assert.equal(a.run('captureSelection'),null);assert.equal(a.$('capSave').disabled,true);
  await a.run('captureDraftWrites');assert.equal(await a.run("captureDraftStore('get')"),undefined);assert.equal(a.run('JSON.stringify(db)'),before);
- a.run("select('library')");resolve({getTracks:()=>[{stop(){}}]});await tick();a.dom.window.close();
+ await a.run('capturePersistDraft()');a.dom.window.close();
 });
 test('new photo shows crop step while review remains hidden until recognition',async()=>{
  const a=app();manual(a,'她今天非常');a.w.photo=new a.w.Blob(['new-photo']);await a.run('captureAcceptPhoto(photo)');

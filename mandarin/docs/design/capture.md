@@ -33,11 +33,11 @@ Return to originating screen; exact transitions to confirm.
 
 ## Implemented flow
 
-1. Open the rear camera on request, take a full-resolution frame, stop camera tracks, and show the frozen image. An uploaded image is decoded with EXIF orientation applied and normalized to PNG. Retake and 90-degree rotation are available.
-2. Move or resize the green crop with pointer/touch or keyboard arrows (Shift resizes). Bounds are normalized against the actual displayed image, then converted to intrinsic source pixels. Screen rotation/resizing does not alter the selected pixels.
-3. Preview the exact PNG submitted to a reusable Tesseract.js 5.1.1 worker (`chi_sim`, pinned model package 1.0.0). Optional oversized-print optimization reduces ink bands taller than 60px towards 40px. It never upscales missing detail. Preview and diagnostic dimensions show the processed input. No remote OCR, AI-generated transcription, mock characters, or sample fallback is used.
-4. Preserve raw text, punctuation, repeated characters and line boundaries. Review/edit and explicitly confirm. Editing invalidates verification. Use native textarea highlighting or tap start/end with Select range to choose a character, expression or sentence. Dictionary suggestions appear only after verification; missing pinyin/meanings remain blank for manual review. Source-context pinyin handles readings that differ from a dictionary default.
-5. Save using normalized lookup, explicit existing-sense selection, deduplicated lesson links, and separate source sentence/translation/note. Existing dictionary meanings and review history are preserved. New entries graduate to SRS after three successful lesson passes. Previously eligible vocabulary keeps its history and eligibility.
+The three-step workflow is implemented in the local checkout. See [Capture UX simplification](../CAPTURE_UX_SIMPLIFICATION.md) for the acceptance criteria.
+
+1. **Capture and recognize.** Open the rear camera, choose an image, or enter text manually. After acquiring an image, move or resize the crop with touch, pointer, or keyboard arrows (Shift resizes). Rotate and retake are available. Every new capture starts in **Paragraph / multiple lines** mode. **Advanced recognition options** holds the layout selector, oversized-print optimization, and the exact crop submitted to the existing local Tesseract.js worker. A failed recognition attempt keeps the corrected text for another attempt or manual review.
+2. **Review and select.** Edit the source, view the original crop, or open **Correct with pinyin** to replace or insert a character. The whole source is selected initially. **Select part of the text** exposes character, range, and native textarea highlighting controls. Local dictionary and reference suggestions can appear while reviewing. The signed-in shared lookup uses the selected Hanzi after confirmation. Continue confirms the whole source and retains the vocabulary selection separately. An edit requires confirmation again.
+3. **Save vocabulary.** The entry and the chosen lesson link commit together on the device. A lesson passed by the lesson screen takes priority. Standalone Capture can remember the last successful lesson, create a new lesson, or save to My Words only. **Additional information** holds optional French meaning, source details, and notes. The confirmation names the saved destination and reports dictionary sync status separately. Existing vocabulary retains its identity and review history. New entries graduate to SRS after three successful lesson passes.
 
 ## Persistence and privacy
 
@@ -56,6 +56,8 @@ Capture revision and job IDs invalidate stale OCR completions. A 90-second watch
 `?captureDebug=1` exposes source dimensions, source-pixel crop, processed OCR dimensions/scale, raw text, line boxes/confidence, engine/language, job IDs and timing. These remain in the tab and are not sent to telemetry.
 
 ## Automated checks
+
+The three-step Capture build passed its automated tests, including resetting the layout on a new capture. A local Chromium fixture verified keyboard crop controls, focus on step changes, save-button visibility at 360, 390, 768, and 1280 CSS pixels, and an offline local save with simulated recognition. The standalone OCR benchmark could not start because its fixture script requires a Linux-style `python3` environment with Pillow and its fixture fonts.
 
 - `npm ci && npm test`: pure rule tests and DOM integration tests with jsdom and fake IndexedDB.
 - `npm run test:ocr`: actual Tesseract WASM recognition on generated Chinese fixtures. Requires Python 3, Pillow, and `/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc` (plus DejaVu Sans for pinyin). Script generates inputs in ignored `tests/results/fixtures` and writes `tests/results/ocr-benchmark.json`.
