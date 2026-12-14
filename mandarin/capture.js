@@ -107,16 +107,25 @@ function captureRender(lessonId=null){
     <div class="actions capture-input-actions"><button id="capOpen" class="primary">Open camera</button><button id="capShutter" class="hidden primary">Take picture</button><button id="capChoose">Choose image</button><button id="capManual">Enter text manually</button></div>
     <input id="capFile" class="hidden" type="file" accept="image/*"><p id="capCameraStatus" role="status"></p>
     <div id="capCropPanel" class="hidden">
-      <p id="capCropHelp" class="muted">Drag the crop box or its corners. Arrow keys move it, and Shift + arrows resize it.</p>
-      <div class="crop-stage" id="capStage"><img id="capPhoto" alt="Frozen captured photograph"><div class="crop-box" id="capBox" tabindex="0" role="group" aria-label="Text crop" aria-describedby="capCropHelp">${['nw','ne','sw','se'].map(h=>`<button type="button" class="crop-handle" data-handle="${h}" aria-label="Resize ${h} corner"></button>`).join('')}</div></div>
+      <p id="capCropHelp" class="muted">Scroll to see more of the image. Drag a corner to resize the crop. Arrow keys move it, and Shift + arrows resize it.</p>
+      <div class="crop-viewport" id="capViewport" tabindex="0" role="region" aria-label="Scrollable crop preview">
+        <div class="crop-stage" id="capStage">
+          <img id="capPhoto" alt="Frozen captured photograph">
+          <div class="crop-shade" aria-hidden="true"></div>
+          <div class="crop-box" id="capBox" tabindex="0" role="group" aria-label="Text crop" aria-describedby="capCropHelp">
+            ${Object.entries({nw:'top left',ne:'top right',sw:'bottom left',se:'bottom right'}).map(([corner,label])=>`<button type="button" class="crop-handle" data-handle="${corner}" aria-label="Resize ${label} corner"></button>`).join('')}
+          </div>
+        </div>
+      </div>
       <div class="actions"><button id="capRecognize" class="primary" disabled>Recognize text</button><button id="capCancel" class="hidden">Cancel recognition</button></div>
       <progress id="capProgress" max="1" value="0" class="hidden" aria-label="Recognition progress"></progress>
       <div class="actions"><button id="capFull">Use full image</button><button id="capRotate">Rotate 90?</button><button id="capRetake">Retake photo</button></div>
+      <label for="capZoom">Preview zoom</label><select id="capZoom"><option value="100%">Fit width</option><option value="150%">150%</option><option value="200%">200%</option></select>
       <details><summary>Advanced recognition options</summary>
         <label for="capLayout">Text layout</label><select id="capLayout"><option value="6">Paragraph / multiple lines</option><option value="7">Single line</option></select>
         <label class="note"><input id="capOptimize" type="checkbox" checked style="width:auto"> Optimize oversized printed text</label>
         <p class="muted">Keep pinyin annotations outside the crop when possible.</p>
-        <h3>Exact OCR crop</h3><img id="capCropPreview" class="crop-preview" alt="Exact crop sent to recognition">
+        <h3>Exact OCR crop</h3><p id="capOcrSize" class="muted"></p><img id="capCropPreview" class="crop-preview" alt="Exact crop sent to recognition">
       </details>
     </div>
     <div id="capFeedback1"><div id="capFeedback" class="capture-feedback"><p id="capStatus" class="status" role="status" aria-live="polite"></p><div id="capSaved" class="actions"></div></div></div>
@@ -146,7 +155,11 @@ function captureRender(lessonId=null){
       <div id="capPinyinChoices" class="actions" aria-label="Chinese character suggestions"></div>
       <p id="capPinyinHelp" class="muted" aria-live="polite">Type pinyin, then choose a character.</p>
     </details>
-    <details id="capOriginal" class="hidden"><summary>View original crop</summary><img id="capReviewCrop" class="crop-preview" alt="Original crop used for recognition"></details>
+    <details id="capOriginal" class="hidden"><summary>View original crop</summary>
+      <div class="crop-review-viewport" tabindex="0" role="region" aria-label="Scrollable original crop">
+        <div id="capReviewCrop" class="crop-review"><img id="capReviewPhoto" alt="Selected area of the original photograph"></div>
+      </div>
+    </details>
   </div>
   <div id="capSavePanel" class="card hidden">
     <h2 tabindex="-1">Save vocabulary</h2>
@@ -194,6 +207,7 @@ function captureRender(lessonId=null){
   };
   cap('capOptimize').onchange=()=>captureChangeCrop({...captureCrop});
   cap('capLayout').onchange=()=>{captureCancel();captureSession.verified=false;captureUpdateVerified();};
+  cap('capZoom').onchange=captureZoom;
   captureBindCrop();
   const debug=location.hostname==='localhost'||location.hostname==='127.0.0.1'||new URLSearchParams(location.search).get('captureDebug')==='1';
   cap('capDiagnostics').classList.toggle('hidden',!debug);
@@ -247,15 +261,18 @@ function captureReset(){
   captureCorrectionCursor={start:0,end:0};captureDiagnostic={};
   for(const url of [capturePhotoURL,captureCropURL])if(url)URL.revokeObjectURL(url);
   capturePhotoURL='';captureCropURL='';
-  for(const id of ['capPhoto','capCropPreview','capReviewCrop']){cap(id).onload=null;cap(id).removeAttribute('src');}
+  for(const id of ['capPhoto','capCropPreview','capReviewPhoto']){cap(id).onload=null;cap(id).removeAttribute('src');}
   for(const id of ['capCropPanel','capRecover','capOriginal'])cap(id).classList.add('hidden');
-  for(const id of ['capPart','capCorrection','capAdditional','capWordEditor'])cap(id).open=false;
+  for(const id of ['capPart','capCorrection','capAdditional','capWordEditor','capOriginal'])cap(id).open=false;
   for(const id of ['capText','capPinyinCorrect','capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote']){cap(id).value='';cap(id).readOnly=false;}
   for(const id of ['capPinyinChoices','capTokens','capSelected','capLookup'])cap(id).replaceChildren();
   cap('capExisting').innerHTML='<option value="">Select text first</option>';
   cap('capSenses').classList.add('hidden');
   captureShowDestination();cap('capKind').value='character';
   cap('capLayout').selectedIndex=0;
+  cap('capZoom').selectedIndex=0;cap('capStage').style.removeProperty('--crop-zoom');
+  cap('capViewport').scrollLeft=cap('capViewport').scrollTop=0;
+  cap('capOcrSize').textContent='';
   cap('capRange').setAttribute('aria-pressed','false');cap('capRange').textContent='Select range';
   cap('capProgress').value=0;cap('capCameraStatus').textContent='';
   captureClearSaved();captureMessage('');captureDebug();captureBusy(false);captureUpdateVerified();captureShowStep(1);
@@ -306,13 +323,36 @@ async function captureAcceptPhoto(blob){
   captureReset();capturePhoto=blob;
   cap('capRecover').classList.add('hidden');captureClearSaved();captureShowState();captureMessage('Photograph frozen. Select the text area, check the crop, then recognize.');captureQueueDraft();
 }
-function captureDisplayPhoto(){
+function captureDisplayPhoto(centerCrop=false){
+  capturePreviewEpoch++;
+  captureCropBlob=null;cap('capRecognize').disabled=true;
   if(capturePhotoURL)URL.revokeObjectURL(capturePhotoURL);capturePhotoURL=URL.createObjectURL(capturePhoto);
-  const image=cap('capPhoto');image.onload=()=>{capturePositionBox();capturePreviewCrop();};image.src=capturePhotoURL;
+  const image=cap('capPhoto');
+  image.onload=()=>{
+    capturePositionBox();
+    if(centerCrop)captureZoom();
+    capturePreviewCrop();
+  };
+  image.src=cap('capReviewPhoto').src=capturePhotoURL;
 }
-function capturePositionBox(){const box=cap('capBox');if(box){Object.assign(box.style,{left:captureCrop.x*100+'%',top:captureCrop.y*100+'%',width:captureCrop.w*100+'%',height:captureCrop.h*100+'%'});box.setAttribute('aria-label',`Text crop: left ${Math.round(captureCrop.x*100)}%, top ${Math.round(captureCrop.y*100)}%, width ${Math.round(captureCrop.w*100)}%, height ${Math.round(captureCrop.h*100)}%. Arrow keys move; Shift and arrows resize.`);}}
-function captureChangeCrop(next){
-  captureCancel();captureCrop=next;captureSession.raw='';captureSelection=null;captureLastIndex=null;captureClearSaved();captureDiagnostic={...captureDiagnostic,raw:'',lines:[],state:'Crop changed; previous recognition invalidated'};capturePositionBox();captureUpdateVerified();if(captureSession.text)captureMessage('Crop changed. Your corrected text is kept as a draft. Recognize again, or check and confirm the draft.');capturePreviewCrop();captureQueueDraft();
+function capturePositionBox(){
+  const {x,y,w,h}=captureCrop,stage=cap('capStage');
+  for(const [name,value] of Object.entries({left:x,top:y,right:x+w,bottom:y+h})){
+    stage.style.setProperty('--crop-'+name,value*100+'%');
+  }
+  cap('capBox').setAttribute('aria-label',`Text crop: left ${Math.round(x*100)}%, top ${Math.round(y*100)}%, width ${Math.round(w*100)}%, height ${Math.round(h*100)}%. Arrow keys move; Shift and arrows resize.`);
+}
+function captureZoom(){
+  const viewport=cap('capViewport'),stage=cap('capStage');
+  stage.style.setProperty('--crop-zoom',cap('capZoom').value);
+  const view=viewport.getBoundingClientRect(),photo=cap('capPhoto').getBoundingClientRect();
+  viewport.scrollLeft+=photo.left+(captureCrop.x+captureCrop.w/2)*photo.width-view.left-viewport.clientWidth/2;
+  viewport.scrollTop+=photo.top+(captureCrop.y+captureCrop.h/2)*photo.height-view.top-viewport.clientHeight/2;
+}
+function captureChangeCrop(next,prepare=true){
+  captureCancel();captureCrop=next;captureSession.raw='';captureSelection=null;captureLastIndex=null;captureClearSaved();captureDiagnostic={...captureDiagnostic,raw:'',lines:[],state:'Crop changed; previous recognition invalidated'};capturePositionBox();captureUpdateVerified();if(captureSession.text)captureMessage('Crop changed. Your corrected text is kept as a draft. Recognize again, or check and confirm the draft.');
+  if(prepare)capturePreviewCrop();
+  captureQueueDraft();
 }
 let capturePreviewEpoch=0;
 async function capturePreviewCrop(){
@@ -330,21 +370,68 @@ async function capturePreviewCrop(){
     }
     const blob=await captureCanvasBlob(ocrCanvas);if(!captureMounted||epoch!==capturePreviewEpoch)return;
     if(captureCropURL)URL.revokeObjectURL(captureCropURL);captureCropURL=URL.createObjectURL(blob);captureCropBlob=blob;
-    cap('capCropPreview').src=cap('capReviewCrop').src=captureCropURL;
+    cap('capCropPreview').src=captureCropURL;
+    cap('capOcrSize').textContent=`OCR input: ${ocrCanvas.width} × ${ocrCanvas.height} pixels`+(scale===1?'.':` (${Math.round(scale*100)}% of the source crop for oversized print).`);
+    cap('capReviewCrop').style.aspectRatio=`${p.width} / ${p.height}`;
+    Object.assign(cap('capReviewPhoto').style,{
+      width:image.naturalWidth/p.width*100+'%',
+      left:-p.x/p.width*100+'%',
+      top:-p.y/p.height*100+'%'
+    });
     cap('capOriginal').classList.remove('hidden');cap('capRecognize').disabled=captureSession.busy;
     captureDiagnostic={...captureDiagnostic,source:{width:image.naturalWidth,height:image.naturalHeight},crop:p,ocrImage:{width:ocrCanvas.width,height:ocrCanvas.height,scale}};captureDebug();
   }catch(e){captureMessage(e.message,true);}
 }
 function captureBindCrop(){
   const box=cap('capBox');let drag=null;
-  box.onpointerdown=e=>{if(e.button!==0)return;const p=C.point(e.clientX,e.clientY,cap('capPhoto').getBoundingClientRect());drag={pointer:e.pointerId,start:{...captureCrop},p,handle:e.target.dataset.handle||'move'};box.setPointerCapture(e.pointerId);e.preventDefault();};
-  box.onpointermove=e=>{if(!drag||e.pointerId!==drag.pointer)return;const p=C.point(e.clientX,e.clientY,cap('capPhoto').getBoundingClientRect());captureCrop=C.moveCrop(drag.start,p.x-drag.p.x,p.y-drag.p.y,drag.handle);capturePositionBox();};
-  box.onpointerup=box.onpointercancel=e=>{if(!drag||e.pointerId!==drag.pointer)return;drag=null;captureChangeCrop({...captureCrop});};
+  function point(event){
+    const rect=cap('capPhoto').getBoundingClientRect();
+    return {x:(event.clientX-rect.left)/rect.width,y:(event.clientY-rect.top)/rect.height};
+  }
+  box.onpointerdown=e=>{
+    if(e.button!==0||drag||!cap('capPhoto').naturalWidth)return;
+    const corner=e.target.closest('.crop-handle');
+    if(!corner&&e.pointerType==='touch')return;
+    let handle='move',distance=Infinity;
+    if(corner){
+      handle=corner.dataset.handle;
+      for(const button of box.querySelectorAll('.crop-handle')){
+        const {left,right,top,bottom}=button.getBoundingClientRect();
+        if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)continue;
+        const dx=e.clientX-(left+right)/2,dy=e.clientY-(top+bottom)/2;
+        const squared=dx*dx+dy*dy;
+        if(squared<distance){handle=button.dataset.handle;distance=squared;}
+      }
+    }
+    drag={pointer:e.pointerId,start:{...captureCrop},point:point(e),handle};
+    box.setPointerCapture(e.pointerId);e.preventDefault();
+  };
+  box.onpointermove=e=>{
+    if(!drag||e.pointerId!==drag.pointer)return;
+    const current=point(e);
+    captureCrop=C.moveCrop(drag.start,current.x-drag.point.x,current.y-drag.point.y,drag.handle);
+    capturePositionBox();
+  };
+  box.onpointerup=box.onpointercancel=box.onlostpointercapture=e=>{
+    if(!drag||e.pointerId!==drag.pointer)return;
+    drag=null;captureChangeCrop({...captureCrop});
+  };
   box.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const dx=e.key==='ArrowLeft'?-.01:e.key==='ArrowRight'?.01:0,dy=e.key==='ArrowUp'?-.01:e.key==='ArrowDown'?.01:0;captureChangeCrop(C.moveCrop(captureCrop,dx,dy,e.shiftKey?(e.target.dataset.handle||'se'):'move'));};
 }
 async function captureRotate(){
   if(!capturePhoto)return;captureCancel();const token=++captureSession.revision;
-  try{const bitmap=await createImageBitmap(capturePhoto);const canvas=document.createElement('canvas');canvas.width=bitmap.height;canvas.height=bitmap.width;const ctx=canvas.getContext('2d');ctx.translate(canvas.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(bitmap,0,0);bitmap.close();const blob=await captureCanvasBlob(canvas);if(!captureMounted||token!==captureSession.revision)return;capturePhoto=blob;captureChangeCrop({x:0,y:0,w:1,h:1});captureDisplayPhoto();}catch(e){captureMessage('Could not rotate the image.',true);}
+  try{
+    const bitmap=await createImageBitmap(capturePhoto),canvas=document.createElement('canvas');
+    canvas.width=bitmap.height;canvas.height=bitmap.width;
+    const ctx=canvas.getContext('2d');
+    ctx.translate(canvas.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(bitmap,0,0);bitmap.close();
+    const blob=await captureCanvasBlob(canvas);
+    if(!captureMounted||token!==captureSession.revision)return;
+    const {x,y,w,h}=captureCrop;
+    capturePhoto=blob;
+    captureChangeCrop({x:Math.max(0,1-(y+h)),y:x,w:h,h:w},false);
+    captureDisplayPhoto(true);
+  }catch(e){if(captureMounted&&token===captureSession.revision)captureMessage('Could not rotate the image.',true);}
 }
 function captureClearSaved(){
   cap('capSaved')?.replaceChildren();
@@ -398,6 +485,7 @@ async function captureRecognize(){
     captureSession.apply(token,result.data);captureOrigin='photo';
     cap('capText').value=captureSession.text;captureEditText();captureShowStep(2,true);
     if(result.data.confidence<65)captureMessage('Low-confidence result. Compare the text with the original crop.',true);
+    else captureMessage('');
     captureQueueDraft();
   }catch(e){if(captureMounted&&captureSession.current(token)){captureMessage('Recognition failed. '+e.message+' Retry or enter text manually.',true);captureQueueDraft();}}
   finally{clearTimeout(timeout);if(captureSession.current(token)){captureSession.busy=false;captureBusy(false);}}

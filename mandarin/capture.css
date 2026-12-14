@@ -5,15 +5,36 @@
 .capture-step{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 #capStep{margin-left:auto;color:var(--muted);font-weight:800}
 .capture button:disabled{opacity:.5;transform:none;cursor:not-allowed}
-.capture :is(button,textarea,select,input,summary,.crop-box):focus-visible{outline:3px solid #12689d;outline-offset:3px}
+.capture :is(button,textarea,select,input,summary,.crop-box,.crop-viewport,.crop-review-viewport):focus-visible{outline:3px solid #12689d;outline-offset:3px}
 .capture button.primary:not(:disabled){background:var(--mandarin-leaf);color:white}
 .capture .camera-view{background:#111;border-radius:14px;overflow:hidden}.capture video{display:block;width:100%;max-height:55vh;object-fit:contain}
-.capture .crop-stage{position:relative;margin:auto;width:fit-content;max-width:100%;line-height:0;overflow:hidden;background:#111;border-radius:8px}
-.capture .crop-stage>img{display:block;max-width:100%;max-height:55vh;width:auto;height:auto;user-select:none;pointer-events:none}
-.capture .crop-box{position:absolute;border:3px solid var(--green);box-shadow:0 0 0 9999px #0006;touch-action:none;cursor:move}
-.capture .crop-handle{position:absolute;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:transparent;box-shadow:none;touch-action:none}
-.capture .crop-handle::after{content:'';position:absolute;width:14px;height:14px;left:15px;top:15px;border:2px solid #fff;background:var(--green);border-radius:3px}
-.crop-handle[data-handle=nw]{left:-3px;top:-3px}.crop-handle[data-handle=ne]{right:-3px;top:-3px}.crop-handle[data-handle=sw]{left:-3px;bottom:-3px}.crop-handle[data-handle=se]{right:-3px;bottom:-3px}
+.capture .crop-viewport,.capture .crop-review-viewport{max-height:55vh;max-height:55svh;overflow:auto;background:var(--bg);border-radius:8px}
+.capture .crop-viewport{margin-inline:-12px;padding:26px}
+.capture .crop-stage{position:relative;width:var(--crop-zoom,100%);line-height:0;background:#111}
+.capture .crop-stage>img{display:block;width:100%;height:auto;user-select:none;pointer-events:none}
+.capture .crop-shade,.capture .crop-box{position:absolute}
+.capture .crop-shade{inset:0;overflow:hidden;pointer-events:none}
+.capture .crop-box,.capture .crop-shade::after{
+  inset:var(--crop-top,0%) calc(100% - var(--crop-right,100%)) calc(100% - var(--crop-bottom,100%)) var(--crop-left,0%)
+}
+.capture .crop-shade::after{content:'';position:absolute;box-shadow:0 0 0 9999px #0006}
+.capture .crop-box{outline:1px solid var(--green);cursor:move}
+.capture .crop-handle{
+  position:absolute;box-sizing:border-box;width:48px;height:48px;min-height:48px;padding:0;
+  border:0;border-radius:0;background:transparent;box-shadow:none;touch-action:none;transform:translate(-50%,-50%)
+}
+.capture .crop-handle::after{
+  content:'';position:absolute;box-sizing:border-box;width:9px;height:9px;top:50%;left:50%;
+  transform:translate(-50%,-50%);border:1px solid #fff;background:var(--mandarin-leaf);border-radius:2px;pointer-events:none
+}
+.capture .crop-handle:focus-visible{outline:none}
+.capture .crop-handle:focus-visible::after{outline:2px solid #12689d;outline-offset:2px}
+.crop-handle[data-handle=nw]{left:0;top:0;cursor:nwse-resize}
+.crop-handle[data-handle=ne]{left:100%;top:0;cursor:nesw-resize}
+.crop-handle[data-handle=sw]{left:0;top:100%;cursor:nesw-resize}
+.crop-handle[data-handle=se]{left:100%;top:100%;cursor:nwse-resize}
+.capture .crop-review{position:relative;width:100%;overflow:hidden}
+.capture .crop-review>img{position:absolute;display:block;height:auto;max-width:none}
 .capture .crop-preview{display:block;max-width:100%;max-height:190px;object-fit:contain;margin:8px auto;background:#fff;border:1px solid var(--line)}
 .capture-source{display:grid;min-width:0}
 .capture-source>*{grid-area:1/1;box-sizing:border-box;width:100%;max-height:8em;margin:0;padding:8px 10px;border:1px solid transparent;font:500 clamp(27px,7vw,38px)/1.42 'Noto Sans CJK SC','PingFang SC',system-ui,sans-serif;letter-spacing:normal;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -41,5 +62,5 @@
 .capture progress{width:100%}.capture .privacy{font-size:13px;color:var(--muted)}
 @media(max-width:520px){
   .capture .fields{grid-template-columns:1fr}.capture .actions>*{flex:1 1 auto}
-  .capture .crop-stage>img{max-height:36vh}.capture .card{padding:12px}
+  .capture .card{padding:12px}
 }

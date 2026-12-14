@@ -2034,6 +2034,73 @@ for (const interruption of ['', 'visibilitychange', 'pagehide']) {
  });
 }
 test('crop preview draws only selected source pixels and exposes that exact blob to recognition',async()=>{const a=app();let draw;const crop=new a.w.Blob(['selected-pixels'],{type:'image/png'});Object.defineProperty(a.$('capPhoto'),'naturalWidth',{value:3000});Object.defineProperty(a.$('capPhoto'),'naturalHeight',{value:2000});a.$('capOptimize').checked=false;a.w.HTMLCanvasElement.prototype.getContext=()=>({drawImage:(...args)=>{draw=args;}});a.w.HTMLCanvasElement.prototype.toBlob=function(fn){fn(crop);};a.run('captureCrop={x:.25,y:.5,w:.5,h:.25}');await a.run('capturePreviewCrop()');assert.deepEqual(draw.slice(1),[750,1000,1500,500,0,0,1500,500]);assert.equal(a.run('captureCropBlob'),crop);assert.match(a.$('capCropPreview').src,/blob:test/);a.dom.window.close();});
+test('oversized print keeps the original crop for review and sends the optimized crop to OCR at any preview zoom',async()=>{
+ const a=app();
+ try{
+  a.w.photo=new a.w.Blob(['camera photo'],{type:'image/png'});
+  await a.run('captureAcceptPhoto(photo)');
+  const source=a.$('capPhoto');
+  Object.defineProperties(source,{naturalWidth:{value:1080},naturalHeight:{value:1920}});
+  const pixels=[],ocrInput=new a.w.Blob(['optimized crop'],{type:'image/png'});
+  a.w.HTMLCanvasElement.prototype.getContext=()=>({
+   drawImage:(...args)=>pixels.push(args),
+   getImageData:(_x,_y,width,height)=>({data:new Uint8Array(width*height*4)})
+  });
+  a.w.HTMLCanvasElement.prototype.toBlob=function(callback){callback(ocrInput);};
+  a.run('captureCrop={x:250/1080,y:390/1920,w:650/1080,h:320/1920}');
+  await a.run('capturePreviewCrop()');
+  assert.deepEqual(pixels[0].slice(1),[250,390,650,320,0,0,650,320]);
+  assert.deepEqual(pixels[1].slice(1),[0,0,163,80]);
+  assert.equal(a.$('capReviewCrop').style.aspectRatio,'650 / 320');
+  assert.equal(a.$('capReviewPhoto').src,source.src);
+  assert.notEqual(a.$('capCropPreview').src,source.src);
+  assert.match(a.$('capOcrSize').textContent,/163 × 80.*25%/);
+  const crop=a.run('JSON.stringify(captureCrop)');
+  a.$('capZoom').value='200%';
+  a.$('capZoom').dispatchEvent(new a.w.Event('change'));
+  assert.equal(a.$('capStage').style.getPropertyValue('--crop-zoom'),'200%');
+  assert.equal(a.run('JSON.stringify(captureCrop)'),crop);
+  assert.equal(pixels.length,2);
+  let recognized;
+  a.w.Tesseract={createWorker:async()=>({
+   setParameters:async()=>{},recognize:async blob=>{recognized=blob;return {data:{text:'医院',confidence:96}};},
+   terminate:async()=>{}
+  })};
+  await a.run('captureRecognize()');
+  assert.equal(recognized,ocrInput);
+  assert.equal(a.$('capText').value,'医院');
+  assert.equal(a.$('capReviewPhoto').src,source.src);
+ }finally{await a.run('capturePersistDraft()');a.dom.window.close();}
+});
+
+test('touch chooses the nearest crop corner when hit areas overlap and leaves the crop body scrollable',()=>{
+ const a=app();
+ try{
+  const photo=a.$('capPhoto'),box=a.$('capBox'),handles=[...box.querySelectorAll('.crop-handle')];
+  assert.deepEqual(handles.map(button=>button.dataset.handle),['nw','ne','sw','se']);
+  Object.defineProperty(photo,'naturalWidth',{value:1080});
+  photo.getBoundingClientRect=()=>({left:0,top:0,width:200,height:200});
+  let captures=0;
+  box.setPointerCapture=()=>{captures++;};
+  handles.forEach((button,index)=>{
+   const x=index%2===0?60:80,y=index<2?60:80;
+   button.getBoundingClientRect=()=>({left:x-24,right:x+24,top:y-24,bottom:y+24});
+  });
+  a.run('captureCrop={x:.3,y:.3,w:.1,h:.1}');
+  const before=a.run('JSON.stringify(captureCrop)');
+  box.onpointerdown({button:0,pointerType:'touch',target:box,preventDefault:()=>assert.fail('touch scroll prevented')});
+  assert.equal(captures,0);
+  // The browser can report the last painted handle even though the finger is nearest top left.
+  box.onpointerdown({button:0,pointerType:'touch',pointerId:1,target:handles[3],clientX:61,clientY:62,preventDefault(){}});
+  box.onpointermove({pointerId:1,clientX:51,clientY:52});
+  assert.equal(captures,1);
+  const after=JSON.parse(a.run('JSON.stringify(captureCrop)'));
+  assert.notEqual(JSON.stringify(after),before);
+  for(const [actual,expected] of [[after.x,.25],[after.y,.25],[after.w,.15],[after.h,.15]]){
+   assert.ok(Math.abs(actual-expected)<1e-6);
+  }
+ }finally{a.dom.window.close();}
+});
 test('restoring a draft retains manual pinyin, translation and selected expression',async()=>{const a=app();manual(a,'她今天非常');a.run('captureSetSelection(3,5)');a.$('capPinyin').value='fēicháng';a.$('capMeaning').value='very';a.$('capTranslation').value='She is very…';await a.run('capturePersistDraft()');const draft=await a.run("captureDraftStore('get')");a.w.savedDraft=draft;a.run('captureResume=savedDraft;captureSession.clear();captureForm={};captureRestore()');assert.equal(a.$('capPinyin').value,'fēicháng');assert.equal(a.$('capMeaning').value,'very');assert.equal(a.$('capTranslation').value,'She is very…');assert.equal(a.run('captureSelection.text'),'非常');a.dom.window.close();});
 test('captured source text is rendered as text, never as injected HTML',async()=>{const a=app();manual(a,'她<script>alert(1)</script>');a.run('captureSetSelection(0,captureSession.text.length)');a.$('capKind').value='sentence';a.$('capSave').click();await tick();a.run("select('library')");assert.equal(a.w.document.querySelectorAll('#app script').length,0);assert.match(a.$('app').textContent,/<script>/);a.dom.window.close();});
 test('changing the crop preserves corrected text as an unverified draft',()=>{const a=app();manual(a,'她今天很好');a.run('captureChangeCrop({x:.1,y:.1,w:.8,h:.8})');assert.equal(a.$('capText').value,'她今天很好');assert.equal(a.run('captureSession.verified'),false);assert.match(a.$('capStatus').textContent,/kept as a draft/);a.dom.window.close();});
