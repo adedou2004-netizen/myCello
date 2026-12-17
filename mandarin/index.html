@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css?v=capture-crop1">
-<link rel="stylesheet" href="./lessons.css?v=lesson-covers1">
+<link rel="stylesheet" href="./lessons.css?v=stats3panels">
 <link rel="stylesheet" href="./palaces.css?v=pinlabels1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
@@ -185,7 +185,8 @@ dialog::backdrop{background:#0008}
 <script src="./capture-core.js?v=lesson-again1"></script>
 <script src="./admin/core.js?v=erhua1"></script>
 <script src="./progress-store.js"></script>
-<script src="./learning-stats.js?v=quiz-stats1"></script>
+<script src="./learning-stats.js?v=stats3"></script>
+<script src="./stats-dashboard.js?v=stats3panels"></script>
 <script src="./dictionary-auth.js?v=auth-recovery2"></script>
 <script src="./dictionary-submission.js?v=read-only-receipts1"></script>
 <script src="./dictionary-settings.js?v=auth-recovery1"></script>
@@ -422,20 +423,20 @@ function nextLocalDay(){
   const now=new Date();
   return new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
 }
-function isEnrolled(e){
+function isEnrolled(e,database=db){
   if(e.srsEligible===false||DictionarySubmission.suspended(e)) return false;
   // Older records predate the eligibility flag. Keep their schedules and
   // established learning state, but exclude untouched course dictionary rows.
-  const eligible=e.srsEligible===true||Boolean(db.reviews[e.id])||
+  const eligible=e.srsEligible===true||Boolean(database.reviews[e.id])||
     (e.source!=="course"&&!e.id.startsWith("course:"))||
     ["learning","review","known"].includes(e.status);
-  return eligible&&canonicalReviewOwner(e)===e.id;
+  return eligible&&canonicalReviewOwner(e,database)===e.id;
 }
-function canonicalReviewOwner(e){
+function canonicalReviewOwner(e,database=db){
   const canonical=DictionarySubmission.canonicalId(e);
   if(!canonical)return e.id;
-  const peers=db.entries.filter(row=>DictionarySubmission.canonicalId(row)===canonical&&!DictionarySubmission.suspended(row));
-  return (peers.find(row=>row.srsEligible!==false&&db.reviews[row.id])||peers.find(row=>row.srsEligible===true)||
+  const peers=database.entries.filter(row=>DictionarySubmission.canonicalId(row)===canonical&&!DictionarySubmission.suspended(row));
+  return (peers.find(row=>row.srsEligible!==false&&database.reviews[row.id])||peers.find(row=>row.srsEligible===true)||
     peers.find(row=>row.srsEligible!==false&&row.source!=="course"&&!row.id.startsWith("course:")))?.id||e.id;
 }
 function dueIds(){
@@ -503,7 +504,7 @@ function grade(id,good,hint=null){
   else if(r.streak<3){r.interval=0;r.next=Date.now()+600000}
   else {r.interval=Math.max(1,Math.round((r.interval||1)*r.strength));r.next=Date.now()+r.interval*86400000}
   const next={...db,reviews:{...db.reviews,[id]:r},entries:db.entries.map(e=>e.id===id?{...e,status:r.streak>=3?"review":"learning"}:e)};
-  captureCommit(word?LearningStats.record(next,{id:captureId(),at:Date.now(),entryId:id,hanzi:word.simplified,
+  commitLearning(word?LearningStats.record(next,{id:captureId(),at:Date.now(),entryId:id,hanzi:word.simplified,
     context:"review",skill:"recall",outcome:good?"correct":"incorrect",method:"self",hint}):next);
 }
 function examplesFor(id){return db.examples.filter(x=>x.entryId===id)}
@@ -1026,7 +1027,7 @@ function saveLessonEditor(event){
     if(next!==db){
       const lesson=next.lessons.find(item=>item.id===id);
       if(!lessonEditor.existing||lessonEditor.rows.length)lesson.draft=lesson.items.length<10;
-      captureCommit(next);
+      commitLearning(next);
       if(lessonEditor.rows.length)dictionarySubmission.wake();
     }
     lessonEditor=null;
@@ -1039,7 +1040,7 @@ function deleteLesson(id){
   if(!confirm("Delete \""+l.title+"\"? The characters stay in the dictionary.")) return;
   const previous=db;
   db={...db,lessons:db.lessons.filter(x=>x.id!==id)};
-  try{save()}catch(error){db=previous;alert(error.message);return}
+  try{commitLearning(db)}catch(error){db=previous;alert(error.message);return}
   if(tab==="lessons") renderLessons();
   else if(tab==="capture"){
     const sel=$("#capLesson");
@@ -1470,7 +1471,7 @@ function updateLessonWord(word,good,saveToWords=false,hint=null){
     if(!saveToWords)db=LearningStats.record(db,{id:captureId(),at:Date.now(),entryId:e.id,hanzi:e.simplified,
       context:"lesson",skill:"recognition",outcome:good?"correct":"incorrect",method:"self",hint});
     writeSharedLessonCheckpoint();
-    save();
+    commitLearning(db);
   }catch(error){db=previous;lessonAt=previousIndex;lessonPracticeOrder=previousOrder;alert(error.message);return}
   if(!saveToWords)lessonHints.delete(e.id);
   showLesson();
@@ -1483,10 +1484,16 @@ const dictionaryLabels={
   held:"Sync on hold","no-match":"No dictionary match",unverified:"Local check available",
   linked:"Linked to dictionary",approved:"Verification completed",local:"Saved on this device",
 };
-function personalVocabulary(){
-  const personalWords=new Set(db.lessons.filter(l=>!isIncludedLesson(l)).flatMap(l=>l.items));
-  return db.entries.filter(e=>isEnrolled(e)||personalWords.has(e.id)||e.dictionaryReview||
-    (e.source!=="course"&&!e.id.startsWith("course:")));
+function personalVocabulary(database=db){
+  const personalWords=new Set(database.lessons.filter(l=>!isIncludedLesson(l)).flatMap(l=>l.items));
+  return database.entries.filter(e=>personalWords.has(e.id)||e.dictionaryReview||
+    (e.source!=="course"&&!e.id.startsWith("course:"))||isEnrolled(e,database));
+}
+function statsWords(database){
+  return personalVocabulary(database).filter(word=>!DictionarySubmission.suspended(word));
+}
+function commitLearning(next){
+  captureCommit(LearningStats.observeVocabulary(next,statsWords(next)));
 }
 function dictionaryStates(){
   const jobs=new Map(DictionarySubmission.pending(db).map(job=>[job.localId,job]));
@@ -1554,7 +1561,7 @@ function openDictionaryEntry(id){
       if(submission&&submission.mode!=="historical")DictionarySubmission.enqueue(next,target,submission.mode);
       if(target.dictionaryResolution?.status==="rejected"&&DictionarySubmission.signature(DictionarySubmission.candidate(target))!==previousVocabulary)
         DictionarySubmission.enqueue(next,target,"new");
-      captureCommit(next);
+      commitLearning(next);
       dictionarySubmission.wake();
       $("#dictHanzi").value=target.simplified;
       $("#dictPinyin").value=target.pinyin;
@@ -1675,7 +1682,7 @@ let hearQuestion=null, hearPlayback=0, hearAudio=null;
 function quizAttempt(id, target, skill, outcome, method, hint=false){
   const next=LearningStats.record(db,{id,at:Date.now(),entryId:target.id,hanzi:target.simplified,
     context:"quiz",skill,outcome,method,hint});
-  if(next!==db)captureCommit(next);
+  if(next!==db)commitLearning(next);
 }
 
 function stopHearAudio(){
@@ -1772,99 +1779,38 @@ function renderHear(modes){
   reflectAnswer();
 }
 
-const statsSections=[
-  ["vocabulary","Vocabulary overview","Saved words and learning status"],
-  ["progress","Learning progress","Hanzi encountered, recognized and toward your goal"],
-  ["performance","Quiz performance","Recorded results for Hear, Speak and Draw"],
-  ["review","Review & retention","Scheduled reviews and observed recall"],
-  ["practice","Words needing practice","Words with repeated recorded mistakes"],
-];
-const skillLabels={hear:"Hear",speak:"Speak",draw:"Draw",review:"Review",lesson:"Lesson practice"};
-const accuracyText=value=>value===null?"No graded answers yet":new Intl.NumberFormat(undefined,{style:"percent",maximumFractionDigits:1}).format(value);
 let statsPeriod="all";
-
-function renderStats(modes){
-  $("#app").innerHTML=modes+statsSections.map(([key,title,summary])=>`
-    <section class="card settings-section">
-      <h2><button type="button" class="settings-toggle" id="stats-${key}-button" aria-expanded="false"
-          aria-controls="stats-${key}" aria-labelledby="stats-${key}-label" aria-describedby="stats-${key}-summary">
-        <span class="settings-toggle-text"><span id="stats-${key}-label">${title}</span>
-          <span id="stats-${key}-summary" class="settings-summary">${summary}</span></span>
-        <span class="settings-chevron">${screenIcon("disclosure")}</span>
-      </button></h2>
-      <div class="settings-panel" id="stats-${key}" role="region" aria-labelledby="stats-${key}-label" hidden></div>
-    </section>`).join("");
-  for(const [key] of statsSections){
-    const button=$(`#stats-${key}-button`),panel=$(`#stats-${key}`);
-    button.onclick=()=>{
-      panel.hidden=!panel.hidden;
-      button.setAttribute("aria-expanded",String(!panel.hidden));
-      if(!panel.hidden)renderStatsPanel(key,panel);
-    };
+// Like the last Capture lesson, these switches belong to this browser's
+// single learner workspace, outside the learning snapshot and backups.
+const statsPanelKey="myCelloStatsPanelsV1";
+const statsPanels={};
+try{
+  const savedPanels=JSON.parse(localStorage.getItem(statsPanelKey));
+  if(savedPanels && typeof savedPanels==="object" && !Array.isArray(savedPanels)){
+    for(const key of ["progress","growth","activity","performance","review","practice"]){
+      if(savedPanels[key]===true)statsPanels[key]=true;
+    }
   }
-}
-
-function renderStatsPanel(key,panel){
+}catch{/* Missing or unavailable preferences start collapsed. */}
+function renderStats(modes){
+  $("#app").innerHTML=modes+'<div class="stats-dashboard" id="statsDashboard"></div>';
+  const container=$("#statsDashboard");
   if(storageLoadError){
-    panel.textContent="Learning data could not be loaded. Open Settings → Backup & recovery to check your saved data.";
+    container.textContent="Learning data could not be loaded. Open Settings → Backup & recovery to check your saved data.";
     return;
   }
-  const summary=LearningStats.summarize({database:db,words:personalVocabulary().filter(e=>!DictionarySubmission.suspended(e)),
-    learned:e=>e.srsEligible!==false&&(["review","known"].includes(e.status)||e.practicePasses>=3||db.lessonPractice?.[e.id]?.passes>=3),
-    dictionaryStatus:dictionaryStates(),due:dueIds().length,period:statsPeriod});
-  const {vocabulary:v,review:r}=summary;
-  if(key==="vocabulary"){
-    panel.innerHTML=`<ul><li>Saved vocabulary <strong>${v.saved}</strong></li><li>Learned <strong>${v.learned}</strong></li>
-      <li>Still learning <strong>${v.learning}</strong></li><li>Unclassified <strong>${v.unclassified}</strong></li>
-      <li>Pending verification <strong>${v.pending}</strong></li></ul>
-      <p>Learned uses recorded lesson graduation or established Review or Known status. Incomplete entries may be unclassified. Pending verification can overlap learning status.</p>`;
-  }
-  if(key==="progress"){
-    const {recognized,encountered,goal,history}=summary;
-    const dateLabel=day=>new Date(day).toLocaleDateString();
-    const points=history.map(({day,count})=>`<li>${dateLabel(day)} <meter min="0" max="${recognized}" value="${count}" aria-label="Cumulative recognized Hanzi"></meter> ${count}</li>`);
-    panel.innerHTML=`<p><strong>${encountered}</strong> unique Hanzi encountered in saved words</p>
-      <p>${recognized?`<strong>${recognized}</strong> individually recognized at least once`:"Individual recognition is not yet measured."}</p>
-      <p>Recognition counts successful unaided Hear answers for single Hanzi. Compounds and attempts with unknown hint use do not qualify.</p>
-      ${recognized?`<label for="statsGoalProgress">Goal progress ${recognized} / ${goal}</label><progress id="statsGoalProgress" value="${Math.min(recognized,goal)}" max="${goal}"></progress>
-        <details><summary>Recognition by date</summary><ol class="stats-history">${points.join("")}</ol></details>`:""}
-      <form id="statsGoalForm"><label for="statsGoal">Hanzi goal on this device</label>
-        <div class="row"><input id="statsGoal" type="number" required min="1" max="100000" step="1" value="${goal}"><button type="submit">Save goal</button></div>
-        <p id="statsGoalStatus" role="status"></p></form>`;
-    $("#statsGoalForm").onsubmit=event=>{
-      event.preventDefault();
-      try{
-        captureCommit(LearningStats.setGoal(db,$("#statsGoal").valueAsNumber));
-        renderStatsPanel(key,panel);
-        $("#statsGoal").focus();
-        $("#statsGoalStatus").textContent="Goal saved on this device.";
-      }catch(error){$("#statsGoalStatus").textContent=error.message;}
-    };
-  }
-  if(key==="performance"){
-    panel.innerHTML=`<label for="statsPeriod">Result period</label><select id="statsPeriod">
-      <option value="today">Today</option><option value="week">7 days</option><option value="all">All time</option></select>
-      <p>Tracking began when this version was first used for practice. Speak recordings are ungraded. Draw scores completed stroke order with a guide.</p>
-      ${Object.entries(summary.performance).map(([skill,tally])=>`<h3>${skillLabels[skill]}</h3><p>
-        ${tally.graded} graded · ${tally.correct} correct · ${tally.incorrect} incorrect · ${accuracyText(tally.accuracy)}<br>
-        ${tally.ungraded} ungraded · ${tally.skipped} skipped</p>`).join("")}`;
-    $("#statsPeriod").value=statsPeriod;
-    $("#statsPeriod").onchange=event=>{statsPeriod=event.target.value;renderStatsPanel(key,panel);$("#statsPeriod").focus();};
-  }
-  if(key==="review"){
-    panel.innerHTML=`<ul><li>Due now <strong>${r.due}</strong></li><li>Reviews recorded today <strong>${r.graded}</strong></li>
-      <li>Self-assessed accuracy today <strong>${accuracyText(r.accuracy)}</strong></li>
-      <li>Review streak <strong>${r.hasHistory?`${r.streak} local calendar days`:"Not yet measured"}</strong></li>
-      <li>Observed delayed recall <strong>${r.observed.graded?`${accuracyText(r.observed.accuracy)} of ${r.observed.graded} self-assessments`:"Not yet measured"}</strong></li></ul>
-      <p>Due now includes overdue words and words ready to begin review under the current interval scheduler. Delayed recall requires an unaided recorded review at least 24 hours after a prior recorded review for the same word.</p>`;
-  }
-  if(key==="practice"){
-    const mistakes=summary.mistakes.map(({word,total,byActivity})=>`<li><strong lang="zh-Hans">${escapeHTML(word.simplified)}</strong>
-      ${escapeHTML(word.pinyin||"")} · ${escapeHTML(word.meaning||"")}<br>${total} incorrect · ${Object.entries(byActivity).map(([skill,count])=>`${skillLabels[skill]} ${count}`).join(" · ")}</li>`);
-    panel.innerHTML=`<p>Words appear after at least two recorded mistakes across quiz, lessons or review.</p>
-      ${mistakes.length?`<ol>${mistakes.slice(0,10).join("")}</ol>`:"<p>No repeated mistakes recorded yet.</p>"}
-      ${mistakes.length>10?`<details><summary>Show ${mistakes.length-10} more</summary><ol start="11">${mistakes.slice(10).join("")}</ol></details>`:""}`;
-  }
+  StatsDashboard.mount(container,{
+    expanded:statsPanels,
+    remember:(key,open)=>{
+      statsPanels[key]=open;
+      try{localStorage.setItem(statsPanelKey,JSON.stringify(statsPanels))}catch{/* Keep session choices. */}
+    },
+    read:period=>LearningStats.summarize({database:db,words:statsWords(db),
+      dictionaryStatus:dictionaryStates(),due:dueIds().length,period}),
+    saveGoal:value=>captureCommit(LearningStats.setGoal(db,value)),
+    period:statsPeriod,changePeriod:value=>{statsPeriod=value},
+    escape:escapeHTML,reading:AdminCore.displayPinyin
+  });
 }
 
 function renderQuiz(){
@@ -2235,7 +2181,15 @@ function startApp(){
   if(!tab) select(dueIds().length?"today":"lessons");
   $("#app").removeAttribute("aria-busy");
   for(const button of document.querySelectorAll("nav button")) button.disabled=false;
-  $("#appHelp").onclick=()=>showAppInfo("Help","Practice saved or included lessons in Lessons. Review shows words ready for spaced repetition. Use Capture to add vocabulary to your own lessons.");
+  $("#appHelp").onclick=()=>showAppInfo("Help",[
+    ...(tab==="quiz"&&quizMode==="stats"?[
+      "Learned includes words in Review or Known status or with three recorded lesson passes, unless excluded from SRS. Other complete words are still learning. Incomplete ones are unclassified. Verification can overlap any group.",
+      "The listening goal counts each single Hanzi once after a correct Hear choice without hints. Encountered includes distinct characters in saved simplified and traditional forms. Written recall is not measured separately.",
+      "Practice counts recorded attempts, including skipped and ungraded activity. Only graded attempts affect accuracy. The period applies to practice, quiz results and the review chart. Day boundaries use local time. A dash means no measurement.",
+      "Review is self-assessed. Streaks count consecutive review days through today or yesterday. Delayed recall uses the latest previous graded review of the same word. Older activity may be missing. Vocabulary growth starts with recorded daily totals."
+    ]:[]),
+    "Practice saved or included lessons in Lessons. Review shows words ready for spaced repetition. Use Capture to add vocabulary to your own lessons."
+  ].join("\n\n"));
   $("#appSettings").onclick=()=>select("settings");
   $("#settingsBack").innerHTML=screenIcon("back");
   $("#settingsBack").onclick=()=>closeSettings(true);
@@ -2263,7 +2217,7 @@ if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.
 else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.id='learningStorageWarning';warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Settings → Backup & recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
-<script src="./capture.js?v=capture-crop1"></script>
+<script src="./capture.js?v=stats3"></script>
 <script src="./palaces.js?v=template-picker1"></script>
 </body>
 </html>

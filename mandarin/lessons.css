@@ -88,8 +88,135 @@ button.quiz-answer[data-long] { font-size: clamp(1.45rem, 5vw, 2.6rem); }
 .row.quiz-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
 .quiz-modes button { min-width: 0; padding-inline: 4px; }
 .quiz-modes button[aria-pressed="true"] { color: var(--mandarin-navy); background: var(--mandarin-lime); border-color: #b3dfa3; }
-#statsGoal { width: min(10rem, 100%); }
-.stats-history meter { width: min(8rem, 35%); }
+.stats-dashboard {
+  --learned: #15803d;
+  --learning: #285ac5;
+  --unknown: #b57618;
+  --empty: #e5ebf4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  color: var(--mandarin-navy);
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.stats-dashboard .card {
+  margin: 0;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--mandarin-edge);
+  border-radius: 16px;
+  box-shadow: var(--mandarin-shadow);
+  overflow-wrap: anywhere;
+}
+.stats-dashboard h2 { margin: 0; font-size: 17px; line-height: 1.2; }
+.stats-dashboard .card.stat-panel { padding: 0; }
+.stats-dashboard .stat-toggle {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 16px;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 12px;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  text-align: left;
+  font-size: 16px;
+  font-weight: 750;
+  scroll-margin-block: 150px 100px;
+}
+.stat-toggle .stat-value { font-size: 14px; font-weight: 500; color: #475569; }
+.stat-toggle::after {
+  content: "";
+  grid-area: 1 / 2 / 3 / 3;
+  place-self: center;
+  width: 8px;
+  height: 8px;
+  border: solid var(--learning);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.stat-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.stat-body { padding: 10px 12px 12px; border-top: 1px solid var(--mandarin-edge); }
+.stat-body :is(button,select,input,summary) { scroll-margin-block: 150px 100px; }
+#stats-progress .stat-heading { justify-content: flex-end; }
+.stats-dashboard h3 { margin: 14px 0 2px; font-size: 15px; }
+.stats-dashboard p { margin: 4px 0 0; }
+.stats-dashboard .stat-note, .stats-dashboard li p { color: #475569; font-size: 13px; }
+.stat-heading, .stat-key, .stat-counts { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.stat-heading :is(button,select), #statsGoalForm button {
+  min-height: 44px;
+  width: auto;
+  padding: 6px 10px;
+  color: #143c87;
+  border: 1px solid #ccdbef;
+  border-radius: 12px;
+  background: #f2f7ff;
+  box-shadow: none;
+  font-size: 14px;
+}
+.stat-heading :is(button,select) { flex: none; margin-block: -5px; }
+.stats-dashboard :focus-visible { outline: 2px solid var(--learning); outline-offset: 2px; }
+.stat-summary { display: grid; grid-template-columns: clamp(88px, 27vw, 110px) 1fr; align-items: center; gap: 12px; margin: 10px 0 4px; }
+.stat-ring { padding: 10%; background: var(--fill); aspect-ratio: 1; border-radius: 50%; }
+.stat-ring > div { background: white; border-radius: 50%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; }
+.stat-ring b, .stat-counts b { display: block; font-size: clamp(19px, 5.5vw, 24px); line-height: 1.2; }
+.stat-legend { display: grid; gap: 7px; }
+.stat-legend > div { display: flex; align-items: center; }
+.stat-legend strong { margin-left: auto; padding-left: 4px; font-size: 16px; white-space: nowrap; }
+#stats-vocabulary, #stat-body-progress { container-type: inline-size; }
+@container (max-width: 250px) {
+  .stat-summary { grid-template-columns: minmax(0,1fr); }
+  .stat-ring { width: 108px; justify-self: center; padding: 11px; }
+}
+.stats-dashboard .dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.dot.learned { background: var(--learned); }
+.dot.learning { background: var(--learning); }
+.dot.unknown { background: var(--unknown); }
+#stats-progress .stat-summary strong { color: #116534; font-size: 16px; }
+#stats-progress .stat-summary p { font-size: 13px; }
+#statsGoal { width: min(9rem, 100%); min-height: 44px; }
+#statsGoalStatus:not(:empty) { margin-top: 8px; }
+.stats-dashboard details { margin-top: 6px; }
+.stats-dashboard summary { font-weight: 700; cursor: pointer; color: #204b99; padding-block: 10px; min-height: 42px; }
+.stats-dashboard details:last-child:not([open]) { margin-bottom: -8px; }
+.stat-table { max-height: 240px; overflow: auto; }
+.stat-table table { width: 100%; font-size: 13px; border-collapse: collapse; text-align: right; }
+.stat-table :is(th,td) { padding: 6px 5px; border-block-end: 1px solid var(--empty); white-space: nowrap; }
+.stat-table thead { position: sticky; top: 0; background: #f0f5fb; }
+.stat-table th:first-child { text-align: left; }
+.stat-key { flex-wrap: wrap; margin-top: 8px; font-weight: 700; font-size: 13px; }
+.stat-chart { position: relative; margin: 10px 0 6px; padding-left: 36px; color: #475569; font-size: 12px; }
+.stat-chart > span { position: absolute; left: 0; top: 0; }
+.stat-chart > span + span { top: 88px; }
+.stat-chart svg { display: block; width: 100%; height: 104px; }
+.stat-chart div { display: flex; justify-content: space-between; }
+.stat-score { margin: 12px 0; }
+.stat-score b { font-size: 18px; }
+.stat-track { border-radius: 6px; background: #b7492c; height: 10px; margin-top: 4px; overflow: hidden; }
+.stat-track div { height: 100%; background: var(--learned); }
+.stat-counts { background: #eef5ff; border-radius: 12px; margin-block: 10px; padding: 8px 4px; text-align: center; }
+.stat-counts span { flex: 1; font-size: 13px; }
+.stat-counts { align-items: flex-start; }
+#stats-practice ol { padding: 0; list-style: none; margin: 4px 0; }
+#stats-practice li { display: flex; gap: 12px; border-top: 1px solid var(--empty); padding-block: 8px; align-items: center; }
+#stats-practice li strong { font-size: 32px; line-height: 1.25; min-width: 44px; max-width: 38%; }
+@media (min-width: 680px) {
+  .stats-dashboard { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+  #stats-vocabulary { grid-column: 1/-1; display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 4px 12px; }
+  #stats-vocabulary h2 { align-self: end; }
+  #stats-vocabulary .stat-note { align-self: start; }
+  #stats-vocabulary .stat-summary { grid-area: 1 / 2 / 3 / 3; margin: 0; }
+  #stats-practice ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+}
+@media (max-width: 360px) {
+  .stat-summary { gap: 8px; font-size: 13px; }
+  .stat-legend strong { font-size: 14px; }
+  .stats-dashboard .card { padding: 10px; }
+  .stat-heading h2 { font-size: 16px; }
+}
 .settings-panel .primary {
   background: var(--mandarin-leaf);
   border-color: var(--mandarin-leaf);

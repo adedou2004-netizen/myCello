@@ -10,7 +10,7 @@ function app(storage,openCapture=true,url="https://capture.test/",configure,acco
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
  const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);
- for(const file of ['capture-core.js','admin/core.js','learning-stats.js','shared-lessons.js','dictionary-auth.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
+ for(const file of ['capture-core.js','admin/core.js','learning-stats.js','stats-dashboard.js','shared-lessons.js','dictionary-auth.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
  configure?.(w,run);
  run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
  run(`const testUUID=(group,index)=>'00000000-0000-4000-8000-'+group+String(index).padStart(11,'0');
@@ -193,13 +193,11 @@ test("Hear records one result per question, keeps review intact, and Stats and r
     tile("竹").click();
     assert.match(a.$("quizMsg").textContent,/Correct.*zhú/);
     chooseMode("stats");
-    const sections=[...a.$("app").querySelectorAll(".settings-section")];
-    assert.equal(sections.length,5);
-    assert.ok(sections.every(section=>section.querySelector("button").getAttribute("aria-expanded")==="false"));
-    for (const id of ["vocabulary", "performance", "progress"]) a.$(`stats-${id}-button`).click();
-    assert.equal(a.$("app").querySelectorAll('[aria-expanded="true"]').length,3);
-    assert.match(a.$("stats-performance").textContent,/2 graded · 1 correct · 1 incorrect · 50%/);
-    assert.match(a.$("stats-progress").textContent,/1 individually recognized/);
+    assert.equal(a.$("statsDashboard").querySelectorAll("section").length,7);
+    assert.equal(a.$("statsDashboard").querySelectorAll("details[open]").length,0);
+    assert.match(a.$("stats-performance").textContent,/50%.*1 correct · 1 incorrect · 2 graded/s);
+    assert.match(a.$("stats-progress").textContent,/Listening goal.*1 of 200/s);
+    a.$("editStatsGoal").click();
     a.$("statsGoal").value="250";
     a.$("statsGoalForm").dispatchEvent(new a.w.Event("submit",{cancelable:true}));
     assert.match(a.$("statsGoalStatus").textContent,/saved/);
@@ -252,8 +250,8 @@ test("Hear records one result per question, keeps review intact, and Stats and r
     const backup=JSON.parse(await exported.text());
     assert.deepEqual(backup.database,saved);
     restored=app(saved,false);
-    restored.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click();$("#stats-performance-button").click()');
-    assert.match(restored.$("stats-performance").textContent,/2 graded · 1 correct · 1 incorrect/);
+    restored.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click()');
+    assert.match(restored.$("stats-performance").textContent,/1 correct · 1 incorrect · 2 graded/);
     backup.database.learningActivity.events.push(saved.learningActivity.events[0]);
     restored.w.backupFixture={text:async()=>JSON.stringify(backup)};
     await restored.run("captureImport(backupFixture)");
@@ -412,7 +410,7 @@ test("dedicated pilot previews and links locally and processes only explicitly s
     a.run('select("library")');
     assert.match(a.$("app").textContent,/bamboo/);
     a.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click()');
-    assert.ok(a.$("stats-vocabulary-button"));
+    assert.ok(a.$("stats-vocabulary"));
     a.$("appSettings").click();
     assert.equal(a.w.document.querySelector(".dictionary-google"),null);
     a.$("settings-dictionary-button").click();
@@ -569,6 +567,14 @@ test("Settings keeps unsaved pronunciation edits local and owns the backup contr
 
 test("Settings backup round-trips the snapshot, keeps recovery feedback in place, and excludes session tokens", async () => {
   const saved = learnerFixture();
+  saved.examples[0].source="Fictional book, page 3";
+  saved.examples[0].note="Private test note";
+  saved.vocabularyHistory={version:1,points:[{at:1700000000000,saved:1,learned:0}]};
+  saved.lessons[0].cover="data:image/png;base64,YQ==";
+  saved.learningActivity={version:1,hanziGoal:100,events:[{
+    id:"saved-event",at:1700000000000,entryId:"known-local",hanzi:"竹",
+    context:"review",skill:"recall",outcome:"correct",method:"self",hint:false
+  }]};
   saved.personalPronunciationRules = [{key:"zhu",hint:"fixture rule"}];
   saved.memoryPalaces = [{id:"home",name:"Home",image:"data:image/png;base64,YQ==",pins:[{id:"pin",wordId:"known-local",x:.4,y:.3}]}];
   saved.dictionarySyncOwner = learnerA;
@@ -2503,4 +2509,168 @@ test('hosted Home can import a private Supabase signed URL without persisting th
   assert.doesNotMatch(saved,/private-test/);
   assert.match(JSON.parse(saved).memoryPalaces[0].image,/^data:image\/webp;base64,/);
  }finally{a.dom.window.close()}
+});
+
+const openStats=a=>a.run('select("quiz");document.querySelector("[data-mode=stats]").click()');
+const panelPref="myCelloStatsPanelsV1";
+test("Stats disclosure choices survive navigation and reload independently without touching learning data",()=>{
+  const data=learnerFixture(),a=app(data,false);
+  let reload;
+  try{
+    openStats(a);
+    const before=a.w.localStorage.getItem("mandarinAppV2");
+    const buttons=()=>[...a.$("statsDashboard").querySelectorAll(".stat-toggle")];
+    assert.equal(buttons().length,6);
+    assert.equal(a.$("stats-vocabulary").querySelector("button"),null);
+    assert.ok(a.$("editStatsGoal").closest("[hidden]"));
+    let requests=0;
+    a.w.fetch=()=>{requests++};
+    for(const button of buttons()){
+      const panel=a.$(button.getAttribute("aria-controls"));
+      assert.equal(button.getAttribute("aria-expanded"),"false");
+      assert.ok(panel.hidden);
+      button.querySelector(".stat-value").click();
+      assert.equal(a.w.document.activeElement,button);
+      assert.equal(button.getAttribute("aria-expanded"),"true");
+      assert.ok(!panel.hidden);
+    }
+    a.$("stats-performance").querySelector("summary").click();
+    assert.equal(a.$("statsDashboard").querySelectorAll(".stat-body[hidden]").length,0);
+    buttons()[1].click();
+    assert.equal(requests,0);
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"),before);
+    const saved=a.w.localStorage.getItem(panelPref);
+    assert.deepEqual(JSON.parse(saved),{progress:true,growth:false,activity:true,performance:true,review:true,practice:true});
+    a.run('select("today")');
+    openStats(a);
+    assert.deepEqual(buttons().map(b=>b.getAttribute("aria-expanded")),["true","false","true","true","true","true"]);
+    reload=app(data,false,undefined,w=>w.localStorage.setItem(panelPref,saved));
+    openStats(reload);
+    assert.equal(reload.$("statsDashboard").querySelector(".stat-body[hidden]").id,"stat-body-growth");
+    assert.equal(reload.$("statsDashboard").querySelectorAll(".stat-body[hidden]").length,1);
+  }finally{a.dom.window.close();reload?.dom.window.close()}
+});
+
+test("Stats ignores corrupt preferences and uses session state if preference storage fails",()=>{
+  for(const value of ["{", '{"activity":"true","progress":1,"review":{}}',null]){
+    const a=app(learnerFixture(),false,undefined,w=>{
+      if(value)w.localStorage.setItem(panelPref,value);
+      for(const method of ["getItem","setItem"]){
+        const original=w.Storage.prototype[method];
+        w.Storage.prototype[method]=function(key,...args){
+          if(key===panelPref&&(!value||method==="setItem"))throw Error("Unavailable");
+          return original.call(this,key,...args);
+        };
+      }
+    });
+    try{
+      openStats(a);
+      assert.equal(a.$("statsDashboard").querySelectorAll(".stat-body[hidden]").length,6);
+      a.$("stats-progress").querySelector("button").click();
+      openStats(a);
+      assert.equal(a.$("stat-body-progress").hidden,false);
+    }finally{a.dom.window.close()}
+  }
+});
+
+test("Stats dashboard shows measured counts and percent rounding, filters attempts and preserves goal history",()=>{
+  const entries=Array.from({length:316},(_,i)=>({id:"w"+i,simplified:i===0?"竹":"茶",pinyin:"chá",
+    meaning:i<312?"tea":"",status:i<118?"known":"learning"}));
+  const events=Array.from({length:7},(_,i)=>({id:"e"+i,at:Date.now()-(i+1)*86400000,
+    entryId:"w1",hanzi:i===0?"竹":"茶",context:"quiz",skill:"hear",method:"choice",outcome:i<5?"correct":"incorrect",hint:false}));
+  const data={entries,lessons:[],examples:[],palace:{},reviews:{},learningActivity:{version:1,events}};
+  const a=app(data,false);
+  try{
+    a.run('select("quiz");document.querySelector(\'[data-mode="stats"]\').click()');
+    assert.match(a.$("stats-vocabulary").textContent,/37.3% learned/);
+    assert.match(a.$("stats-performance").textContent,/71.4%/);
+    assert.match(a.$("stats-practice").textContent,/2 mistakes/);
+    assert.equal(a.$("stats-growth").querySelector("svg"),null);
+    assert.equal(a.$("stats-vocabulary").querySelector(".stat-ring b").textContent,"316");
+    const summary=id=>a.$("stats-"+id).querySelector(".stat-value").textContent;
+    assert.equal(summary("performance"),"Hear 71.4% · All time");
+    assert.equal(summary("growth"),"316 saved · 118 learned");
+    assert.equal(summary("practice"),"1 word");
+    a.$("stats-activity").querySelector("button").click();
+    const period=a.$("statsPeriod");
+    period.value="today";period.dispatchEvent(new a.w.Event("change"));
+    assert.match(a.$("stats-activity").textContent,/No recorded practice in this period/);
+    assert.equal(summary("activity"),"0 attempts · Today");
+    assert.equal(summary("performance"),"No graded results · Today");
+    assert.equal(a.$("stat-body-activity").hidden,false);
+    assert.equal(a.$("stat-body-performance").hidden,true);
+    assert.doesNotMatch(a.$("stats-performance").textContent,/0%|NaN/);
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),data);
+    a.$("stats-progress").querySelector("button").click();
+    a.$("editStatsGoal").click();a.$("statsGoal").value="1";
+    a.$("statsGoalForm").dispatchEvent(new a.w.Event("submit",{cancelable:true}));
+    assert.match(a.$("stats-progress").textContent,/2 of 1.*Goal reached/s);
+    assert.equal(summary("progress"),"2 / 1 Hanzi");
+    assert.deepEqual(JSON.parse(a.w.localStorage.getItem("mandarinAppV2")),{...data,learningActivity:{...data.learningActivity,hanziGoal:1}});
+  }finally{a.dom.window.close()}
+});
+
+test("Legacy bundle import, repeat, reload and backup retain one new daily observation and all private data",async()=>{
+  const data=learnerFixture();
+  const a=app(data,false);
+  let b;
+  try{
+    const bundle={format:"myCello-vocabulary-bundle",version:1,entries:[{id:"tea",simplified:"茶",pinyin:"chá",meaning:"tea"}],
+      lessons:[{id:"test",title:"Book",kind:"book",items:["tea"]}]};
+    a.w.bundle=bundle;
+    a.run("captureImportBundle(bundle);captureImportBundle(bundle)");
+    const saved=JSON.parse(a.w.localStorage.getItem("mandarinAppV2"));
+    assert.equal(saved.vocabularyHistory.points.length,1);
+    assert.equal(saved.vocabularyHistory.points[0].saved,2);
+    assert.deepEqual(saved.examples,data.examples);
+    assert.deepEqual(saved.reviews,data.reviews);
+    a.w.Blob=Blob;
+    let download;
+    a.w.URL.createObjectURL=blob=>{download=blob;return "blob:isolated"};
+    a.w.HTMLAnchorElement.prototype.click=()=>{};
+    a.run("captureExport()");
+    b=app(saved,false,"https://isolated.test/",(w,run)=>run(fs.readFileSync(path.join(dir,"progress-store.js"),"utf8")));
+    assert.deepEqual(JSON.parse(b.run('JSON.stringify(db.vocabularyHistory)')),saved.vocabularyHistory);
+    b.run("captureCommit({...db,vocabularyHistory:undefined})");
+    b.w.file={text:()=>download.text()};
+    await b.run("captureImport(file)");
+    assert.deepEqual(JSON.parse(b.w.localStorage.getItem("mandarinAppV2")),saved);
+    await b.run("learningStore.flush()");
+    const checkpoint=await b.run("learningStore.read()");
+    assert.deepEqual(JSON.parse(JSON.stringify(checkpoint.database.vocabularyHistory)),saved.vocabularyHistory);
+    b.w.bundle=bundle;
+    b.run("captureImportBundle(bundle)");
+    assert.deepEqual(JSON.parse(b.w.localStorage.getItem("mandarinAppV2")),saved);
+    const corrupt=JSON.parse(await download.text());
+    corrupt.database.vocabularyHistory.points[0].learned=-1;
+    b.w.file={text:async()=>JSON.stringify(corrupt)};
+    await assert.rejects(b.run("captureImport(file)"),/history/);
+    assert.deepEqual(JSON.parse(b.w.localStorage.getItem("mandarinAppV2")),saved);
+  }finally{a.dom.window.close();b?.dom.window.close()}
+});
+
+test("Standalone fictional Stats demo covers three profiles without learner storage or network dependencies",()=>{
+  const html=require("./stats-demo.cjs").createDemo();
+  assert.doesNotMatch(html,/mandarinAppV2|indexedDB|localStorage|sessionStorage|fetch\(|SUPABASE_KEY|<script src=/);
+  const dom=new JSDOM(html,{runScripts:"dangerously",url:"https://offline.test/"});
+  try{
+    const doc=dom.window.document;
+    assert.ok(doc.querySelector("#stats-growth svg"));
+    assert.ok(doc.querySelector("#stats-review svg"));
+    assert.ok(doc.querySelector("#stats-activity rect"));
+    assert.ok(doc.querySelectorAll("#stats-growth tbody tr").length>60);
+    doc.querySelector("#stats-growth button").click();
+    const select=doc.querySelector("#scenario");
+    for(const kind of ["sparse","empty"]){
+      select.value=kind;select.dispatchEvent(new dom.window.Event("change"));
+      assert.equal(doc.querySelectorAll(".stat-body[hidden]").length,6);
+      assert.equal(doc.querySelector("#stats-growth svg"),null);
+      assert.equal(Boolean(doc.querySelector("#stats-activity svg")),kind==="sparse");
+      assert.doesNotMatch(doc.querySelector("#dashboard").textContent,/NaN|Infinity/);
+    }
+    assert.match(doc.querySelector("#stats-vocabulary").textContent,/No saved words yet/);
+    select.value="populated";select.dispatchEvent(new dom.window.Event("change"));
+    assert.equal(doc.querySelector("#stat-body-growth").hidden,false);
+    assert.equal(dom.window.localStorage.length,0);
+  }finally{dom.window.close()}
 });

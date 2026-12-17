@@ -462,17 +462,14 @@ async function main() {
         await capture(label + "-hear");
         const stats = await evaluate(() => {
           document.querySelector('[data-mode="stats"]').click();
-          const sections = [...document.querySelectorAll("#app .settings-section")];
-          const buttons = sections.map(section => section.querySelector("button"));
-          const titles = buttons.map(button => document.getElementById(button.getAttribute("aria-labelledby")).textContent);
-          const collapsed = buttons.every(button => button.getAttribute("aria-expanded") === "false");
-          buttons[0].click();
-          buttons[2].click();
-          return { titles, collapsed, open:buttons.filter(button => button.getAttribute("aria-expanded") === "true").length,
+          const titles = [...document.querySelectorAll("#statsDashboard section h2")].map(h=>(h.querySelector("span")||h).textContent);
+          return { titles, rings:document.querySelectorAll(".stat-ring").length,
+            collapsed:[...document.querySelectorAll('.stat-toggle[aria-expanded="false"]')].filter(button=>
+              button.offsetHeight>=44 && document.getElementById(button.getAttribute("aria-controls")).hidden).length,
             noOverflow:document.documentElement.scrollWidth <= innerWidth };
         });
-        assert.deepEqual(stats,{titles:["Vocabulary overview","Learning progress","Quiz performance","Review & retention","Words needing practice"],
-          collapsed:true,open:2,noOverflow:true});
+        assert.deepEqual(stats,{titles:["Vocabulary overview","Listening goal","Vocabulary growth","Practice activity","Quiz performance","Review & retention","Words needing practice"],
+          rings:2,collapsed:6,noOverflow:true});
         await capture(label + "-stats");
         console.log(label + " Hear and Stats layout passed");
       }

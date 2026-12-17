@@ -2,6 +2,14 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## V1 learner Stage 3
+
+### Statistics release candidate · December 17, 2026
+
+The Stage 3 release isolates Quiz → Stats on top of `86d0666`. Vocabulary overview stays visible. Six independently expandable summaries remember their state in `myCelloStatsPanelsV1`, outside the learning backup. Existing activity supplies practice and review charts. Optional version 1 `vocabularyHistory` stores saved and learned counts on explicit saves, without backfill. Backups without this field remain valid. Listening recognition still requires a correct unaided single-Hanzi Hear choice. Written recognition remains deferred.
+
+The isolated candidate passed all 165 release tests and the packaged Quiz browser check at 320, 390 and 1280 px. The larger development checkout includes separate unreleased work. Generate a fictional offline preview with `node mandarin/tests/stats-demo.cjs`. No vocabulary card, authentication, transmission or scheduling changes are included. Physical phone acceptance remains open.
+
 ## Capture on GitHub Pages · December 14, 2026
 
 The owner confirmed that the Phase 1 build (`f3ffb7d`) saved a captured word to My Words and its intended lesson, with both records still present after reopening. Later that day, `f7f7aab` published the three-step Capture flow and reset each new capture to Paragraph / multiple lines. [Capture UX release](https://github.com/adedou2004-netizen/myCello/actions/runs/49302726059)

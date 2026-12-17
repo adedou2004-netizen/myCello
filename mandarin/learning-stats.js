@@ -28,6 +28,8 @@
   }
 
   function restore(database) {
+    if (database.vocabularyHistory !== undefined && !validHistory(database.vocabularyHistory))
+      throw Error("Invalid or unsupported vocabulary history.");
     const activity = database.learningActivity;
     if (activity === undefined) return database;
     if (activity?.version !== 1 || !Array.isArray(activity.events))
@@ -54,6 +56,72 @@
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset).getTime();
   }
 
+  function learnedWord(database, word) {
+    return word.srsEligible !== false && (["review", "known"].includes(word.status) ||
+      word.practicePasses >= 3 || database.lessonPractice?.[word.id]?.passes >= 3);
+  }
+
+  function validHistory(history) {
+    return history?.version === 1 && Array.isArray(history.points) && history.points.every(point =>
+      Number.isSafeInteger(point?.at) && point.at > 0 && Number.isFinite(new Date(point.at).getTime()) &&
+      Number.isSafeInteger(point.saved) && Number.isSafeInteger(point.learned) &&
+      point.saved >= point.learned && point.learned >= 0);
+  }
+
+  // Different time zones can place two observations on the same local day.
+  function dailyPoints(points) {
+    const days = new Map();
+    for (const point of points) {
+      const day = dayStart(point.at);
+      if (!days.has(day) || days.get(day).at < point.at) days.set(day, point);
+    }
+    return [...days.values()].sort((a, b) => a.at - b.at);
+  }
+
+  function observeVocabulary(database, words, at = Date.now()) {
+    const history = database.vocabularyHistory;
+    if (history !== undefined && !validHistory(history)) return database;
+    const points = history?.points || [];
+    const saved = words.length, learned = words.filter(word => learnedWord(database, word)).length;
+    const today = dayStart(at);
+    const current = points.find(point => dayStart(point.at) === today);
+    if (current && (current.at > at || (current.saved === saved && current.learned === learned))) return database;
+    const next = points.filter(point => dayStart(point.at) !== today);
+    next.push({ at, saved, learned });
+    return { ...database, vocabularyHistory: { version: 1, points: next } };
+  }
+
+  const periods = { today: 1, week: 7, month: 30, quarter: 90 };
+  function dayNumber(at) {
+    const d = new Date(at);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  }
+
+  // Count calendar days, even across 23- or 25-hour days. Bound the number of bars.
+  function series(events, from, today) {
+    if (!events.length) return { bins: [], daysPerBar: 1, total: 0, review: tally([]) };
+    const first = Number.isFinite(from) ? from : dayStart(events[0].at);
+    const days = dayNumber(today) - dayNumber(first) + 1;
+    const daysPerBar = days <= 31 ? 1 : Math.ceil(days / 210) * 7;
+    const bins = Array.from({ length: Math.ceil(days / daysPerBar) }, (_, i) => ({
+      start: dayStart(first, i * daysPerBar), end: Math.min(today, dayStart(first, (i + 1) * daysPerBar - 1)),
+      quiz: 0, lesson: 0, review: 0, total: 0, correct: 0, graded: 0, accuracy: null,
+    }));
+    const reviews = [];
+    for (const event of events) {
+      const bin = bins[Math.floor((dayNumber(event.at) - dayNumber(first)) / daysPerBar)];
+      bin.total++;
+      bin[event.context]++;
+      if (event.context === "review" && isGraded(event)) {
+        reviews.push(event);
+        bin.graded++;
+        if (event.outcome === "correct") bin.correct++;
+        bin.accuracy = bin.correct / bin.graded;
+      }
+    }
+    return { bins, daysPerBar, total: events.length, review: tally(reviews) };
+  }
+
   function tally(events) {
     const correct = events.filter(event => event.outcome === "correct").length;
     const incorrect = events.filter(event => event.outcome === "incorrect").length;
@@ -63,13 +131,16 @@
       skipped: events.filter(event => event.outcome === "skipped").length };
   }
 
-  function summarize({ database, words, learned, dictionaryStatus, due, period, now = Date.now() }) {
+  function summarize({ database, words, learned = word => learnedWord(database, word), dictionaryStatus, due, period, now = Date.now() }) {
     const activity = database.learningActivity;
     const events = distinctEvents(activity?.version === 1 ? activity.events : undefined)
       .filter(event => event.at <= now).sort((a, b) => a.at - b.at);
     const today = dayStart(now);
-    const from = period === "today" ? today : period === "week" ? dayStart(now, -6) : -Infinity;
-    const quiz = events.filter(event => event.context === "quiz" && event.at >= from);
+    const from = Object.hasOwn(periods, period) ? dayStart(now, 1 - periods[period]) : -Infinity;
+    const selected = events.filter(event => event.at >= from);
+    const quiz = selected.filter(event => event.context === "quiz");
+    const points = validHistory(database.vocabularyHistory) ?
+      dailyPoints(database.vocabularyHistory.points.filter(point => point.at <= now)) : [];
     const performance = Object.fromEntries(contexts.quiz.map(skill => [skill, tally(quiz.filter(event => event.skill === skill))]));
     const vocabulary = { saved: words.length, learned: 0, learning: 0, unclassified: 0, pending: 0 };
     const encountered = new Set();
@@ -82,6 +153,7 @@
       else vocabulary.unclassified++;
     }
     const firstRecognition = new Map();
+    const goal = validGoal(activity?.hanziGoal) ? activity.hanziGoal : 200;
     const recentReview = new Map(), reviewDays = new Set(), delayed = [], reviewsToday = [];
     for (const event of events) {
       const target = normalized(event.hanzi);
@@ -113,14 +185,16 @@
     }
     return {
       vocabulary, performance, encountered: encountered.size,
-      recognized: firstRecognition.size, goal: validGoal(activity?.hanziGoal) ? activity.hanziGoal : 200, history,
+      growth: points, firstEvent: events[0]?.at ?? null, activity: series(selected, from, today),
+      remaining: Math.max(0, goal - firstRecognition.size),
+      recognized: firstRecognition.size, goal, history,
       review: { ...tally(reviewsToday), due, streak, observed: tally(delayed), hasHistory: reviewDays.size > 0 },
       mistakes: [...mistakes.values()].filter(item => item.total >= 2)
         .sort((a, b) => b.total - a.total || b.recent - a.recent),
     };
   }
 
-  const api = { restore, record, setGoal, summarize, dayStart };
+  const api = { restore, record, setGoal, summarize, dayStart, observeVocabulary };
   if (typeof module === "undefined") root.LearningStats = api;
   else module.exports = api;
 })(typeof globalThis === "undefined" ? this : globalThis);

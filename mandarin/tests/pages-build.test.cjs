@@ -14,7 +14,7 @@ const { buildPages } = require("../../scripts/build-pages.cjs");
 const learnerFiles = [
   "capture-core.js", "capture.css", "capture.js", "design-references/mylexigo-logo.png", "design-references/google-sign-in.png",
   "dictionary-auth.js", "dictionary-settings.js", "dictionary-submission.js", "docs/design/vocabulary_card_image_prompt.md", "index.html",
-  "learning-stats.js", "lesson-dictionary-worker.js", "lessons.css", "memory-palace/hui.svg", "palaces.css",
+  "learning-stats.js", "stats-dashboard.js", "lesson-dictionary-worker.js", "lessons.css", "memory-palace/hui.svg", "palaces.css",
   "palaces.js", "progress-store.js", "pronunciation/index.html", "shared-lessons.js",
 ];
 const published = [...learnerFiles, "learner-vocabulary.js", "404.html"].sort();

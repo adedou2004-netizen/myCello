@@ -790,7 +790,7 @@ function captureCommit(next){
 }
 function captureCommitVocabulary(result, isNew, isPrivate){
   if(!isPrivate)DictionarySubmission.enqueue(result.next,result.target,isNew?"new":"lookup");
-  captureCommit(result.next);
+  commitLearning(result.next);
   dictionarySubmission.wake();
 }
 async function captureSave(){
@@ -899,5 +899,5 @@ function captureImportBundle(bundle){
     next.entries.push({...incoming,status:'new',srsEligible:false});mapping.set(incoming.id,incoming.id);
   }
   for(const lesson of bundle.lessons){if(!lesson.id||!lesson.title||!Array.isArray(lesson.items)||lesson.items.some(id=>!mapping.has(id)))throw Error('Invalid bundle lesson.');const items=lesson.items.map(id=>mapping.get(id)),existing=next.lessons.find(l=>l.id===lesson.id);if(existing){if(existing.title!==lesson.title)throw Error('Lesson ID conflict.');existing.items=[...new Set([...existing.items,...items])];}else next.lessons.push({...lesson,items});}
-  C.validateDB(next);captureCommit(next);
+  C.validateDB(next);commitLearning(next);
 }
