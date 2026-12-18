@@ -2,6 +2,16 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## Vocabulary card prompts
+
+### December 18, 2026 · Owner approved
+
+[Release a1c3922](https://github.com/adedou2004-netizen/myCello/commit/a1c392257356cbb15b4adc01e5d7c61dc939e810) uses one [design template](design/vocabulary_card_image_prompt.md) for learner and admin image requests. Single characters use whole-form or verified component guidance. Compound words use constituent blocks. Each request limits printed text to the selected reading, translations and permitted educational lines. Missing details are left for the external tool to verify. Private hints, personal examples and notes are excluded.
+
+All 9 targeted checks and all 180 isolated release tests passed. The build included the versioned generator and Markdown template. [GitHub Pages deployment](https://github.com/adedou2004-netizen/myCello/actions/runs/50322818505) succeeded. The learner HTML, generator and template matched the tested candidate on [GitHub Pages](https://adedou2004-netizen.github.io/myCello/mandarin/) and the [custom domain](https://mylexigomandarin.mamielemonde.com/). Local dialog checks with each served template reproduced the print lists for 生, 同学 and 今天.
+
+[Archived specification](archive/myCello_Vocabulary_Card_Prompt_Redesign.md). No card assets, approval records or learner data changed. External image quality remains for the owner to assess.
+
 ## V1 learner Stage 4
 
 ### Scoped GitHub Pages update · December 18, 2026

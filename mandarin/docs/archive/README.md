@@ -2,6 +2,8 @@
 
 These records preserve their original scope, dates and acceptance limits. Follow the linked permanent references and active specifications for current work.
 
+- [Vocabulary card prompt redesign](myCello_Vocabulary_Card_Prompt_Redesign.md) was approved and released on December 18, 2026. See [verification and limits](../IMPLEMENTATION_PROGRESS.md#vocabulary-card-prompts).
+
 - [Add words to an existing lesson](ADD_WORDS_TO_LESSON.md) is implemented and verified locally. See [implementation progress](../IMPLEMENTATION_PROGRESS.md#batch-add-words-to-a-personal-lesson--december-11-2026).
 - [Authentication implementation](AUTHENTICATION_IMPLEMENTATION.md), [Authentication Stage 1](AUTHENTICATION_STAGE_1.md), and the [release checklist](AUTHENTICATION_RELEASE_CHECKLIST.md) are superseded by the deployed membership cutover and the consolidated active hosted-pilot specification.
 - [Authentication recovery fix](AUTHENTICATION_RECOVERY_FIX.md) preserves the original diagnosis and acceptance criteria. The [permanent results](../AUTHENTICATION_RECOVERY_RESULTS.md#owner-production-verification) record December 12 owner acceptance on production Android and the limits of those checks.
