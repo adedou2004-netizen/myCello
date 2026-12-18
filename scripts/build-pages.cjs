@@ -55,7 +55,7 @@ function publicVocabulary(core) {
     '"use strict";',
     "(() => {",
     ...regions,
-    "  globalThis.AdminCore = { fold, numbered, pinyinKey, displayPinyin, search, BUNDLED_CARD, imageType };",
+    "  globalThis.AdminCore = { fold, numbered, pinyinKey, displayPinyin, search, BUNDLED_CARD, imageType, cardPromptLoader };",
     "})();",
     "",
   ].join("\n");
@@ -83,7 +83,7 @@ function buildPages(root = path.resolve(__dirname, "..")) {
   const text = file => fs.readFileSync(learnerFile(file), "utf8").replace(/\r\n/g, "\n");
   let html = text("index.html");
   assertPublicKey(html);
-  html = replaceOnce(html, /src="\.\/admin\/core\.js(?:\?[^"]*)?"/g, 'src="./learner-vocabulary.js"');
+  html = replaceOnce(html, /src="\.\/admin\/core\.js(?:\?[^"]*)?"/g, 'src="./learner-vocabulary.js?v=print2"');
   html = replaceOnce(html, /^const localAdminServer=\["127\.0\.0\.1","localhost"\]\.includes\(location\.hostname\);$/gm,
     "const localAdminServer=false;");
   // The runtime also verifies the exact origin. Preview and GitHub builds cannot use this callback.

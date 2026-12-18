@@ -1321,7 +1321,7 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   await a.run('openVocabularyCard(entry("s10"))');
   assert.match(a.$('memoryAidStatus').textContent,/Could not check/);
   assert.equal(a.$('palacePromptDlg').open,false);
-  a.w.fetch=async url=>String(url).endsWith('/docs/design/vocabulary_card_image_prompt.md')
+  a.w.fetch=async url=>String(url).endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print2')
     ? {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')}
     : {status:204,ok:true};
   await a.run('openVocabularyCard(entry("s10"))');
@@ -1334,6 +1334,92 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   assert.equal(a.$('palacePromptCopy').disabled,false);
  }finally{a.dom.window.close()}
 });
+test("Card prompt dialog copies only the selected format and exact reviewed print lines",async()=>{
+  const a=app(undefined,false);
+  try{
+    const template=fs.readFileSync(path.join(dir,"docs/design/vocabulary_card_image_prompt.md"),"utf8");
+    a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+    a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+    let copied="",calls=0,finish;
+    Object.defineProperty(a.w.navigator,"clipboard",{value:{writeText:async text=>{copied=text}}});
+    a.w.fetch=async (url,options)=>{
+      calls++;
+      assert.equal(new URL(url).pathname,"/docs/design/vocabulary_card_image_prompt.md");
+      assert.equal(options.cache,"no-store");
+      if(calls===1)throw Error("offline");
+      if(calls===2)return {ok:true,text:async()=>"outdated template"};
+      return new Promise(resolve=>{finish=()=>resolve({ok:true,text:async()=>template})});
+    };
+    const open=word=>a.w.openPalacePrompt(word);
+    const copy=async()=>{
+      await a.$("palacePromptCopy").onclick();
+      assert.equal(copied,a.$("palacePromptText").value);
+      assert.doesNotMatch(copied,/ChatGPT|Gemini|Unspecified|[{}]|private clue|private sentence|## /i);
+      return copied.split("Print text only:\n")[1]?.split("\n\n")[0];
+    };
+    const single={simplified:" 生 ",pinyin:"sheng1",meaning:"to be born · life · to grow",
+      pronunciationHint:"private clue",example:{hanzi:"private sentence"}};
+    for(let i=0;i<2;i++){
+      await open(single);
+      assert.match(a.$("palacePromptStatus").textContent,/retry/);
+      assert.equal(a.$("palacePromptCopy").disabled,true);
+      a.$("palacePromptClose").click();
+    }
+    const old=open({simplified:"无",meaning:"other"}),current=open(single);
+    assert.equal(a.$("palacePromptCopy").disabled,true);
+    finish();await Promise.all([old,current]);
+    assert.equal(a.$("palacePromptCopy").disabled,false);
+    assert.match(a.$("palacePromptStatus").textContent,/image-capable AI/);
+    assert.equal(await copy(),"生\nshēng\nto be born · life · to grow\nnaître · vie · croître\nHistory: A sprout emerging from the ground.\n学生\nxuésheng — student / élève");
+    assert.match(copied,/whole form/);
+    assert.doesNotMatch(copied,/side by side|other word|同学|今天/);
+    await open({simplified:"同 学",pinyin:"tong2xue2",meaning:"classmate"});
+    assert.equal(await copy(),"同学\ntóngxué\nClassmate\nCamarade de classe\n同\ntóng\nSame\n学\nxué\nTo study\nSAME + STUDY = CLASSMATE");
+    assert.match(copied,/side by side/);
+    assert.doesNotMatch(copied,/History:|sprout|今天|Memory \(invented\)/);
+    await open({simplified:"今天",pinyin:"jīntiān",meaning:"Today"});
+    assert.equal(await copy(),"今天\njīntiān\nToday\nAujourd’hui\n今\njīn\nNow\n天\ntiān\nDay\nNOW + DAY = TODAY");
+    assert.match(copied,/wordless calendar/);
+    assert.equal(calls,3);
+    a.w.navigator.clipboard.writeText=async()=>{throw Error("blocked")};
+    await a.$("palacePromptCopy").onclick();
+    const field=a.$("palacePromptText");
+    assert.equal(field.selectionStart,0);
+    assert.equal(field.selectionEnd,field.value.length);
+    assert.match(a.$("palacePromptStatus").textContent,/Ctrl\+C/);
+  }finally{a.dom.window.close()}
+});
+
+test("Card prompt preserves sense, handles supplementary and mixed text and excludes private fields",async()=>{
+  const a=app(undefined,false);
+  try{
+    const template=fs.readFileSync(path.join(dir,"docs/design/vocabulary_card_image_prompt.md"),"utf8");
+    let calls=0;
+    a.w.fetch=async()=>{calls++;return {ok:true,text:async()=>template}};
+    const prompt=word=>a.w.palaceImagePrompt(word);
+    await assert.rejects(prompt({simplified:"   "}),/term/);
+    assert.equal(calls,0);
+    const term=await prompt({simplified:"𠮷",meaning:"lucky",traditional:"吉",pronunciationHint:"personal",
+      note:"private",example:"private",etymology:"unverified origin",meaning_fr:"Unspecified"});
+    assert.match(term,/single character/);
+    assert.match(term,/Traditional form: 吉/);
+    assert.match(term,/French translation/);
+    assert.match(term,/Add missing lines only when reliable/);
+    assert.doesNotMatch(term,/unspecified|private|personal|unverified origin|[{}]/i);
+    const mixed=await prompt({simplified:" A·生 2 ",meaning:"mixed"});
+    assert.match(mixed,/A·生 2/);
+    assert.match(mixed,/Do not split/);
+    assert.doesNotMatch(mixed,/sprout|side by side/);
+    const sense=await prompt({simplified:"生",pinyin:"sheng1",meaning:"raw",meaning_fr:"cru"});
+    assert.match(sense,/生\nshēng\nraw\ncru/);
+    assert.doesNotMatch(sense,/naître|学生|History: A sprout/);
+    const wrongReading=await prompt({simplified:"同学",pinyin:"tong4xue2",meaning:"classmate"});
+    assert.match(wrongReading,/tòngxué/);
+    assert.doesNotMatch(wrongReading,/SAME \+ STUDY/);
+    assert.equal(calls,1);
+  }finally{a.dom.window.close()}
+});
+
 test('hosted vocabulary cards look up approved shared Supabase images and report missing cards',async()=>{
  const a=app(undefined,false);
  try{
@@ -1342,7 +1428,7 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
   const requests=[];
   a.w.fetch=async (url,options)=>{
    requests.push({url:new URL(url),options});
-   if(url.endsWith('/docs/design/vocabulary_card_image_prompt.md'))return {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')};
+   if(url.endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print2'))return {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')};
    if(url.includes('/rest/v1/')){
     const character=requests.at(-1).url.searchParams.get('subject_text');
     return {ok:true,json:async()=>character==='eq.学'?[{

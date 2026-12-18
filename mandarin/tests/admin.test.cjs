@@ -601,6 +601,9 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     assert.match(imagePrompt, /Portrait 2:3/);
     assert.match(imagePrompt, /Generate ONE finished, standalone illustrated vocabulary-card image/);
     assert.doesNotMatch(imagePrompt, /\{\{\w+\}\}/);
+    assert.match(imagePrompt, /French translation/);
+    assert.match(imagePrompt, /one block per constituent/);
+    assert.doesNotMatch(imagePrompt, /Existing private clue|Test-only verified-history fixture|Invented scene|Unspecified/);
     w.document.querySelector("#generate").click();
     await until(() => !w.document.querySelector("#approve").disabled);
     let saved = JSON.parse(

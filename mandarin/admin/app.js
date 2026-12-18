@@ -660,37 +660,19 @@ function details(list) {
     $("studioDialog").showModal();
   };
 }
-let imagePromptTemplate;
+const imageRequest = A.cardPromptLoader(location.origin + "/");
 async function completeCardRequest(id) {
   const word = data.entries.find(entry => entry.id === id);
-  const research = data.research.find(row => row.entry_id === id);
+  const research = data.research.find(row => row.entry_id === id && row.verification_status === "verified");
   const components = data.components.filter(row => row.entry_id === id && row.verification_status === "verified").map(row => {
     const entry = data.entries.find(item => item.id === row.component_entry_id);
-    return [entry.hanzi, A.displayPinyin(entry.pinyin), entry.meaning_en, row.role, row.explanation_en].filter(Boolean).join(" · ");
+    return {hanzi:entry?.hanzi, pinyin:entry?.pinyin, meaning_en:entry?.meaning_en, role:row.role};
   });
-  const fields = {
-    hanzi: word.hanzi,
-    pinyin: A.displayPinyin(word.pinyin),
-    meaning_en: word.meaning_en,
-    meaning_fr: word.meaning_fr,
-    traditional: word.traditional_hanzi,
-    components: components.join("; "),
-    etymology: research?.verification_status === "verified" ? [
-      research.verified_origin_en,
-      ...(research.sources || []).map(source => typeof source === "string" ? source : JSON.stringify(source)),
-    ].filter(Boolean).join(" · ") : "",
-    mnemonic: word.mnemonic_type === "invented" ? word.mnemonic : "",
-    example_sentence: [word.example?.hanzi, A.displayPinyin(word.example?.pinyin), word.example?.meaning].filter(Boolean).join(" · "),
-  };
-  imagePromptTemplate ||= fetch("/docs/design/vocabulary_card_image_prompt.md").then(response => {
-    if (!response.ok) throw Error("The vocabulary card image prompt could not be loaded.");
-    return response.text();
-  }).catch(error => { imagePromptTemplate = undefined; throw error; });
-  const template = await imagePromptTemplate;
-  return template.replace(/^No specific vocabulary entry was supplied.*$/m, "Use this selected vocabulary entry.").replace(
-    /\{\{(\w+)\}\}/g,
-    (_, field) => fields[field] || "Unspecified",
-  );
+  return imageRequest({
+    hanzi:word.hanzi, pinyin:word.pinyin, meaning_en:word.meaning_en,
+    meaning_fr:word.meaning_fr, traditional:word.traditional_hanzi,
+    components, history:research?.verified_origin_en
+  });
 }
 function studio() {
   const e = data.entries.find((x) => x.id === selected);
@@ -824,13 +806,11 @@ function studio() {
     $("studioDialog").close();
   });
   $("researchPrompt").onclick = act(() => download(A.researchPrompt(data, selected), "vocabulary_research_request.md", "text/markdown"));
-  $("prompt").onclick = act(() =>
-    download(
-      A.prompt(data, selected),
-      "vocabulary_card_prompt.md",
-      "text/markdown",
-    ),
-  );
+  $("prompt").onclick = act(async () => {
+    const errors = A.promptErrors(data, selected);
+    if (errors.length) throw Error("Research Required: " + errors.join(" "));
+    download(await completeCardRequest(selected), "vocabulary_card_prompt.md", "text/markdown");
+  });
   let draft = null,
     svg = null;
   function showDraft(c) {

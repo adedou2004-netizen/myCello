@@ -154,6 +154,95 @@
   const BUNDLED_CARD = "https://raw.githubusercontent.com/adedou2004-netizen/myCello/main/mandarin/memory-palace/hui.svg";
   const imageTypes = { png: "image/png", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg" };
   const imageType = (name) => imageTypes[/\.(png|webp|jpe?g)$/i.exec(name)?.[1].toLowerCase()];
+  // Both the learner and the admin exporter use this same local Markdown asset.
+  function cardPromptLoader(base) {
+    let template;
+    return async fields => {
+      const target = promptField(fields.hanzi);
+      if (!target) throw Error("Choose a vocabulary term first.");
+      template ||= fetch(new URL("docs/design/vocabulary_card_image_prompt.md?v=print2", base).href,
+        {cache:"no-store"}).then(async response => {
+        if (!response.ok) throw Error("Cannot load the card template.");
+        const parts = (await response.text()).replace(/\r/g, "").split(/^## (.+)$/gm);
+        const sections = new Map();
+        for (let i = 1; i < parts.length; i += 2) sections.set(parts[i], parts[i+1].trim());
+        for (const key of ["Request","Layout","Single","Compound","Mixed","Prepare",
+          "Single additions","Compound additions","Mixed additions","Exact","Finish"]) {
+          if (!sections.get(key) || /[{}]/.test(sections.get(key))) throw Error("Invalid card template.");
+        }
+        return sections;
+      }).catch(error => { template = undefined; throw error; });
+      return composeCardPrompt(await template, target, fields);
+    };
+  }
+
+  function promptField(value) {
+    if (typeof value !== "string") return "";
+    const text = norm(value).replace(/\s+/gu, " ");
+    return /[{}]|^(?:unspecified|unknown|unverified|tbd|to be written|null|undefined|n\/a)$/i.test(text) ? "" : text;
+  }
+  function promptReading(value) {
+    const reading = displayPinyin(promptField(value));
+    return /^[\p{Script=Latin}\p{M}'’ -]+$/u.test(reading) ? reading : "";
+  }
+  function composeCardPrompt(sections, target, fields) {
+    const han = target.match(/[\p{Unified_Ideograph}〇]/gu) || [];
+    const plain = han.length && han.join("") === target.replace(/\s/g, "");
+    const format = !plain ? "Mixed" : han.length === 1 ? "Single" : "Compound";
+    const term = plain ? han.join("") : target;
+    const reading = promptReading(fields.pinyin);
+    const en = promptField(fields.meaning_en), fr = promptField(fields.meaning_fr);
+    const traditional = promptField(fields.traditional);
+    const context = ["Simplified Hanzi: "+term];
+    if (reading) context.push("Selected reading: "+reading);
+    if (en) context.push("English meaning: "+en);
+    if (fr) context.push("French translation: "+fr);
+    if (format === "Single" && traditional !== term && /^[\p{Unified_Ideograph}〇]$/u.test(traditional))
+      context.push("Traditional form: "+traditional);
+
+    const lines = [term,reading,en,fr].filter(Boolean);
+    const compact = text => text && text.length <= 48 && text.split(" ").length <= 8;
+    const complete = reading && compact(en) && compact(fr);
+    let exact = false;
+    // Worked examples apply only to their reviewed reading and sense.
+    const sample = sections.get(term)?.split("\n");
+    const same = (a,b) => a.toLowerCase() === b.toLowerCase();
+    if (sample && sample[1] === term && sample.length >= 5 && same(sample[2],reading) &&
+        same(sample[3],en) && (!fr || same(sample[4],fr))) {
+      context.push("Art direction: "+sample[0]);
+      lines.splice(0,lines.length,...sample.slice(1));
+      exact = true;
+    } else if (format === "Mixed") {
+      exact = !!complete;
+    } else {
+      const blocks = (fields.components || []).map(c =>
+        [promptField(c.hanzi),promptReading(c.pinyin),promptField(c.meaning_en),
+          format === "Single" ? promptField(c.role) : ""])
+        .filter(([glyph]) => /^[\p{Unified_Ideograph}〇]+$/u.test(glyph));
+      const history = format === "Single" ? promptField(fields.history) : "";
+      if (format === "Single" && term === "生") {
+        context.push("Use the whole form. Never decompose it into a modern equation or label 一 as ground.");
+        blocks.length = 0;
+      }
+      const usable = format === "Single" ? blocks.slice(0,3) :
+        blocks.map(b => b[0]).join("") === term ? blocks : [];
+      const ready = usable.length && usable.every(([,py,gloss,role]) =>
+        py && compact(gloss) && (!role || compact(role)));
+      if (history) context.push("Verified origin: "+history);
+      if (complete && (ready || (history && history.split(" ").length <= 15))) {
+        if (ready) for (const [glyph,py,gloss,role] of usable)
+          lines.push(glyph,py,role ? gloss+" · "+role : gloss);
+        if (history && history.split(" ").length <= 15) lines.push("History: "+history);
+        exact = true;
+      } else {
+        for (const block of usable) context.push("Verified component: "+block.filter(Boolean).join(" · "));
+      }
+    }
+    return [sections.get("Request"),context.join("\n"),sections.get("Layout"),sections.get(format),
+      exact ? sections.get("Exact") : sections.get("Prepare")+"\n"+sections.get(format+" additions"),
+      (exact ? "Print text only:" : "Print text only — supplied lines to complete:")+"\n"+lines.join("\n"),
+      sections.get("Finish")].join("\n\n");
+  }
   // END learner cards
   const objectKey = (bucket, name) => JSON.stringify([bucket, name]);
   const cardKey = (card) => objectKey(card.storage_bucket, card.vocabulary_card_path);
@@ -477,6 +566,7 @@
     LEGACY_CARD_BUCKET,
     BUNDLED_CARD,
     imageType,
+    cardPromptLoader,
     cardFilenameMatches: (name, entry) => senseMatches(entry, filenameIdentity(name)),
     cardInventory,
     cardImageAvailable,
