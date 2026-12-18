@@ -83,7 +83,7 @@ function buildPages(root = path.resolve(__dirname, "..")) {
   const text = file => fs.readFileSync(learnerFile(file), "utf8").replace(/\r\n/g, "\n");
   let html = text("index.html");
   assertPublicKey(html);
-  html = replaceOnce(html, /src="\.\/admin\/core\.js(?:\?[^"]*)?"/g, 'src="./learner-vocabulary.js?v=print3"');
+  html = replaceOnce(html, /src="\.\/admin\/core\.js(?:\?[^"]*)?"/g, 'src="./learner-vocabulary.js?v=print4"');
   html = replaceOnce(html, /^const localAdminServer=\["127\.0\.0\.1","localhost"\]\.includes\(location\.hostname\);$/gm,
     "const localAdminServer=false;");
   // The runtime also verifies the exact origin. Preview and GitHub builds cannot use this callback.

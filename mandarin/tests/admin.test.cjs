@@ -303,7 +303,9 @@ test("card generation refuses missing verification, sources, component roles or 
     role: "visual_mnemonic",
     verification_status: "verified",
   });
+  s.entries[0].meaning_fr = "pomme";
   const svg = A.renderCard(s, "apple");
+  assert.doesNotMatch(svg, /pomme/);
   assert.match(svg, /History — verified/);
   assert.match(svg, /Mnemonic — invented/);
   assert.match(svg, /&lt;test&gt;/);
@@ -601,8 +603,8 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     assert.match(imagePrompt, /Portrait 2:3/);
     assert.match(imagePrompt, /Generate ONE finished, standalone illustrated vocabulary-card image/);
     assert.doesNotMatch(imagePrompt, /\{\{\w+\}\}/);
-    assert.match(imagePrompt, /French translation/);
-    assert.doesNotMatch(imagePrompt, /respell|pronunciation|phonetic|French[- ]ear/i);
+    assert.match(imagePrompt, /only Chinese characters, official pinyin and English explanations/);
+    assert.doesNotMatch(imagePrompt, /respell|pronunciation|phonetic|French|naître|élève|Camarade|aujourd|\bcru\b/i);
     assert.match(imagePrompt, /one block per constituent/);
     assert.doesNotMatch(imagePrompt, /Existing private clue|Test-only verified-history fixture|Invented scene|Unspecified/);
     w.document.querySelector("#generate").click();

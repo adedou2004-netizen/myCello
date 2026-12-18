@@ -134,7 +134,7 @@ test("the static app starts at the domain root and uses hosted learner services 
     assert.match(prompt, /single character/);
     assert.match(prompt, /Print text only/);
     const compound = await dom.window.palaceImagePrompt({ simplified: "今天", pinyin: "jin1tian1", meaning: "today" });
-    assert.match(compound, /今天\njīntiān\nToday\nAujourd’hui/);
+    assert.match(compound, /今天\njīntiān\nToday/);
     assert.doesNotMatch(compound, /single character|Unspecified/);
     assert.ok(assetRequests.includes("/docs/design/vocabulary_card_image_prompt.md"));
     assert.deepEqual(errors, []);

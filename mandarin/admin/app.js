@@ -670,7 +670,7 @@ async function completeCardRequest(id) {
   });
   return imageRequest({
     hanzi:word.hanzi, pinyin:word.pinyin, meaning_en:word.meaning_en,
-    meaning_fr:word.meaning_fr, traditional:word.traditional_hanzi,
+    traditional:word.traditional_hanzi,
     components, history:research?.verified_origin_en
   });
 }

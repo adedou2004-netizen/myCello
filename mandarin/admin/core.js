@@ -160,7 +160,7 @@
     return async fields => {
       const target = promptField(fields.hanzi);
       if (!target) throw Error("Choose a vocabulary term first.");
-      template ||= fetch(new URL("docs/design/vocabulary_card_image_prompt.md?v=print3", base).href,
+      template ||= fetch(new URL("docs/design/vocabulary_card_image_prompt.md?v=print4", base).href,
         {cache:"no-store"}).then(async response => {
         if (!response.ok) throw Error("Cannot load the card template.");
         const parts = (await response.text()).replace(/\r/g, "").split(/^## (.+)$/gm);
@@ -191,24 +191,23 @@
     const format = !plain ? "Mixed" : han.length === 1 ? "Single" : "Compound";
     const term = plain ? han.join("") : target;
     const reading = promptReading(fields.pinyin);
-    const en = promptField(fields.meaning_en), fr = promptField(fields.meaning_fr);
+    const en = promptField(fields.meaning_en);
     const traditional = promptField(fields.traditional);
     const context = ["Simplified Hanzi: "+term];
     if (reading) context.push("Selected reading: "+reading);
     if (en) context.push("English meaning: "+en);
-    if (fr) context.push("French translation: "+fr);
     if (format === "Single" && traditional !== term && /^[\p{Unified_Ideograph}〇]$/u.test(traditional))
       context.push("Traditional form: "+traditional);
 
-    const lines = [term,reading,en,fr].filter(Boolean);
+    const lines = [term,reading,en].filter(Boolean);
     const compact = text => text && text.length <= 48 && text.split(" ").length <= 8;
-    const complete = reading && compact(en) && compact(fr);
+    const complete = reading && compact(en);
     let exact = false;
     // Worked examples apply only to their reviewed reading and sense.
     const sample = sections.get(term)?.split("\n");
     const same = (a,b) => a.toLowerCase() === b.toLowerCase();
-    if (sample && sample[1] === term && sample.length >= 5 && same(sample[2],reading) &&
-        same(sample[3],en) && (!fr || same(sample[4],fr))) {
+    if (sample && sample[1] === term && sample.length >= 4 && same(sample[2],reading) &&
+        same(sample[3],en)) {
       context.push("Art direction: "+sample[0]);
       lines.splice(0,lines.length,...sample.slice(1));
       exact = true;
@@ -476,7 +475,7 @@
     if (e.example?.hanzi) {
       paragraph(
         "Example",
-        e.example.hanzi + " · " + e.example.pinyin + " · " + e.example.meaning,
+        e.example.hanzi + " · " + displayPinyin(e.example.pinyin) + " · " + e.example.meaning,
       );
     }
     paragraph(
@@ -485,7 +484,7 @@
         .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
         .join("; "),
     );
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${y + 25}" viewBox="0 0 960 ${y + 25}"><rect width="960" height="100%" rx="30" fill="#fff7f0"/><g fill="#15135d" font-family="sans-serif"><text x="54" y="180" font-size="${e.hanzi.length > 3 ? 90 : 140}">${xml(e.hanzi)}</text><text x="54" y="255" font-size="44">${xml(displayPinyin(e.pinyin))}</text><text x="54" y="315" font-size="32">${xml(e.meaning_en)}</text><text x="54" y="355" font-size="26">${xml(e.meaning_fr || "")}</text><image x="540" y="35" width="380" height="470" href="${e.illustration}"/>${paragraphs.join("")}</g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${y + 25}" viewBox="0 0 960 ${y + 25}"><rect width="960" height="100%" rx="30" fill="#fff7f0"/><g fill="#15135d" font-family="sans-serif"><text x="54" y="180" font-size="${e.hanzi.length > 3 ? 90 : 140}">${xml(e.hanzi)}</text><text x="54" y="255" font-size="44">${xml(displayPinyin(e.pinyin))}</text><text x="54" y="315" font-size="32">${xml(e.meaning_en)}</text><image x="540" y="35" width="380" height="470" href="${e.illustration}"/>${paragraphs.join("")}</g></svg>`;
   }
   function promptErrors(s, entryId) {
     const e = s.entries.find((x) => x.id === entryId);
@@ -538,17 +537,17 @@
     const r = s.research.find((x) => x.entry_id === entryId);
     const components = s.components.filter((x) => x.entry_id === entryId).map(c => {
       const p = s.entries.find(x => x.id === c.component_entry_id);
-      return { hanzi: p.hanzi, pinyin: p.pinyin, meaning: p.meaning_en, role: c.role, explanation: c.explanation_en };
+      return { hanzi: p.hanzi, pinyin: displayPinyin(p.pinyin), meaning: p.meaning_en, role: c.role, explanation: c.explanation_en };
     });
     return [
-      "Create a DRAFT vocabulary card for " + e.hanzi + " (" + e.pinyin + "), meaning " + e.meaning_en + (e.meaning_fr ? "; French: " + e.meaning_fr : "") + ".",
-      "Mandatory portrait orientation, 2:3 aspect ratio, target 1024 × 1536 pixels. Smartphone-readable vertical layout, very large correct Hanzi, tone-marked pinyin and meaning, generous margins and high contrast. No square or landscape cards.",
+      "Create a DRAFT vocabulary card for " + e.hanzi + " (" + displayPinyin(e.pinyin) + "), meaning " + e.meaning_en + ".",
+      "Mandatory portrait orientation, 2:3 aspect ratio, target 1024 × 1536 pixels. Smartphone-readable vertical layout, very large correct Hanzi, tone-marked pinyin and meaning, generous margins and high contrast. No square or landscape cards. Print only Chinese characters, official tone-marked Hanyu Pinyin and English explanations.",
       "Formation type: " + r.formation_type,
       "Verified history: " + r.verified_origin_en,
       "Sources (research reference only; do not print lengthy URLs on artwork): " + JSON.stringify(r.sources),
       "Components: " + (components.length ? JSON.stringify(components) : "Decomposition not applicable."),
       "Memory trick (" + e.mnemonic_type + "; clearly separate from historical facts): " + e.mnemonic,
-      "Example: " + e.example.hanzi + " · " + e.example.pinyin + " · " + e.example.meaning,
+      "Example: " + e.example.hanzi + " · " + displayPinyin(e.example.pinyin) + " · " + e.example.meaning,
       "Vivid consistent watercolor illustration showing the memory trick. Use large component Hanzi, pinyin and meanings where relevant. Do not invent historical claims. Keep as Draft until explicit approval; never upload or publish automatically."
     ].join("\n");
   }

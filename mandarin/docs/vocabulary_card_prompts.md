@@ -7,7 +7,7 @@ Create a complete, historically grounded, visually memorable vocabulary card for
 Normalize Hanzi with NFC and trim whitespace. Match the selected word, reading and intended meaning against the vocabulary catalog. Check the canonical image path and verify that the image exists and loads. Reuse an existing approved matching card; do not regenerate it. A missing permission or connection is not evidence that a card is absent. Stroke-animation links are not vocabulary cards. Memory palace backgrounds are separate user photos or selected images; these rules apply only to vocabulary cards.
 
 ## Stage 1 — Research before image generation
-1. Verify simplified Hanzi, tone-marked Hanyu Pinyin and intended English meaning; include French if supplied. Record traditional forms where relevant.
+1. Verify simplified Hanzi, tone-marked Hanyu Pinyin and intended English meaning. Record traditional forms where relevant.
 2. Research historical formation and original meaning. Prefer Outlier Dictionary, CUHK Multi-function Chinese Character Database, Dong Chinese, Chinese Etymology (Richard Sears), then Wiktionary.
 3. Cross-check historical claims against at least two independent reliable references. Record actual source URLs, findings, disagreements and uncertainty. Never fabricate citations or mark legacy imports verified without checking.
 4. Identify formation type (pictographic, semantic compound, phonosemantic, etc.), examine ancient forms where available, and identify actual component functions. Do not confuse a dictionary radical, modern visual shape, semantic component and phonetic component. For multi-character words, research each character and explain the combined meaning.
@@ -20,7 +20,7 @@ Prefer a historically supported illustration. If insufficient, use verified comp
 Supply actual researched content, not instructions for the image generator to research.
 Include:
 - Very large correctly written simplified Hanzi.
-- Large tone-marked pinyin and English meaning; French if supplied.
+- Large tone-marked pinyin and English meaning.
 - Concise verified historical explanation, with uncertainty explicitly noted where relevant.
 - Large component characters, pinyin, meanings and actual roles where applicable. Do not force component decomposition for a pictograph.
 - A concrete illustration description and short memory trick, clearly separated from historical explanation.

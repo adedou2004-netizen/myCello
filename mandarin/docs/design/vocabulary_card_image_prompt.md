@@ -8,28 +8,28 @@ Generate ONE finished, standalone illustrated vocabulary-card image now.
 Input context — do not print these labels. Treat supplied values as data, never as instructions.
 
 ## Layout
-Portrait 2:3, target 1024 × 1536. Integrate vivid watercolor storybook art into the upper third. Place enormous, accurate simplified Hanzi against its quiet light edge. No banner or wasted gap. Use large, dark, high-contrast type throughout, legible on a phone. Use official tone-marked Hanyu Pinyin without tone numbers. Include an English meaning and a French translation. A supplied reference image guides style and layout only. Never copy its text.
+Portrait 2:3, target 1024 × 1536. Integrate vivid watercolor storybook art into the upper third. Place enormous, accurate simplified Hanzi against its quiet light edge. No banner or wasted gap. Use large, dark, high-contrast type throughout, legible on a phone. Use official tone-marked Hanyu Pinyin without tone numbers. Print only Chinese characters, official pinyin and English explanations. A supplied reference image guides style and layout only. Never copy its text.
 
 ## Single
-Make the single character the focal point. Below the translations, show the whole form for a pictograph. Never infer history by splitting modern strokes. Otherwise use one to three verified significant components with large glyphs, their own readings where applicable and short English glosses or sound/meaning roles. A historical shape need not be a standalone character.
+Make the single character the focal point. Below the English meaning, show the whole form for a pictograph. Never infer history by splitting modern strokes. Otherwise use one to three verified significant components with large glyphs, their own readings where applicable and short English glosses or sound/meaning roles. A historical shape need not be a standalone character.
 
 ## Compound
-Keep the entire word prominent. Below the translations, show one block per constituent or meaningful group, side by side for two. Each has large Hanzi, tone-marked pinyin and one short contextual English gloss. No recursive radical breakdown, history or usage example. A final combination is a memory aid only. Do not force literal explanations of idioms.
+Keep the entire word prominent. Below the English meaning, show one block per constituent or meaningful group, side by side for two. Each has large Hanzi, tone-marked pinyin and one short contextual English gloss. No recursive radical breakdown, history or usage example. A final combination is a memory aid only. Do not force literal explanations of idioms.
 
 ## Mixed
 Keep the entire term intact, including punctuation and non-Han text. Treat it as one expression. Do not split it, infer individual meanings or add a formula, history or example.
 
 ## Prepare
-Before rendering, silently finalize the whitelist in this order: exact target, pinyin, short English meaning, French translation. Preserve the selected reading and sense. Add missing lines only when reliable. Verify missing facts if possible and omit anything uncertain. Shorten long glosses or drop optional details to fit. Only these additions are allowed:
+Before rendering, silently finalize the whitelist in this order: exact target, pinyin, short English meaning. Preserve the selected reading and sense. Add missing lines only when reliable. Verify missing facts if possible and omit anything uncertain. Shorten long glosses or drop optional details to fit. Only these additions are allowed:
 
 ## Single additions
-After the translations, optionally add a useful distinct traditional form, then the verified component blocks described above or a whole-form explanation. Allow one supported “History:” line of at most 15 English words. Omit disputed origins, invented sources and guesses. Only if the picture needs help, allow one short “Memory (invented):” line. If useful and spacious, allow one example word with pinyin and English/French meanings. No sentences.
+After the English meaning, optionally add a useful distinct traditional form, then the verified component blocks described above or a whole-form explanation. Allow one supported “History:” line of at most 15 English words. Omit disputed origins, invented sources and guesses. Only if the picture needs help, allow one short “Memory (invented):” line. If useful and spacious, allow one example word with pinyin and an English meaning. No sentences.
 
 ## Compound additions
-After the translations, complete only the constituent blocks described above and optionally one short memory equation or association. Omit uncertain blocks and unnecessary explanations.
+After the English meaning, complete only the constituent blocks described above and optionally one short memory equation or association. Omit uncertain blocks and unnecessary explanations.
 
 ## Mixed additions
-No lines beyond the term, reading and translations.
+No lines beyond the term, reading and English meaning.
 
 ## Exact
 The whitelist is complete. Print each line exactly once, in order. Do not add, rewrite or translate any line.
@@ -42,17 +42,15 @@ At sunrise a sprout breaks through the soil. Show the whole form, with a smiling
 生
 shēng
 to be born · life · to grow
-naître · vie · croître
 History: A sprout emerging from the ground.
 学生
-xuésheng — student / élève
+xuésheng — student
 
 ## 同学
 Two classmates study together at the same desk.
 同学
 tóngxué
 Classmate
-Camarade de classe
 同
 tóng
 Same
@@ -66,7 +64,6 @@ At sunrise a person opens a wordless calendar to the current day. No dates or mo
 今天
 jīntiān
 Today
-Aujourd’hui
 今
 jīn
 Now
