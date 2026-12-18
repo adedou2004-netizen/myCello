@@ -182,7 +182,9 @@ function captureRender(lessonId=null){
   </div>
   <details id="capWordEditor"><summary>Edit details or change type</summary>
     <label for="capKind">Save as</label><select id="capKind"><option value="character">Character</option><option value="expression">Expression</option><option value="sentence">More than one line</option></select>
-    <p id="capLookup" class="muted"></p><div class="fields">
+    <p id="capLookup" class="muted"></p>
+    <p id="capAttribution" class="muted hidden">Dictionary source: <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener noreferrer">CC-CEDICT</a> (glosses shortened) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></p>
+    <div class="fields">
       <div><label for="capPinyin">Word pinyin (tone marks)</label><input id="capPinyin" aria-describedby="capToneHelp"><p id="capToneHelp" class="muted">Use tone marks, for example ji?yu?. In pinyin correction, 1 = ?, 2 = ?, 3 = ?, 4 = ?.</p></div>
       <div><label for="capMeaning">Word meaning in English</label><input id="capMeaning"></div>
     </div><button id="capEditEntry" type="button" class="hidden">Edit existing entry in My Words</button>
@@ -266,6 +268,7 @@ function captureReset(){
   for(const id of ['capPart','capCorrection','capAdditional','capWordEditor','capOriginal'])cap(id).open=false;
   for(const id of ['capText','capPinyinCorrect','capPinyin','capMeaning','capMeaningFr','capTranslation','capSourcePinyin','capSource','capNote']){cap(id).value='';cap(id).readOnly=false;}
   for(const id of ['capPinyinChoices','capTokens','capSelected','capLookup'])cap(id).replaceChildren();
+  cap('capAttribution')?.classList.add('hidden');
   cap('capExisting').innerHTML='<option value="">Select text first</option>';
   cap('capSenses').classList.add('hidden');
   captureShowDestination();cap('capKind').value='character';
@@ -651,6 +654,7 @@ function captureStopLookup(){
   clearTimeout(captureLookupTimer);captureLookupTimer=null;
   captureLookup?.controller.abort();
   captureLookup=null;
+  cap('capAttribution')?.classList.add('hidden');
   captureReferences=[];
   cap('capReferenceChoices')?.classList.add('hidden');
 }
@@ -720,6 +724,7 @@ function captureStartLookup(hosted=captureSession.verified){
       captureReferences=words;
       cap('capReference').replaceChildren(new Option('Choose a dictionary match',''),...words.map((word,index)=>new Option(word.pinyin+' · '+word.meaning,String(index))));
       cap('capReferenceChoices').classList.toggle('hidden',!words.length);
+      cap('capAttribution')?.classList.toggle('hidden',!words.some(word=>word.reference));
       cap('capLookup').textContent=words.length?'Multiple matches found. Choose a reading and meaning or enter your own.':'The shared dictionary has multiple matches. Enter the reading and meaning if known.';
     }else if(words.length){
       const word=words[0];
@@ -741,9 +746,8 @@ function captureUseMetadata(word,chosen=false){
   pinyin.value ||= word.pinyin;
   meaning.value ||= word.meaning;
   if(word.reference){
-    const credit=cap('addWordAttribution');
     cap('capLookup').textContent='Reference dictionary match.';
-    if(credit)cap('capLookup').append(' ',...Array.from(credit.childNodes,node=>node.cloneNode(true)));
+    cap('capAttribution')?.classList.remove('hidden');
   }
   captureLookup.word=word;
   captureQueueDraft();
@@ -773,6 +777,11 @@ function captureUpdateSave(){
   const details=awaiting?'Looking up dictionary details…':cap('capKind').value==='sentence'?
     [pinyin,meaning].filter(Boolean).join(' · '):[pinyin||'Pinyin missing',meaning||'English meaning missing'].join(' · ');
   for(const id of ['capReviewMetadata','capSaveMetadata'])cap(id).textContent=text?details:'';
+  if(text&&(captureLookup?.word?.reference||captureReferences.some(word=>word.reference))){
+    const credit=document.createElement('small');
+    credit.append(document.createElement('br'),...Array.from(cap('addWordAttribution').childNodes,node=>node.cloneNode(true)));
+    metadata.append(credit);
+  }
   save.textContent=cap('capLesson').value?'Save to lesson':'Save vocabulary';
   save.disabled=captureSaving||captureSession.busy||!captureSession.verified||!C.han(text)||!!cap('capLessonWarning').textContent;
   cap('capBack').disabled=captureSaving;

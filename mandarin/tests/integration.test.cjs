@@ -10,7 +10,7 @@ function app(storage,openCapture=true,url="https://capture.test/",configure,acco
  w.indexedDB=new IDBFactory();w.confirm=()=>true;w.prompt=()=>null;w.fetch=async()=>({ok:false});w.HTMLElement.prototype.scrollIntoView=()=>{};w.URL.createObjectURL=()=>`blob:test-${Math.random()}`;w.URL.revokeObjectURL=()=>{};
  if(storage)w.localStorage.setItem('mandarinAppV2',JSON.stringify(storage));
  const context=dom.getInternalVMContext();const run=code=>vm.runInContext(code,context);
- for(const file of ['capture-core.js','admin/core.js','learning-stats.js','stats-dashboard.js','shared-lessons.js','dictionary-auth.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
+ for(const file of ['capture-core.js','admin/core.js','learning-stats.js','stats-dashboard.js','help-guide.js','shared-lessons.js','dictionary-auth.js','dictionary-submission.js','dictionary-settings.js'])run(fs.readFileSync(path.join(dir,file),'utf8'));
  configure?.(w,run);
  run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);run(fs.readFileSync(path.join(dir,'capture.js'),'utf8'));run(fs.readFileSync(path.join(dir,'palaces.js'),'utf8'));if(openCapture)run("select('capture')");
  run(`const testUUID=(group,index)=>'00000000-0000-4000-8000-'+group+String(index).padStart(11,'0');
@@ -2673,4 +2673,176 @@ test("Standalone fictional Stats demo covers three profiles without learner stor
     assert.equal(doc.querySelector("#stat-body-growth").hidden,false);
     assert.equal(dom.window.localStorage.length,0);
   }finally{dom.window.close()}
+});
+
+function helpFixture(){
+  const a=app();
+  a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  a.w.HTMLDialogElement.prototype.close=function(){if(!this.open)return;this.open=false;this.dispatchEvent(new a.w.Event("close"));};
+  return a;
+}
+
+for(const target of ["included-lessons","new-lesson","capture"]){
+  test("Help protects unsubmitted paste before "+target,()=>{
+    const a=helpFixture();
+    try{
+      a.run('select("lessons");openLessonEditor()');
+      const input=a.$("lessonPasteInput"), draft="学校 | xuéxiào | school";
+      input.value=draft;
+      let calls=0,allow=false;
+      a.w.confirm=()=>{calls++;return allow;};
+      const navigate=()=>{
+        a.$("appHelp").click();
+        a.$("help-btn-getting-started").click();
+        a.w.document.querySelector('[data-help-nav="'+target+'"]').click();
+      };
+      a.$("appHelp").click();
+      a.$("appInfo").close();
+      assert.equal(a.$("lessonPasteInput").value,draft);
+      assert.equal(calls,0);
+      navigate();
+      assert.equal(calls,1);
+      assert.equal(a.run("tab"),"lesson-editor");
+      assert.equal(a.$("lessonPasteInput"),input);
+      assert.equal(input.value,draft);
+      input.value+="\n书 | shū | book";
+      allow=true;
+      navigate();
+      assert.equal(calls,2);
+      assert.equal(a.run("tab"),{"included-lessons":"lessons","new-lesson":"lesson-editor",capture:"capture"}[target]);
+      if(target==="included-lessons")assert.equal(a.run("lessonTab"),"included");
+      if(target==="new-lesson")assert.equal(a.$("lessonPasteInput").value,"");
+    }finally{a.dom.window.close();}
+  });
+}
+
+test("Lesson guard protects title and manual fields but ignores whitespace",()=>{
+  const a=helpFixture();
+  try{
+    a.run('select("lessons");openLessonEditor()');
+    let calls=0;
+    a.w.confirm=()=>{calls++;return false;};
+    for(const id of ["newLessonName","lessonEditorHanzi","lessonEditorPinyin","lessonEditorMeaning"]){
+      a.$(id).value="书";
+      a.run('select("lessons")');
+      assert.equal(a.$(id).value,"书");
+      a.$(id).value="  ";
+    }
+    a.$("lessonPasteInput").value=" \n ";
+    a.run('select("lessons")');
+    assert.equal(calls,4);
+    assert.equal(a.run("tab"),"lessons");
+  }finally{a.dom.window.close();}
+});
+
+test("Help opens Lessons from list, editor, detail and active practice",()=>{
+  const a=helpFixture();
+  try{
+    const check=()=>{
+      const before=a.run("JSON.stringify([tab,lessonAt,lessonPracticeOrder])");
+      a.$("appHelp").click();
+      assert.equal(a.$("help-btn-lessons").getAttribute("aria-expanded"),"true");
+      a.$("appInfo").close();
+      assert.equal(a.run("JSON.stringify([tab,lessonAt,lessonPracticeOrder])"),before);
+    };
+    a.run('select("lessons")');check();
+    a.run("openLessonEditor()");check();
+    a.run('select("lessons");openLesson(includedLessons()[0].id)');
+    assert.equal(a.run("tab"),"lesson");
+    check();
+    a.$("startPractice").click();
+    assert.ok(a.$("shuffleLesson"));
+    check();
+  }finally{a.dom.window.close();}
+});
+
+test("Stage 4 Help guide maps contexts, toggles independently, copies prompts, preserves state and shows Capture attribution",async()=>{
+  const a=helpFixture();
+  try{
+    const expectedIds=[
+      "getting-started","review-srs","my-words","lessons","capture","memory-palace",
+      "quiz","statistics","ai-tutors","backup-privacy","licenses","troubleshooting"
+    ];
+    const beforeStorage=a.w.localStorage.getItem("mandarinAppV2");
+
+    // 1. Context mapping check
+    const ctxCases=[
+      [{tab:"today"},"review-srs"],
+      [{tab:"library"},"my-words"],
+      [{tab:"lessons"},"lessons"],
+      [{tab:"lesson-editor"},"lessons"],
+      [{tab:"capture"},"capture"],
+      [{tab:"palaces"},"memory-palace"],
+      [{tab:"quiz",quizMode:"listen"},"quiz"],
+      [{tab:"quiz",quizMode:"speak"},"quiz"],
+      [{tab:"quiz",quizMode:"draw"},"quiz"],
+      [{tab:"quiz",quizMode:"stats"},"statistics"],
+      [{settingsOpen:true,tab:"lessons"},"backup-privacy"],
+      [{tab:"other"},"getting-started"],
+    ];
+    for(const [ctx,expected] of ctxCases){
+      assert.equal(a.w.HelpGuide.resolveContextTopic(ctx).topicId,expected);
+    }
+
+    // 2. Open Help from Quiz Speak, verify 12 topics, multi-open, focus restore, and no mutations
+    a.run('select("quiz");quizMode="speak";renderQuiz();');
+    a.$("appHelp").focus();
+    a.$("appHelp").click();
+    assert.equal(a.$("appInfo").open,true);
+    assert.equal(a.$("appInfoTitle").textContent,"Help & learning guide");
+    const renderedIds=[...a.w.document.querySelectorAll(".help-topic")].map(el=>el.dataset.helpTopicId);
+    assert.deepEqual(renderedIds,expectedIds);
+    assert.equal(a.$("help-btn-quiz").getAttribute("aria-expanded"),"true");
+    assert.equal(a.$("help-panel-quiz").hidden,false);
+    assert.ok(a.w.document.querySelector("#help-panel-quiz .help-subblock.is-active .help-badge"));
+
+    // Multi-open: open ai-tutors while quiz stays open
+    a.$("help-btn-ai-tutors").click();
+    assert.equal(a.$("help-btn-quiz").getAttribute("aria-expanded"),"true");
+    assert.equal(a.$("help-btn-ai-tutors").getAttribute("aria-expanded"),"true");
+    assert.equal(a.$("help-panel-ai-tutors").hidden,false);
+
+    // Copy prompt with clipboard and fallback
+    let copiedText="";
+    Object.defineProperty(a.w.navigator,"clipboard",{configurable:true,value:{writeText:async t=>{copiedText=t;}}});
+    a.w.document.querySelector('[data-copy-prompt="discover"]').click();
+    await new Promise(r=>setTimeout(r,10));
+    assert.match(copiedText,/Hanzi \| pinyin \| English/);
+    assert.match(a.w.document.querySelector('[data-copy-status="discover"]').textContent,/Copied/);
+
+    Object.defineProperty(a.w.navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw Error("blocked");}}});
+    a.w.document.querySelector('[data-copy-prompt="story"]').click();
+    await new Promise(r=>setTimeout(r,10));
+    assert.match(a.w.document.querySelector('[data-copy-status="story"]').textContent,/selected for manual copy/);
+
+    // Close Help restores focus and preserves Quiz Speak + storage
+    a.$("appInfo").close();
+    assert.equal(a.w.document.activeElement,a.$("appHelp"));
+    assert.equal(a.run("tab"),"quiz");
+    assert.equal(a.run("quizMode"),"speak");
+    assert.equal(a.w.localStorage.getItem("mandarinAppV2"),beforeStorage);
+
+    // 3. Getting started shortcuts respect unsaved-work guards
+    a.run('select("lessons");openLessonEditor();');
+    a.$("lessonPasteInput").value="山 | shān | mountain";
+    a.$("stageLessonPaste").click();
+    let confirmCalls=0;
+    a.w.confirm=()=>{confirmCalls++;return false;};
+    a.$("appHelp").click();
+    a.$("help-btn-getting-started").click();
+    a.w.document.querySelector('[data-help-nav="capture"]').click();
+    assert.equal(confirmCalls,1);
+    assert.equal(a.run("tab"),"lesson-editor");
+
+    a.w.confirm=()=>true;
+    a.$("appHelp").click();
+    a.$("help-btn-getting-started").click();
+    a.w.document.querySelector('[data-help-nav="capture"]').click();
+    assert.equal(a.run("tab"),"capture");
+
+    // 4. Capture CC-CEDICT attribution visibility on reference match
+    a.run('captureLookup={autofilled:{}};captureUseMetadata({pinyin:"xuéxiào",meaning:"school",reference:true})');
+    assert.equal(a.$("capAttribution").classList.contains("hidden"),false);
+    assert.match(a.$("capAttribution").textContent,/CC-CEDICT.*CC BY-SA 4\.0/);
+  }finally{a.dom.window.close()}
 });

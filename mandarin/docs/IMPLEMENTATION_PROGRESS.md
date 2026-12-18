@@ -2,6 +2,14 @@
 
 This is a dated implementation history. Its “prepared locally,” “pending,” and “active” statements describe the state at the time of each entry and are superseded where later evidence exists. Current production and pilot history is in [HOSTED_DICTIONARY_ROLLOUT_RECORD.md](HOSTED_DICTIONARY_ROLLOUT_RECORD.md); open implementation gates are in [active/](active/README.md).
 
+## V1 learner Stage 4
+
+### Scoped GitHub Pages update · December 18, 2026
+
+The Help guide protects unsubmitted lesson text, titles and manual fields during shortcut navigation. Lesson details and practice now open the Lessons topic. Restore keeps a recovery copy only when a localStorage snapshot exists. Exported Capture draft fields are not reapplied by restore. Backup format and restore behavior are unchanged.
+
+The release includes Capture attribution and the [resource inventory](THIRD_PARTY_LICENSES.md). Physical Android acceptance is deferred by owner decision. Commercial review remains open.
+
 ## V1 learner Stage 3
 
 ### Statistics release candidate · December 17, 2026

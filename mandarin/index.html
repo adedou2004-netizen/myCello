@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mandarin</title>
 <link rel="stylesheet" href="./capture.css?v=capture-crop1">
-<link rel="stylesheet" href="./lessons.css?v=stats3panels">
+<link rel="stylesheet" href="./lessons.css?v=help4">
 <link rel="stylesheet" href="./palaces.css?v=pinlabels1">
 <style>
 :root{--green:#58CC02;--green-d:#46A302;--ink:#3C3C3C;--muted:#777;--line:#E5E5E5;--bg:#F7F7F7;--blue:#1CB0F6}
@@ -99,7 +99,7 @@ dialog::backdrop{background:#0008}
 <button data-tab="palaces" disabled>Palaces</button>
 <button data-tab="quiz" disabled>Quiz</button>
 </nav>
-<dialog id="appInfo" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
+<dialog id="appInfo" class="help-dialog" aria-labelledby="appInfoTitle"><div class="dlghead"><strong id="appInfoTitle"></strong><form method="dialog"><button>Close</button></form></div><div id="appInfoBody" class="dlgbody"></div></dialog>
 <dialog class="lesson-dialog" id="addWordDialog" aria-labelledby="addWordHeading">
   <form id="addWordForm">
     <h2 id="addWordHeading">Add Word</h2>
@@ -187,6 +187,7 @@ dialog::backdrop{background:#0008}
 <script src="./progress-store.js"></script>
 <script src="./learning-stats.js?v=stats3"></script>
 <script src="./stats-dashboard.js?v=stats3panels"></script>
+<script src="./help-guide.js?v=help4"></script>
 <script src="./dictionary-auth.js?v=auth-recovery2"></script>
 <script src="./dictionary-submission.js?v=read-only-receipts1"></script>
 <script src="./dictionary-settings.js?v=auth-recovery1"></script>
@@ -878,7 +879,9 @@ function lessonEditorMode(mode){
   $("#lessonInputStatus").textContent="";
 }
 function leaveLessonEditor(){
-  if((lessonEditor?.rows.length||lessonCoverChanged()||lessonEditor?.coverRead)&&!confirm("Discard your unsaved lesson changes? Choose Cancel to keep editing."))return false;
+  const pending=["newLessonName","lessonPasteInput","lessonEditorHanzi","lessonEditorPinyin","lessonEditorMeaning"]
+    .some(id=>{const field=$("#"+id);return field&&!field.readOnly&&field.value.trim()!=="";});
+  if((pending||lessonEditor?.rows.length||lessonCoverChanged()||lessonEditor?.coverRead)&&!confirm("Discard your unsaved lesson changes? Choose Cancel to keep editing."))return false;
   lessonEditor=null;
   return true;
 }
@@ -2176,20 +2179,24 @@ function select(which,collection="personal",captureLessonId=null){
   if(which==="library") renderLibrary();
   if(which==="palaces") renderPalaces();
   if(which==="quiz") renderQuiz();
+  return true;
 }
 function startApp(){
   if(!tab) select(dueIds().length?"today":"lessons");
   $("#app").removeAttribute("aria-busy");
   for(const button of document.querySelectorAll("nav button")) button.disabled=false;
-  $("#appHelp").onclick=()=>showAppInfo("Help",[
-    ...(tab==="quiz"&&quizMode==="stats"?[
-      "Learned includes words in Review or Known status or with three recorded lesson passes, unless excluded from SRS. Other complete words are still learning. Incomplete ones are unclassified. Verification can overlap any group.",
-      "The listening goal counts each single Hanzi once after a correct Hear choice without hints. Encountered includes distinct characters in saved simplified and traditional forms. Written recall is not measured separately.",
-      "Practice counts recorded attempts, including skipped and ungraded activity. Only graded attempts affect accuracy. The period applies to practice, quiz results and the review chart. Day boundaries use local time. A dash means no measurement.",
-      "Review is self-assessed. Streaks count consecutive review days through today or yesterday. Delayed recall uses the latest previous graded review of the same word. Older activity may be missing. Vocabulary growth starts with recorded daily totals."
-    ]:[]),
-    "Practice saved or included lessons in Lessons. Review shows words ready for spaced repetition. Use Capture to add vocabulary to your own lessons."
-  ].join("\n\n"));
+  $("#appHelp").onclick=()=>HelpGuide.openHelpGuide({
+    dialog:$("#appInfo"),
+    titleEl:$("#appInfoTitle"),
+    bodyEl:$("#appInfoBody"),
+    opener:$("#appHelp"),
+    context:{settingsOpen:!$("#settingsPage").hidden,tab,quizMode},
+    onNavigate:target=>{
+      if(target==="included-lessons")select("lessons","included");
+      else if(target==="new-lesson"){if(select("lessons","personal"))openLessonEditor();}
+      else if(target==="capture")select("capture");
+    }
+  });
   $("#appSettings").onclick=()=>select("settings");
   $("#settingsBack").innerHTML=screenIcon("back");
   $("#settingsBack").onclick=()=>closeSettings(true);
@@ -2200,7 +2207,10 @@ function startApp(){
 }
 function showAppInfo(title,text){
   $("#appInfoTitle").textContent=title;
-  $("#appInfoBody").replaceChildren(Object.assign(document.createElement("p"),{textContent:text}));
+  const p=document.createElement("p");
+  p.className="help-plain";
+  p.textContent=text;
+  $("#appInfoBody").replaceChildren(p);
   $("#appInfo").showModal();
 }
 document.querySelectorAll("nav button").forEach(b=>{
@@ -2217,7 +2227,7 @@ if(learningStore&&storageBaseline===null&&!storageLoadError) void learningReady.
 else startApp();
 if(storageLoadError){const warning=document.createElement('p');warning.id='learningStorageWarning';warning.setAttribute('role','alert');warning.textContent='Your saved dictionary could not be read. Existing data has not been overwritten. Open Settings → Backup & recovery to restore a backup.';document.querySelector('header').append(warning);}
 </script>
-<script src="./capture.js?v=stats3"></script>
+<script src="./capture.js?v=help4"></script>
 <script src="./palaces.js?v=template-picker1"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ const publicAssets = [
   "docs/design/vocabulary_card_image_prompt.md",
   "learning-stats.js",
   "stats-dashboard.js",
+  "help-guide.js",
   "lesson-dictionary-worker.js",
   "lessons.css",
   "memory-palace/hui.svg",
