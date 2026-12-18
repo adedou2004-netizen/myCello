@@ -160,7 +160,7 @@
     return async fields => {
       const target = promptField(fields.hanzi);
       if (!target) throw Error("Choose a vocabulary term first.");
-      template ||= fetch(new URL("docs/design/vocabulary_card_image_prompt.md?v=print2", base).href,
+      template ||= fetch(new URL("docs/design/vocabulary_card_image_prompt.md?v=print3", base).href,
         {cache:"no-store"}).then(async response => {
         if (!response.ok) throw Error("Cannot load the card template.");
         const parts = (await response.text()).replace(/\r/g, "").split(/^## (.+)$/gm);

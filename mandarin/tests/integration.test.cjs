@@ -1321,7 +1321,7 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   await a.run('openVocabularyCard(entry("s10"))');
   assert.match(a.$('memoryAidStatus').textContent,/Could not check/);
   assert.equal(a.$('palacePromptDlg').open,false);
-  a.w.fetch=async url=>String(url).endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print2')
+  a.w.fetch=async url=>String(url).endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print3')
     ? {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')}
     : {status:204,ok:true};
   await a.run('openVocabularyCard(entry("s10"))');
@@ -1334,6 +1334,27 @@ test('a failed card lookup offers an error and a confirmed absence offers creati
   assert.equal(a.$('palacePromptCopy').disabled,false);
  }finally{a.dom.window.close()}
 });
+test("Card prompts keep French translations without pronunciation instructions",async()=>{
+  const a=app(undefined,false);
+  try{
+    const template=fs.readFileSync(path.join(dir,"docs/design/vocabulary_card_image_prompt.md"),"utf8");
+    a.w.fetch=async()=>({ok:true,text:async()=>template});
+    for(const word of [
+      {simplified:"生",pinyin:"sheng1",meaning:"raw",meaning_fr:"cru"},
+      {simplified:"同学",pinyin:"tong2xue2",meaning:"classmate"},
+      {simplified:"今天",pinyin:"jin1tian1",meaning:"today"},
+      {simplified:"书",pinyin:"shu1",meaning:"book"},
+      {simplified:"A·生",meaning:"mixed"}
+    ]){
+      const text=await a.w.palaceImagePrompt(word);
+      assert.match(text,/French translation/);
+      assert.match(text,/official tone-marked Hanyu Pinyin/);
+      assert.doesNotMatch(text,/respell|pronunciation|phonetic|French[- ]ear/i);
+      if(word.meaning_fr)assert.match(text,/生\nshēng\nraw\ncru/);
+    }
+  }finally{a.dom.window.close()}
+});
+
 test("Card prompt dialog copies only the selected format and exact reviewed print lines",async()=>{
   const a=app(undefined,false);
   try{
@@ -1428,7 +1449,7 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
   const requests=[];
   a.w.fetch=async (url,options)=>{
    requests.push({url:new URL(url),options});
-   if(url.endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print2'))return {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')};
+   if(url.endsWith('/docs/design/vocabulary_card_image_prompt.md?v=print3'))return {ok:true,text:async()=>fs.readFileSync(path.join(dir,'docs/design/vocabulary_card_image_prompt.md'),'utf8')};
    if(url.includes('/rest/v1/')){
     const character=requests.at(-1).url.searchParams.get('subject_text');
     return {ok:true,json:async()=>character==='eq.学'?[{

@@ -602,6 +602,7 @@ test("administration UI searches, blocks incomplete cards, persists drafts and r
     assert.match(imagePrompt, /Generate ONE finished, standalone illustrated vocabulary-card image/);
     assert.doesNotMatch(imagePrompt, /\{\{\w+\}\}/);
     assert.match(imagePrompt, /French translation/);
+    assert.doesNotMatch(imagePrompt, /respell|pronunciation|phonetic|French[- ]ear/i);
     assert.match(imagePrompt, /one block per constituent/);
     assert.doesNotMatch(imagePrompt, /Existing private clue|Test-only verified-history fixture|Invented scene|Unspecified/);
     w.document.querySelector("#generate").click();
