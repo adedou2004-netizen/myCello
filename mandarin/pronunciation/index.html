@@ -26,7 +26,7 @@ h1{font-size:18px;margin:2px 0}.heading{font-size:14px;font-weight:750;margin:0 
 <main class="panel">
 <div class="picker"><label for="word">Vocabulary</label><select id="word" aria-label="Choose vocabulary"></select></div>
 <div id="glyph" class="word" lang="zh">书</div><div id="pinyin" class="py">shū</div><div id="meaning" class="meaning">book</div>
-<div class="heading">Dictionary pronunciation</div>
+<div class="heading" id="refHeading">Dictionary pronunciation</div>
 <div class="soundRow"><button id="playRef" class="primary" disabled>▶ Hear it</button></div>
 <div id="refStatus" class="small" role="status">Loading saved dictionary audio…</div>
 <div class="heading" style="margin-top:14px">Your pronunciation</div>
@@ -35,29 +35,67 @@ h1{font-size:18px;margin:2px 0}.heading{font-size:14px;font-weight:750;margin:0 
 <div class="heading" style="margin-top:14px">Both sounds, same start and finish</div>
 <div class="legend"><span style="color:#15958c">Dictionary on top</span> · <span style="color:#266dda">Yours below</span></div>
 <canvas id="compare" aria-label="Both recordings aligned"></canvas>
-<div class="small">Both recordings are stretched to the same width, so you can compare one on top of the other.</div>
+<div class="small">When a dictionary recording is available, both recordings are stretched to the same width for comparison.</div>
 <div class="heading" style="margin-top:14px">Tone shape</div>
 <div class="legend"><span style="color:#94a3b8">Expected</span> · <span style="color:#15958c">Dictionary</span> · <span style="color:#266dda">Yours</span></div>
 <canvas id="pitch" aria-label="Pitch contour comparison"></canvas>
 <div id="toneLabel" class="small"></div>
 </main>
+<script src="../shared-lessons.js?v=shared-catalog2"></script>
 <script>
 "use strict";
 const API="https://dbqrenlvinqheyjppxby.supabase.co/functions/v1/mandarin-dictionary-audio";
 const $=id=>document.getElementById(id);
-let context,reference=null,mine=null,recorder=null,stream=null,chunks=[],generation=0;
+let context,reference=null,mine=null,recorder=null,stream=null,generation=0;
+let playing,utterance,request;
 const audioCtx=()=>context||(context=new (window.AudioContext||window.webkitAudioContext)());
 function getEntries(){
 try{const saved=JSON.parse(localStorage.getItem("mandarinAppV2")||"null");
-if(saved&&Array.isArray(saved.entries))return saved.entries.filter(x=>x.simplified&&x.pinyin).map(x=>({text:x.simplified,pinyin:x.pinyin,meaning:x.meaning||""}));}catch(e){}
+if(saved&&Array.isArray(saved.entries)&&saved.entries.length)return saved.entries.filter(x=>x.simplified&&x.pinyin).map(x=>({
+  text:x.simplified,pinyin:x.pinyin,meaning:x.meaning||"",id:x.centralDictionaryId||x.entry_id,
+  audio:x.centralAudioPath||x.audio_path
+}));}catch(e){}
 return [{text:"书",pinyin:"shū",meaning:"book"}];
 }
 const entries=getEntries();
 const params=new URLSearchParams(location.search),requested=params.get("word")||"书";
-if(!entries.some(x=>x.text===requested))entries.unshift({text:requested,pinyin:"",meaning:""});
+const requestedReading=params.get("pinyin")||"";
+function readingKey(value){
+  // A legacy single syllable may be stored as "er4" instead of "èr".
+  const py=String(value||"").normalize("NFC").trim().toLowerCase();
+  const tone=toneOf(py);
+  const marks=/[\u0304\u0301\u030c\u0300]/g;
+  if(tone&&!/[\s'-]/.test(py)&&py.normalize("NFD").match(marks)?.length===1)
+    return py.normalize("NFD").replace(marks,"").normalize("NFC")+tone;
+  return py;
+}
+const wanted=x=>x.text===requested&&(!requestedReading||readingKey(x.pinyin)===readingKey(requestedReading));
+if(!entries.some(wanted))entries.unshift({text:requested,pinyin:requestedReading,meaning:""});
 const select=$("word");
 entries.forEach((e,i)=>{const option=document.createElement("option");option.value=String(i);option.textContent=e.text+" · "+e.pinyin;select.append(option)});
-select.value=String(Math.max(0,entries.findIndex(x=>x.text===requested)));
+select.value=String(entries.findIndex(wanted));
+const originURL=new URL(API).origin;
+function savedAudio(chosen){
+  const direct=chosen.id&&SharedLessons.audioUrl(chosen.audio,originURL);
+  try{
+    const cache=JSON.parse(localStorage.getItem("mandarinPublishedLessonCatalogV1"));
+    if(!cache?.payload)return direct;
+    const urls=new Set();
+    for(const lesson of SharedLessons.parse(cache.payload)){
+      for(const word of lesson.words){
+        if(word.simplified!==chosen.text||readingKey(word.pinyin)!==readingKey(chosen.pinyin)){
+          if(word.id===chosen.id)return null;
+          continue;
+        }
+        const url=SharedLessons.audioUrl(word.audio_path,originURL);
+        if(url&&word.id===chosen.id)return url;
+        if(url)urls.add(url);
+      }
+    }
+    if(!direct&&urls.size===1)return [...urls][0];
+  }catch{/* A missing or invalid catalog must not prevent device playback. */}
+  return direct;
+}
 function draw(canvas,buffer,color){
 const ratio=window.devicePixelRatio||1,w=canvas.width=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=canvas.height=Math.round(62*ratio),ctx=canvas.getContext("2d");
 ctx.clearRect(0,0,w,h);ctx.strokeStyle="#d2dbe6";ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
@@ -177,53 +215,124 @@ function drawPitch(){
   curve(M,"#266dda", Math.max(2.5,ratio*2));
 }
 async function decode(blob){return audioCtx().decodeAudioData(await blob.arrayBuffer())}
-async function loadReference(){
-const current=++generation,chosen=entries[Number(select.value)],text=chosen.text;
-$("glyph").textContent=text;$("pinyin").textContent=chosen.pinyin||"";
-$("meaning").textContent=chosen.meaning||"";reference=null;mine=null;render();
-$("playRef").disabled=true;$("playMine").disabled=true;
-$("mineStatus").textContent="Record a short example; it stays only in this browser tab.";
-$("refStatus").textContent="Loading saved dictionary audio…";
-const u=new URL(location.href);u.searchParams.set("word",text);history.replaceState(null,"",u);
-try{
-const response=await fetch(API+"?text="+encodeURIComponent(text));
-if(!response.ok)throw Error("Dictionary lookup unavailable ("+response.status+")");
-const item=await response.json();
-if(current!==generation)return;
-if(item.pinyin)$("pinyin").textContent=item.pinyin;
-if(!item.audio_url){$("refStatus").textContent="No saved dictionary recording for this entry yet.";return;}
-const audio=await fetch(item.audio_url);
-if(!audio.ok)throw Error("Audio download failed ("+audio.status+")");
-const buffer=await decode(await audio.blob());
-if(current!==generation)return;
-reference=buffer;$("playRef").disabled=false;
-$("refStatus").textContent="Saved recording ready · "+buffer.duration.toFixed(1)+" seconds.";
-render();
-}catch(error){if(current===generation)$("refStatus").textContent="Could not load saved audio: "+error.message}
+function stopPlayback(){
+  if(playing){playing.stop();playing=null}
+  if(utterance){utterance=null;window.speechSynthesis?.cancel()}
 }
-async function play(buffer){if(!buffer)return;const c=audioCtx();await c.resume();const source=c.createBufferSource();source.buffer=buffer;source.connect(c.destination);source.start();}
-$("playRef").onclick=()=>play(reference);$("playMine").onclick=()=>play(mine);
+function deviceFallback(){
+  const supported=!!(window.speechSynthesis?.speak&&window.SpeechSynthesisUtterance);
+  $("refHeading").textContent=supported?"Device pronunciation":"Dictionary pronunciation";
+  $("playRef").disabled=!supported;
+  $("refStatus").textContent=supported?
+    "Hear it uses your device. No dictionary recording is available for waveform or pitch comparison.":
+    "No dictionary recording or device voice is available. You can still record yourself.";
+}
+async function loadReference(){
+  const current=++generation,chosen=entries[Number(select.value)],text=chosen.text;
+  stopPlayback();
+  request?.abort();
+  const requestForEntry=request=new AbortController();
+  const {signal}=requestForEntry;
+  const timer=setTimeout(()=>requestForEntry.abort(),12000);
+  $("glyph").textContent=text;$("pinyin").textContent=chosen.pinyin||"";
+  $("meaning").textContent=chosen.meaning||"";reference=null;mine=null;render();
+  $("playRef").disabled=true;$("playMine").disabled=true;
+  $("mineStatus").textContent="Record a short example; it stays only in this browser tab.";
+  $("refHeading").textContent="Dictionary pronunciation";
+  $("refStatus").textContent="Loading saved dictionary audio…";
+  const u=new URL(location.href);u.searchParams.set("word",text);u.searchParams.set("pinyin",chosen.pinyin);
+  history.replaceState(null,"",u);
+  try{
+    let url=savedAudio(chosen);
+    if(!url){
+      const response=await fetch(API+"?text="+encodeURIComponent(text),{signal});
+      if(!response.ok)throw Error();
+      const item=await response.json();
+      if(current!==generation)return;
+      if((item.simplified&&item.simplified!==text)||(item.hanzi&&item.hanzi!==text)||
+        (chosen.pinyin&&readingKey(item.pinyin)!==readingKey(chosen.pinyin)))return deviceFallback();
+      if(!chosen.pinyin&&item.pinyin){$("pinyin").textContent=item.pinyin;render()}
+      url=SharedLessons.audioUrl(item.audio_path,originURL);
+      if(!url&&item.audio_url){
+        const legacy=new URL(item.audio_url,originURL);
+        if(legacy.origin===originURL&&legacy.pathname.startsWith("/storage/v1/object/"))url=legacy.href;
+      }
+    }
+    if(!url)return deviceFallback();
+    const audio=await fetch(url,{signal});
+    if(!audio.ok)throw Error();
+    const buffer=await decode(await audio.blob());
+    if(current!==generation)return;
+    reference=buffer;$("playRef").disabled=false;
+    $("refStatus").textContent="Saved recording ready · "+buffer.duration.toFixed(1)+" seconds.";
+    render();
+  }catch{if(current===generation)deviceFallback()}
+  finally{clearTimeout(timer)}
+}
+async function play(buffer){
+  if(!buffer||recorder)return;
+  const current=generation,c=audioCtx();
+  stopPlayback();
+  await c.resume();
+  if(current!==generation||recorder)return;
+  const source=c.createBufferSource();
+  source.buffer=buffer;source.connect(c.destination);
+  source.onended=()=>{if(playing===source)playing=null};
+  playing=source;source.start();
+}
+$("playRef").onclick=()=>{
+  if(recorder)return;
+  if(reference)return play(reference);
+  stopPlayback();
+  const voice=new SpeechSynthesisUtterance(entries[Number(select.value)].text);
+  voice.lang="zh-CN";voice.rate=.75;utterance=voice;
+  voice.onend=()=>{if(utterance===voice)utterance=null};
+  voice.onerror=()=>{if(utterance===voice)$("refStatus").textContent="Device playback failed. Check your Mandarin voice settings."};
+  try{speechSynthesis.speak(voice)}catch{voice.onerror()}
+};
+$("playMine").onclick=()=>play(mine);
 function stopRecording(){if(recorder&&recorder.state==="recording")recorder.stop()}
 $("record").onclick=async()=>{
-if(recorder&&recorder.state==="recording"){stopRecording();return;}
-if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){$("mineStatus").textContent="Microphone recording is not supported here. Open in Chrome over HTTPS.";return;}
-try{
-stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];
-const local=new MediaRecorder(stream);recorder=local;
-$("record").textContent="■ Stop";$("record").classList.add("recording");$("mineStatus").textContent="Recording…";
-local.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};
-local.onstop=async()=>{
-stream?.getTracks().forEach(t=>t.stop());stream=null;
-$("record").textContent="● Record";$("record").classList.remove("recording");
-try{mine=await decode(new Blob(chunks,{type:local.mimeType}));$("playMine").disabled=false;$("mineStatus").textContent="Your recording is ready · "+mine.duration.toFixed(1)+" seconds. Tap Mine to listen.";render()}
-catch(e){$("mineStatus").textContent="Could not read this recording. Try Chrome.";}
-chunks=[];recorder=null;
+  if(recorder){stopRecording();return}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){$("mineStatus").textContent="Microphone recording is not supported here. Open in Chrome over HTTPS.";return;}
+  const current=generation;
+  stopPlayback();
+  $("record").disabled=true;
+  try{
+    const input=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(current!==generation){input.getTracks().forEach(t=>t.stop());return}
+    stopPlayback();
+    stream=input;
+    const local=new MediaRecorder(input),chunks=[];
+    recorder=local;
+    $("record").textContent="■ Stop";$("record").classList.add("recording");$("mineStatus").textContent="Recording…";
+    local.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};
+    local.onstop=async()=>{
+      input.getTracks().forEach(t=>t.stop());
+      if(recorder!==local)return;
+      stream=null;recorder=null;
+      $("record").textContent="● Record";$("record").classList.remove("recording");
+      if(current!==generation)return;
+      $("record").disabled=true;
+      try{
+        const buffer=await decode(new Blob(chunks,{type:local.mimeType}));
+        if(current!==generation)return;
+        mine=buffer;$("playMine").disabled=false;
+        $("mineStatus").textContent="Your recording is ready · "+mine.duration.toFixed(1)+" seconds. Tap Mine to listen.";render();
+      }catch{if(current===generation)$("mineStatus").textContent="Could not read this recording. Try Chrome."}
+      finally{if(current===generation)$("record").disabled=false}
+    };
+    local.start();
+  }catch(error){
+    if(current!==generation)return;
+    stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;
+    $("record").textContent="● Record";$("record").classList.remove("recording");
+    $("mineStatus").textContent="Microphone permission is needed: "+error.message;
+  }finally{if(current===generation)$("record").disabled=false}
 };
-local.start();
-}catch(error){$("record").textContent="● Record";$("record").classList.remove("recording");$("mineStatus").textContent="Microphone permission is needed: "+error.message;}
-};
-select.onchange=()=>{stopRecording();loadReference()};
+select.onchange=()=>{stopRecording();$("record").disabled=false;loadReference()};
 window.addEventListener("resize",render);
-window.addEventListener("pagehide",()=>{stopRecording();stream?.getTracks().forEach(t=>t.stop());});
+window.addEventListener("pagehide",()=>{generation++;request?.abort();stopPlayback();stopRecording();stream?.getTracks().forEach(t=>t.stop())});
+window.addEventListener("pageshow",event=>{if(event.persisted){$("record").disabled=false;loadReference()}});
 render();loadReference();
 </script></body></html>

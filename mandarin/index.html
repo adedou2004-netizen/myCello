@@ -1868,6 +1868,17 @@ function renderSpokenOrWrittenQuiz(modes,target){
   }
   $("#nextQuiz").onclick=renderQuiz;
 }
+async function comparePronunciation(word,button){
+  const reading=AdminCore.displayPinyin(word.pinyin)||word.pinyin||"";
+  const params=new URLSearchParams({word:word.simplified,pinyin:reading});
+  // Older local entries can lack the audio path now published with Included Lessons.
+  if(!sharedCatalog&&!localAdminServer&&navigator.onLine!==false&&
+    !(DictionarySubmission.canonicalId(word)&&(word.centralAudioPath||word.audio_path))){
+    button.disabled=true;
+    try{await refreshSharedLessons()}finally{button.disabled=false}
+  }
+  if(button.isConnected)location.href="./pronunciation/?"+params;
+}
 function bindCard(e){
   const hints=tab==="today"?reviewHints:tab==="lesson"?lessonHints:null;
   $("#app").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
@@ -1881,7 +1892,7 @@ function bindCard(e){
         recording.play().catch(()=>speak(e.simplified));
       }else speak(e.simplified);
     }
-    if(act==="compare") location.href="./pronunciation/?word="+encodeURIComponent(e.simplified);
+    if(act==="compare")return comparePronunciation(e,b);
     if(act==="english"){const a=$("#englishAnswer"); a.classList.toggle("hidden"); b.textContent=a.classList.contains("hidden")?"Show English":"Hide English";}
     if(act==="pinyin"||act==="character"){
       const answer=document.getElementById(b.getAttribute("aria-controls"));
@@ -2012,19 +2023,18 @@ function legacyCardFor(e){
   return {file,note:aid?.note||""};
 }
 
-const cardBuckets=new Set(["man_vocabularyCard","mandarin-assets"]);
 const localCardServer=localAdminServer;
 function cardGlosses(value){
   return CaptureCore.normalize(value).toLowerCase().split(/[/;,]/).map(gloss=>gloss.trim()).filter(Boolean);
 }
 async function findOnlineVocabularyCard(word,signal){
   const params=new URLSearchParams({
-    select:"subject_type,pinyin,sense,storage_bucket,vocabulary_card_path,note",
+    select:"subject_type,pinyin,sense,storage_bucket,vocabulary_card_path",
     subject_text:"eq."+word.simplified,review_status:"eq.approved",is_shared:"eq.true"
   });
   const options={headers:{apikey:SUPABASE_KEY},signal,cache:"no-store"};
   const response=await fetch(SUPABASE_URL+"/rest/v1/vocabulary_cards?"+params,options);
-  if(!response.ok)throw Error("Could not check Supabase for a vocabulary card.");
+  if(!response.ok)throw Error("Could not check for a shared vocabulary card.");
   const rows=await response.json();
   const reading=AdminCore.pinyinKey(word.pinyin);
   const type=word.type||([...word.simplified].length===1?"character":"expression");
@@ -2032,25 +2042,24 @@ async function findOnlineVocabularyCard(word,signal){
   const matches=rows.filter(card=>{
     const equivalentType=card.subject_type===type||
       (["word","expression"].includes(type)&&["word","expression"].includes(card.subject_type));
-    return equivalentType&&reading&&AdminCore.pinyinKey(card.pinyin)===reading;
+    const bundled=!card.storage_bucket&&card.vocabulary_card_path===AdminCore.BUNDLED_CARD&&word.simplified==="会";
+    return (card.storage_bucket==="man_vocabularyCard"||bundled)&&equivalentType&&reading&&AdminCore.pinyinKey(card.pinyin)===reading;
   });
   const exact=matches.filter(card=>cardGlosses(card.sense).some(gloss=>glosses.includes(gloss)));
   const candidates=exact.length?exact:matches.filter(card=>!CaptureCore.normalize(card.sense));
   if((!exact.length&&matches.length>1)||candidates.length>1)throw Error("More than one card matches. Check the links in Vocabulary Card Studio.");
   const card=candidates[0];
   if(!card)return null;
-  if(!card.storage_bucket&&card.vocabulary_card_path===AdminCore.BUNDLED_CARD){
-    return {url:"./memory-palace/hui.svg",note:card.note};
-  }
+  if(!card.storage_bucket)return {url:"./memory-palace/hui.svg"};
   const parts=String(card.vocabulary_card_path||"").split("/");
-  if(!cardBuckets.has(card.storage_bucket)||!AdminCore.imageType(card.vocabulary_card_path)||
+  if(card.storage_bucket!=="man_vocabularyCard"||!AdminCore.imageType(card.vocabulary_card_path)||
     parts.some(part=>!part||part==="."||part===".."||/[\\:\x00]/.test(part))){
     throw Error("The linked vocabulary card has an invalid image path.");
   }
   const route="/storage/v1/object/authenticated/"+encodeURIComponent(card.storage_bucket)+"/"+parts.map(encodeURIComponent).join("/");
   const file=await fetch(SUPABASE_URL+route,options);
-  if(!file.ok)throw Error("The linked card image could not be loaded from Supabase.");
-  return {blob:await file.blob(),note:card.note};
+  if(!file.ok)throw Error("The approved card for "+word.simplified+" is linked, but its image is unavailable. Try again later.");
+  return {blob:await file.blob()};
 }
 
 let cardLookup;
@@ -2087,7 +2096,6 @@ async function openVocabularyCard(e,panel=null){
         note.replaceChildren(create);
         return;
       }
-      note.textContent=online.note||"";
       ({url,blob}=online);
     }else{
       const query=new URLSearchParams({
@@ -2109,7 +2117,6 @@ async function openVocabularyCard(e,panel=null){
           }else{dialog.close();await openPalacePrompt(e)}
           return;
         }
-        note.textContent=legacy.note;
         url=await loadVocabularyCardImage(legacy.file);
       }else if(response.ok){
         blob=await response.blob();

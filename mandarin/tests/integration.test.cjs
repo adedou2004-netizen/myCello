@@ -1346,8 +1346,8 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
    if(url.includes('/rest/v1/')){
     const character=requests.at(-1).url.searchParams.get('subject_text');
     return {ok:true,json:async()=>character==='eq.学'?[{
-     subject_type:'character',pinyin:'xue2',sense:null,storage_bucket:'mandarin-assets',
-     vocabulary_card_path:'study_xue.png'
+     subject_type:'character',pinyin:'xue2',sense:null,storage_bucket:'man_vocabularyCard',
+     vocabulary_card_path:'study_xue2.png'
     }]:[]};
    }
    return {ok:true,blob:async()=>new a.w.Blob(['card'],{type:'image/png'})};
@@ -1356,7 +1356,7 @@ test('hosted vocabulary cards look up approved shared Supabase images and report
   assert.equal(requests[0].url.pathname,'/rest/v1/vocabulary_cards');
   assert.equal(requests[0].url.searchParams.get('is_shared'),'eq.true');
   assert.equal(requests[0].url.searchParams.get('review_status'),'eq.approved');
-  assert.equal(requests[1].url.pathname,'/storage/v1/object/authenticated/mandarin-assets/study_xue.png');
+  assert.equal(requests[1].url.pathname,'/storage/v1/object/authenticated/man_vocabularyCard/study_xue2.png');
   assert.equal(requests[1].options.cache,'no-store');
   a.$('memoryAidImg').dispatchEvent(new a.w.Event('load'));
   assert.equal(a.$('memoryAidImg').classList.contains('hidden'),false);
@@ -2320,15 +2320,16 @@ test('Palaces create a photo-backed room, link the chosen reading, and persist m
   assert.deepEqual([first.wordId,first.x,first.y],['line',.25,.6]);
 
   a.w.fetch=async url=>{
+   if(url.endsWith('/man_vocabularyCard/line_hang2.png'))return {ok:true,blob:async()=>new a.w.Blob(['card'],{type:'image/png'})};
    assert.match(url,/subject_text=eq\./);
-   return {ok:true,json:async()=>[{subject_type:'character',pinyin:'hang2',sense:'line',storage_bucket:null,vocabulary_card_path:a.run('AdminCore.BUNDLED_CARD')}]};
+   return {ok:true,json:async()=>[{subject_type:'character',pinyin:'hang2',sense:'line',storage_bucket:'man_vocabularyCard',vocabulary_card_path:'line_hang2.png'}]};
   };
   a.$('palaceScene').querySelector('[data-pin]').click();
   assert.match(a.$('palaceCard').textContent,/háng/);
   await tick();
   assert.equal(a.$('memoryAidDlg').open,false);
   const cardImage=a.$('palaceCard').querySelector('img');
-  assert.equal(cardImage.getAttribute('src'),'./memory-palace/hui.svg');
+  assert.match(cardImage.getAttribute('src'),/^blob:/);
   cardImage.dispatchEvent(new a.w.Event('load'));
   assert.equal(cardImage.classList.contains('hidden'),false);
   const sceneBeforeMove=a.$('palaceScene');
@@ -2673,6 +2674,71 @@ test("Standalone fictional Stats demo covers three profiles without learner stor
     assert.equal(doc.querySelector("#stat-body-growth").hidden,false);
     assert.equal(dom.window.localStorage.length,0);
   }finally{dom.window.close()}
+});
+
+test("Review and saved palace pins use the same approved image without editorial notes",async()=>{
+  const entries=[{id:"two",simplified:"二",pinyin:"èr",meaning:"two"},
+    {id:"come",simplified:"来",pinyin:"lái",meaning:"come"},
+    {id:"none",simplified:"山",pinyin:"shān",meaning:"mountain"}];
+  const pins=["course:48","come","two","none"].map((wordId,i)=>({id:"pin"+i,wordId,x:.2+i*.1,y:.4}));
+  const state={entries,lessons:[],examples:[],reviews:{},palace:{},
+    memoryPalaces:[{id:"home",name:"Home",image:"data:image/png;base64,AA==",pins}]};
+  const a=app(state,false);
+  try{
+    a.w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+    a.w.HTMLDialogElement.prototype.close=function(){this.open=false};
+    const before=a.run("JSON.stringify(db.memoryPalaces)");
+    const paths=[],queries=[];
+    let finish;
+    const rows={
+      "学":{pinyin:"xue2",vocabulary_card_path:"study.png"},
+      "来":{pinyin:"lai2",vocabulary_card_path:"cards/come new.png"},
+      "二":{pinyin:"er4",vocabulary_card_path:"two_er4_v2.png"}
+    };
+    for(const row of Object.values(rows))Object.assign(row,{subject_type:"character",storage_bucket:"man_vocabularyCard",note:"Editorial description"});
+    const image=()=>({ok:true,blob:async()=>new a.w.Blob(["fixture"],{type:"image/png"})});
+    a.w.fetch=async url=>{
+      const u=new URL(url);
+      if(u.pathname==="/rest/v1/vocabulary_cards"){
+        queries.push(u.searchParams);
+        const row=rows[u.searchParams.get("subject_text").slice(3)];
+        return {ok:true,json:async()=>row?[row]:[]};
+      }
+      paths.push(u.pathname);
+      if(u.pathname.endsWith("study.png"))return new Promise(resolve=>finish=resolve);
+      if(u.pathname.endsWith("two_er4_v2.png"))return {ok:false,status:404};
+      return image();
+    };
+    await a.run('openVocabularyCard(entry("come"))');
+    a.$("memoryAidImg").dispatchEvent(new a.w.Event("load"));
+    assert.equal(a.$("memoryAidNote").textContent,"");
+    assert.equal(a.$("memoryAidImg").alt,"Vocabulary card for 来");
+    a.$("memoryAidDlg").close();
+    a.run('select("palaces")');
+    const choose=async i=>{a.run("showPalaceCard(db.memoryPalaces[0].pins["+i+"])");await tick()};
+    await choose(0);
+    assert.match(paths[1],/study\.png$/);
+    await choose(1);
+    const panel=a.$("palaceCard"),img=panel.querySelector("img");
+    img.dispatchEvent(new a.w.Event("load"));
+    assert.equal(paths[0],"/storage/v1/object/authenticated/man_vocabularyCard/cards/come%20new.png");
+    assert.equal(paths[2],paths[0]);
+    assert.equal(img.classList.contains("hidden"),false);
+    assert.equal(panel.querySelector(".palace-card-note").textContent,"");
+    assert.equal(rows["来"].note,"Editorial description");
+    finish(image());await tick();
+    assert.equal(panel.querySelector("img"),img);
+    assert.equal(img.alt,"Vocabulary card for 来");
+    await choose(2);
+    assert.match(panel.textContent,/approved card for 二.*unavailable/);
+    assert.equal(panel.querySelector("img").hasAttribute("src"),false);
+    assert.equal(paths.length,4);
+    await choose(3);
+    assert.match(panel.textContent,/No approved, shared/);
+    assert.ok(panel.querySelector(".palace-card-note button"));
+    assert.ok(queries.every(q=>q.get("review_status")==="eq.approved"&&q.get("is_shared")==="eq.true"&&!q.get("select").includes("note")));
+    assert.equal(a.run("JSON.stringify(db.memoryPalaces)"),before);
+  }finally{a.dom.window.close()}
 });
 
 function helpFixture(){
